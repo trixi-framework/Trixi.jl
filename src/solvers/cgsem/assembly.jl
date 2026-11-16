@@ -107,6 +107,9 @@ struct AssemblyCGSEM{NDIMSP1, RealT <: Real}
     inverse_sum_jacobian::Vector{RealT}
 end
 
+# @eval due to @muladd
+@eval Adapt.@adapt_structure(AssemblyCGSEM)
+
 function AssemblyCGSEM(mesh::P4estMesh{2}, equations, dg::DGSEM, cache)
     if mesh isa P4estMeshParallel
         throw(ArgumentError("CGSEM does not support MPI-parallel meshes"))
