@@ -46,7 +46,7 @@ for human readability.
   form, flux differencing, pure LGL finite volume, and Hennemann-Gassner shock-capturing
   volume integrals, weakly imposed boundary conditions, source terms, and parabolic
   terms of a `SemidiscretizationHyperbolicParabolic` (with element-local gradients), see
-  `examples/p4est_2d_cgsem/` ([#3469]).
+  `examples/p4est_2d_cgsem/` ([#3469], [#3470]).
 
 #### Changed
 - Fixes non-periodic boundary conditions for `FDSBP` solvers on `TreeMesh{1}` and
