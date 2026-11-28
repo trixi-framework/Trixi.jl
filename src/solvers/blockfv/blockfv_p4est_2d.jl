@@ -252,11 +252,14 @@ function calc_interface_flux!(backend::Nothing, surface_flux_values,
     n_nodes = nnodes(dg)
     MeshT = typeof(mesh)
     SolverT = typeof(dg)
+    # `nothing` if the equations do not have auxiliary variables
+    aux_interface = get_aux_interface_vars(cache)
 
     # Explicit bounds check, which allows us to assume inbounds access below
     @boundscheck begin
         check_axes(cache.interfaces, equations, dg, cache)
         check_axes_surface_flux_values(surface_flux_values, mesh, equations, dg, cache)
+        check_axes_aux_interface(aux_interface, equations, dg, cache)
         check_axes_blockfv_geometry(mesh, dg, cache)
     end
 
@@ -296,7 +299,7 @@ function calc_interface_flux!(backend::Nothing, surface_flux_values,
                 calc_interface_flux!(surface_flux_values, MeshT,
                                      have_nonconservative_terms, equations,
                                      surface_integral, SolverT,
-                                     cache.interfaces.u, interface,
+                                     cache.interfaces.u, aux_interface, interface,
                                      normal_direction,
                                      node,
                                      primary_direction, primary_element,
