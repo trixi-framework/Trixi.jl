@@ -71,7 +71,6 @@ const TreeMesh3D = TreeMesh{3, TreeType} where {TreeType <: AbstractTree{3}}
 const TreeMeshSerial{NDIMS} = TreeMesh{NDIMS, <:SerialTree{NDIMS}}
 const TreeMeshParallel{NDIMS} = TreeMesh{NDIMS, <:ParallelTree{NDIMS}}
 
-@inline mpi_parallel(mesh::TreeMeshSerial) = False()
 @inline mpi_parallel(mesh::TreeMeshParallel) = True()
 
 partition!(mesh::TreeMeshSerial) = nothing

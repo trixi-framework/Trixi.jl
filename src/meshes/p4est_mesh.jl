@@ -89,7 +89,6 @@ end
 const P4estMeshSerial{NDIMS} = P4estMesh{NDIMS, <:Any, <:Real, <:False}
 const P4estMeshParallel{NDIMS} = P4estMesh{NDIMS, <:Any, <:Real, <:True}
 
-@inline mpi_parallel(mesh::P4estMeshSerial) = False()
 @inline mpi_parallel(mesh::P4estMeshParallel) = True()
 
 function destroy_mesh(mesh::P4estMesh{2})

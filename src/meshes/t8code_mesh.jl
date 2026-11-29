@@ -87,7 +87,6 @@ end
 
 const T8codeMeshSerial{NDIMS} = T8codeMesh{NDIMS, <:Real, <:False}
 const T8codeMeshParallel{NDIMS} = T8codeMesh{NDIMS, <:Real, <:True}
-@inline mpi_parallel(mesh::T8codeMeshSerial) = False()
 @inline mpi_parallel(mesh::T8codeMeshParallel) = True()
 
 @inline Base.real(::T8codeMesh{NDIMS, RealT}) where {NDIMS, RealT} = RealT

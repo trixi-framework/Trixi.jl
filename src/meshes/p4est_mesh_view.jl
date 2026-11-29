@@ -329,6 +329,4 @@ function save_mesh_file(mesh::P4estMeshView, output_directory; system = "",
 
     return filename
 end
-
-@inline mpi_parallel(mesh::P4estMeshView) = False()
 end # @muladd

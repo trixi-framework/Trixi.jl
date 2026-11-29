@@ -56,7 +56,6 @@ function get_element_type_from_string(input::String)
 end
 
 const SerialDGMultiMesh{NDIMS} = DGMultiMesh{NDIMS}
-@inline mpi_parallel(mesh::SerialDGMultiMesh) = False()
 
 # enable use of @set and setproperties(...) for DGMultiMesh
 function ConstructionBase.constructorof(::Type{DGMultiMesh{T1, T2, T3, T4}}) where {
