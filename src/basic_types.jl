@@ -33,7 +33,7 @@ abstract type AbstractMesh{NDIMS} end
 An abstract supertype of mesh types whose solvers (e.g., `DGSEM`, `FDSBP`, and
 `BlockFV`) store solution data in a tensor-product layout, i.e., with one index per
 spatial dimension for the nodes in each element, such as `u[v, i, j, element]` in 2D.
-Examples are: 
+Examples are:
 - `TreeMesh`
 - `StructuredMesh`
 - `UnstructuredMesh2D`
