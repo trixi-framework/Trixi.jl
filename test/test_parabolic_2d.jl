@@ -161,8 +161,20 @@ end
                                                      boundary_conditions = (boundary_condition_periodic,
                                                                             boundary_condition_periodic))
 
-        # matrix of the linear parabolic operator
-        A = jacobian_ad_forward_parabolic(semi)
+        # Assemble the matrix of the linear parabolic operator column by column.
+        # `jacobian_ad_forward_parabolic` and `linear_structure_parabolic` do not support
+        # `DGMulti` yet, since its coefficients are stored as `SVector`s, which cannot be
+        # modified by linear indexing.
+        u_ode = Trixi.compute_coefficients(0.0, semi)
+        du_ode = similar(u_ode)
+        u, du = Base.parent(u_ode), Base.parent(du_ode)
+        A = zeros(length(u), length(u))
+        for j in eachindex(u)
+            fill!(u, zero(eltype(u)))
+            u[j] = SVector(1.0)
+            Trixi.rhs_parabolic!(du_ode, u_ode, semi, 0.0)
+            A[:, j] .= vec(getindex.(du, 1))
+        end
 
         # The LDG discretization of the Laplacian is symmetric and negative
         # semi-definite with respect to the mass matrix. This requires that both
