@@ -206,22 +206,23 @@ end
     Setup,
     Parabolic2D
 ] tags=[:parabolic_part1] begin
-    # Same boundary conditions on the same faces as `elixir_navierstokes_convergence.jl`,
-    # so the results are identical for the same solver (here, `Quad()` and `SBP()`).
+    # Same boundary conditions on the same faces as `elixir_navierstokes_convergence.jl`
+    # and `elixir_navierstokes_convergence_{single_boundary_condition,partially_periodic}.jl`.
+    # The results of the latter two elixirs are identical for the same solver.
     @test_trixi_include(joinpath(EXAMPLES_DIR, "dgmulti_2d",
                                  "elixir_navierstokes_convergence_single_boundary_condition.jl"),
                         cells_per_dimension=(4, 4), tspan=(0.0, 0.1),
                         l2=[
-                            0.0028765202311539467,
-                            0.004466824091205487,
-                            0.004963710287911907,
-                            0.016763852754049503
+                            0.0028765488412342455,
+                            0.004466850249140995,
+                            0.004963713366989457,
+                            0.01676400475349764
                         ],
                         linf=[
-                            0.012006419073552488,
-                            0.03552087090116597,
-                            0.023401712147413736,
-                            0.11191122534046372
+                            0.012007770153500852,
+                            0.03552095496641278,
+                            0.023401723025363266,
+                            0.1119109229451638
                         ])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
@@ -237,26 +238,27 @@ end
     Setup,
     Parabolic2D
 ] tags=[:parabolic_part1] begin
-    # Same boundary conditions on the same faces as `elixir_navierstokes_convergence.jl`,
-    # so the results are identical for the same solver.
+    # Same boundary conditions on the same faces as `elixir_navierstokes_convergence.jl`
+    # and `elixir_navierstokes_convergence_{single_boundary_condition,partially_periodic}.jl`.
+    # The results of the latter two elixirs are identical for the same solver.
     @test_trixi_include(joinpath(EXAMPLES_DIR, "dgmulti_2d",
                                  "elixir_navierstokes_convergence_single_boundary_condition.jl"),
                         dg=DGMulti(polydeg = 3, element_type = Tri(),
                                    approximation_type = Polynomial(),
-                                   surface_integral = SurfaceIntegralWeakForm(FluxLaxFriedrichs(max_abs_speed_naive)),
+                                   surface_integral = SurfaceIntegralWeakForm(flux_lax_friedrichs),
                                    volume_integral = VolumeIntegralWeakForm()),
                         cells_per_dimension=(4, 4), tspan=(0.0, 0.1),
                         l2=[
-                            0.0015355076237431118,
-                            0.003384316785885901,
-                            0.0036531858026850757,
-                            0.009948436101649498
+                            0.0015355552052862664,
+                            0.0033839939708638503,
+                            0.0036529773719487656,
+                            0.009948044948964844
                         ],
                         linf=[
-                            0.005522560543588462,
-                            0.013425258431728926,
-                            0.013962115936715924,
-                            0.027483099961148838
+                            0.005523857003353783,
+                            0.01342327597430426,
+                            0.013960806514872193,
+                            0.027477794637304598
                         ])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
@@ -272,22 +274,23 @@ end
     Setup,
     Parabolic2D
 ] tags=[:parabolic_part1] begin
-    # Same boundary conditions on the same faces as `elixir_navierstokes_convergence.jl`,
-    # so the results are identical for the same solver.
+    # Same boundary conditions on the same faces as `elixir_navierstokes_convergence.jl`
+    # and `elixir_navierstokes_convergence_{single_boundary_condition,partially_periodic}.jl`.
+    # The results of the latter two elixirs are identical for the same solver.
     @test_trixi_include(joinpath(EXAMPLES_DIR, "dgmulti_2d",
                                  "elixir_navierstokes_convergence_partially_periodic.jl"),
                         cells_per_dimension=(4, 4), tspan=(0.0, 0.1),
                         l2=[
-                            0.0015355076237431118,
-                            0.003384316785885901,
-                            0.0036531858026850757,
-                            0.009948436101649498
+                            0.0015355552052862664,
+                            0.0033839939708638503,
+                            0.0036529773719487656,
+                            0.009948044948964844
                         ],
                         linf=[
-                            0.005522560543588462,
-                            0.013425258431728926,
-                            0.013962115936715924,
-                            0.027483099961148838
+                            0.005523857003353783,
+                            0.01342327597430426,
+                            0.013960806514872193,
+                            0.027477794637304598
                         ])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
@@ -336,26 +339,27 @@ end
     Setup,
     Parabolic2D
 ] tags=[:parabolic_part1] begin
-    # Same boundary conditions on the same faces as `elixir_navierstokes_convergence.jl`,
-    # so the results are identical for the same solver.
+    # Same boundary conditions on the same faces as `elixir_navierstokes_convergence.jl`
+    # and `elixir_navierstokes_convergence_{single_boundary_condition,partially_periodic}.jl`.
+    # The results of the latter two elixirs are identical for the same solver.
     @test_trixi_include(joinpath(EXAMPLES_DIR, "dgmulti_2d",
                                  "elixir_navierstokes_convergence_partially_periodic.jl"),
                         dg=DGMulti(polydeg = 3, element_type = Quad(),
                                    approximation_type = SBP(),
-                                   surface_integral = SurfaceIntegralWeakForm(FluxLaxFriedrichs(max_abs_speed_naive)),
+                                   surface_integral = SurfaceIntegralWeakForm(flux_lax_friedrichs),
                                    volume_integral = VolumeIntegralWeakForm()),
                         cells_per_dimension=(4, 4), tspan=(0.0, 0.1),
                         l2=[
-                            0.0028765202311539467,
-                            0.004466824091205487,
-                            0.004963710287911907,
-                            0.016763852754049503
+                            0.0028765488412342455,
+                            0.004466850249140995,
+                            0.004963713366989457,
+                            0.01676400475349764
                         ],
                         linf=[
-                            0.012006419073552488,
-                            0.03552087090116597,
-                            0.023401712147413736,
-                            0.11191122534046372
+                            0.012007770153500852,
+                            0.03552095496641278,
+                            0.023401723025363266,
+                            0.1119109229451638
                         ])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
