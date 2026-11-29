@@ -90,7 +90,6 @@ const T8codeMeshParallel{NDIMS} = T8codeMesh{NDIMS, <:Real, <:True}
 @inline mpi_parallel(mesh::T8codeMeshSerial) = False()
 @inline mpi_parallel(mesh::T8codeMeshParallel) = True()
 
-@inline Base.ndims(::T8codeMesh{NDIMS}) where {NDIMS} = NDIMS
 @inline Base.real(::T8codeMesh{NDIMS, RealT}) where {NDIMS, RealT} = RealT
 
 @inline ntrees(mesh::T8codeMesh) = size(mesh.tree_node_coordinates)[end]

@@ -239,7 +239,6 @@ function parse_mesh_file!(arrays, RealT, CurvedSurfaceT, file_lines, counters,
     return n_boundaries
 end
 
-@inline Base.ndims(::UnstructuredMesh2D) = 2
 @inline Base.real(::UnstructuredMesh2D{RealT}) where {RealT} = RealT
 
 # Check if mesh is periodic

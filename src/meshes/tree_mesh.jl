@@ -284,8 +284,6 @@ function Base.show(io::IO, ::MIME"text/plain",
     end
 end
 
-@inline Base.ndims(mesh::TreeMesh) = ndims(mesh.tree)
-
 # Obtain the mesh filename from a restart file
 function get_restart_mesh_filename(restart_filename, mpi_parallel::False)
     # Get directory name

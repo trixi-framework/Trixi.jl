@@ -5,6 +5,7 @@
 @muladd begin
 #! format: noindent
 
+@inline Base.ndims(::AbstractMesh{NDIMS}) where {NDIMS} = NDIMS
 @inline Base.ndims(::Type{<:AbstractMesh{NDIMS}}) where {NDIMS} = NDIMS
 
 get_name(mesh::AbstractMesh) = mesh |> typeof |> nameof |> string

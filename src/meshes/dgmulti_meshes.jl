@@ -32,7 +32,6 @@ mutable struct DGMultiMesh{NDIMS, MeshType, MeshDataT <: MeshData{NDIMS},
     end
 end
 
-@inline Base.ndims(::DGMultiMesh{NDIMS}) where {NDIMS} = NDIMS
 @inline ncells(mesh::DGMultiMesh) = Int(mesh.md.num_elements)
 
 function get_element_type_from_string(input::String)

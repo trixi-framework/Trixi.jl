@@ -388,7 +388,6 @@ end
 isperiodic(mesh::StructuredMesh) = all(mesh.periodicity)
 isperiodic(mesh::StructuredMesh, dimension) = mesh.periodicity[dimension]
 
-@inline Base.ndims(::StructuredMesh{NDIMS}) where {NDIMS} = NDIMS
 @inline Base.real(::StructuredMesh{NDIMS, RealT}) where {NDIMS, RealT} = RealT
 Base.size(mesh::StructuredMesh) = mesh.cells_per_dimension
 Base.size(mesh::StructuredMesh, i) = mesh.cells_per_dimension[i]

@@ -73,7 +73,6 @@ function isperiodic(mesh::StructuredMeshView, dimension)
             indices_max[dimension] == size(parent, dimension))
 end
 
-@inline Base.ndims(::StructuredMeshView{NDIMS}) where {NDIMS} = NDIMS
 @inline Base.real(::StructuredMeshView{NDIMS, RealT}) where {NDIMS, RealT} = RealT
 function Base.size(mesh::StructuredMeshView)
     @unpack indices_min, indices_max = mesh
