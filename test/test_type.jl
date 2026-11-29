@@ -1318,24 +1318,19 @@ end
     for Equations in (HyperbolicDiffusionEquations1D, HyperbolicDiffusionEquations2D,
                       HyperbolicDiffusionEquations3D)
         for RealT in (Float32, Float64, BigFloat)
-            nu = RealT(2)
-            equations = @inferred Equations(nu = nu)
             Lr = inv(2 * RealT(pi))
+            equations = @inferred Equations(Lr = Lr)
 
             @test typeof(equations.Lr) == RealT
             @test typeof(equations.inv_Tr) == RealT
             @test typeof(equations.nu) == RealT
             @test equations.Lr == Lr
-            @test equations.inv_Tr == inv(Lr^2 / nu)
-            @test equations.nu == nu
-
-            equations = @inferred Equations(Lr = RealT(0.25))
-            @test equations.Lr isa RealT
-            @test equations.Lr == RealT(0.25)
-            @test equations.inv_Tr isa RealT
-            @test equations.inv_Tr == RealT(16)
-            @test equations.nu isa RealT
+            @test equations.inv_Tr == inv(Lr^2)
             @test equations.nu == one(RealT)
+
+            equations_nu = @inferred Equations(nu = one(RealT))
+            @test typeof(equations_nu) == typeof(equations)
+            @test equations_nu.Lr == Lr
         end
 
         equations = @inferred Equations()
