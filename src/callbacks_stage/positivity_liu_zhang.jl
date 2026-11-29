@@ -120,8 +120,8 @@ function PositivityPreservingLimiterLiuZhang(local_limiter!,
 end
 
 function PositivityPreservingLimiterLiuZhang(local_limiter!,
-                                             mesh::AbstractMesh, equations, dg::DGSEM,
-                                             cache;
+                                             mesh::AbstractTensorProductMesh, equations,
+                                             dg::DGSEM, cache;
                                              global_limiter_tol,
                                              max_davis_yin_iterations,
                                              record_davis_yin_iterations)

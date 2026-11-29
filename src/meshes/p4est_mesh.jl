@@ -6,7 +6,7 @@
 #! format: noindent
 
 """
-    P4estMesh{NDIMS, NDIMS_AMBIENT} <: AbstractMesh{NDIMS}
+    P4estMesh{NDIMS, NDIMS_AMBIENT} <: AbstractTensorProductMesh{NDIMS}
 
 An unstructured curved mesh based on trees that uses the C library `p4est`
 to manage trees and mesh refinement.
@@ -23,7 +23,7 @@ mesh for a two-dimensional surface or shell in three-dimensional space.
 """
 mutable struct P4estMesh{NDIMS, NDIMS_AMBIENT, RealT <: Real, IsParallel, P, Ghost,
                          NDIMSP2, NNODES} <:
-               AbstractMesh{NDIMS}
+               AbstractTensorProductMesh{NDIMS}
     const p4est::P # Either PointerWrapper{p4est_t} or PointerWrapper{p8est_t}
     const is_parallel::IsParallel
     # Either `PointerWrapper{p4est_ghost_t}` or `PointerWrapper{p8est_ghost_t}`.

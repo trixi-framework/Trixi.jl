@@ -5,7 +5,8 @@
 @muladd begin
 #! format: noindent
 
-function (steady_state_callback::SteadyStateCallback)(du, u, mesh::AbstractMesh{2},
+function (steady_state_callback::SteadyStateCallback)(du, u,
+                                                      mesh::AbstractTensorProductMesh{2},
                                                       equations, dg::DG, cache)
     @unpack abstol, reltol = steady_state_callback
 

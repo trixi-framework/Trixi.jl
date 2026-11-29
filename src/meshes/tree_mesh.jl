@@ -18,12 +18,12 @@ include("parallel_tree.jl")
 # have to store them for all solvers in an efficient way - OTOH, different solvers might
 # use different cells of a shared mesh, so "efficient" is again solver dependent.
 """
-    TreeMesh{NDIMS} <: AbstractMesh{NDIMS}
+    TreeMesh{NDIMS} <: AbstractTensorProductMesh{NDIMS}
 
 A Cartesian mesh based on trees of hypercubes to support adaptive mesh refinement.
 """
 mutable struct TreeMesh{NDIMS, TreeType <: AbstractTree{NDIMS}, RealT <: Real} <:
-               AbstractMesh{NDIMS}
+               AbstractTensorProductMesh{NDIMS}
     tree::TreeType
     current_filename::String
     unsaved_changes::Bool

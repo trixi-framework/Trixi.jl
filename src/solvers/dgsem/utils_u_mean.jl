@@ -12,7 +12,8 @@
 
 # positional arguments `mesh` and `cache` passed in to match signature of 2D/3D functions
 @inline function compute_u_mean(u::AbstractArray{<:Any, 3}, element,
-                                mesh::AbstractMesh{1}, equations, dg::DGSEM, cache)
+                                mesh::AbstractTensorProductMesh{1}, equations,
+                                dg::DGSEM, cache)
     @unpack weights = dg.basis
 
     u_mean = zero(get_node_vars(u, equations, dg, 1, element))
@@ -26,7 +27,8 @@
 end
 
 @inline function compute_u_mean(u::AbstractArray{<:Any, 4}, element,
-                                mesh::AbstractMesh{2}, equations, dg::DGSEM, cache)
+                                mesh::AbstractTensorProductMesh{2}, equations,
+                                dg::DGSEM, cache)
     @unpack weights = dg.basis
     @unpack inverse_jacobian = cache.elements
 
@@ -47,7 +49,8 @@ end
 end
 
 @inline function compute_u_mean(u::AbstractArray{<:Any, 5}, element,
-                                mesh::AbstractMesh{3}, equations, dg::DGSEM, cache)
+                                mesh::AbstractTensorProductMesh{3}, equations,
+                                dg::DGSEM, cache)
     @unpack weights = dg.basis
     @unpack inverse_jacobian = cache.elements
 
@@ -68,7 +71,8 @@ end
 end
 
 @inline function set_u_mean!(u, new_cell_average, old_cell_average, element,
-                             mesh::AbstractMesh{1}, equations, dg::DGSEM, cache)
+                             mesh::AbstractTensorProductMesh{1}, equations, dg::DGSEM,
+                             cache)
     diff_cell_average = new_cell_average - old_cell_average
     for i in eachnode(dg)
         u_node = get_node_vars(u, equations, dg, i, element)
@@ -78,7 +82,8 @@ end
 end
 
 @inline function set_u_mean!(u, new_cell_average, old_cell_average, element,
-                             mesh::AbstractMesh{2}, equations, dg::DGSEM, cache)
+                             mesh::AbstractTensorProductMesh{2}, equations, dg::DGSEM,
+                             cache)
     diff_cell_average = new_cell_average - old_cell_average
     for j in eachnode(dg), i in eachnode(dg)
         u_node = get_node_vars(u, equations, dg, i, j, element)
@@ -88,7 +93,8 @@ end
 end
 
 @inline function set_u_mean!(u, new_cell_average, old_cell_average, element,
-                             mesh::AbstractMesh{3}, equations, dg::DGSEM, cache)
+                             mesh::AbstractTensorProductMesh{3}, equations, dg::DGSEM,
+                             cache)
     diff_cell_average = new_cell_average - old_cell_average
     for k in eachnode(dg), j in eachnode(dg), i in eachnode(dg)
         u_node = get_node_vars(u, equations, dg, i, j, k, element)

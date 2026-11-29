@@ -1,12 +1,12 @@
 """
-    T8codeMesh{NDIMS} <: AbstractMesh{NDIMS}
+    T8codeMesh{NDIMS} <: AbstractTensorProductMesh{NDIMS}
 
 An unstructured curved mesh based on trees that uses the C library
 ['t8code'](https://github.com/DLR-AMR/t8code)
 to manage trees and mesh refinement.
 """
 mutable struct T8codeMesh{NDIMS, RealT <: Real, IsParallel, NDIMSP2, NNODES} <:
-               AbstractMesh{NDIMS}
+               AbstractTensorProductMesh{NDIMS}
     forest::T8code.ForestWrapper
     const is_parallel::IsParallel
 

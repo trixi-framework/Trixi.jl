@@ -6,12 +6,12 @@
 #! format: noindent
 
 """
-    P4estMeshView{NDIMS, NDIMS_AMBIENT, RealT <: Real, Parent} <: AbstractMesh{NDIMS}
+    P4estMeshView{NDIMS, NDIMS_AMBIENT, RealT <: Real, Parent} <: AbstractTensorProductMesh{NDIMS}
 
 A view on a [`P4estMesh`](@ref).
 """
 mutable struct P4estMeshView{NDIMS, NDIMS_AMBIENT, RealT <: Real, Parent} <:
-               AbstractMesh{NDIMS}
+               AbstractTensorProductMesh{NDIMS}
     const parent::Parent
     const cell_ids::Vector{Int}
     unsaved_changes::Bool

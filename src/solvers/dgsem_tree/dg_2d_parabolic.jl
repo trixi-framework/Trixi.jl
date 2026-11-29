@@ -1392,7 +1392,8 @@ function calc_gradient!(backend::Nothing, gradients, u_transformed, t,
     return nothing
 end
 
-function apply_jacobian_parabolic!(gradients::NTuple{2}, mesh::AbstractMesh{2},
+function apply_jacobian_parabolic!(gradients::NTuple{2},
+                                   mesh::AbstractTensorProductMesh{2},
                                    equations_parabolic::AbstractEquationsParabolic,
                                    dg::DG, cache)
     gradients_x, gradients_y = gradients

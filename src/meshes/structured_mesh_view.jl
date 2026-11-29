@@ -6,11 +6,12 @@
 #! format: noindent
 
 """
-    StructuredMeshView{NDIMS, RealT <: Real} <: AbstractMesh{NDIMS}
+    StructuredMeshView{NDIMS, RealT <: Real} <: AbstractTensorProductMesh{NDIMS}
 
 A view on a structured curved mesh.
 """
-mutable struct StructuredMeshView{NDIMS, RealT <: Real} <: AbstractMesh{NDIMS}
+mutable struct StructuredMeshView{NDIMS, RealT <: Real} <:
+               AbstractTensorProductMesh{NDIMS}
     const parent::StructuredMesh{NDIMS, RealT}
     const cells_per_dimension::NTuple{NDIMS, Int}
     const mapping::Any # Not relevant for performance

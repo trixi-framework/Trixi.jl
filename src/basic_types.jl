@@ -27,6 +27,26 @@ The type parameters encode the number of spatial dimensions (`NDIMS`).
 """
 abstract type AbstractMesh{NDIMS} end
 
+"""
+    AbstractTensorProductMesh{NDIMS} <: AbstractMesh{NDIMS}
+
+An abstract supertype of mesh types whose solvers (e.g., `DGSEM`, `FDSBP`, and
+`BlockFV`) store solution data in a tensor-product layout, i.e., with one index per
+spatial dimension for the nodes in each element, such as `u[v, i, j, element]` in 2D.
+Examples are: 
+- `TreeMesh`
+- `StructuredMesh`
+- `UnstructuredMesh2D`
+- `P4estMesh`
+- `T8codeMesh`.
+
+!!! note
+    The term "tensor product" refers to this data layout, not only to the element shapes:
+    A `DGMultiMesh` is *not* an `AbstractTensorProductMesh`,
+    even if it consists of quadrilateral or hexahedral elements.
+"""
+abstract type AbstractTensorProductMesh{NDIMS} <: AbstractMesh{NDIMS} end
+
 # abstract supertype of specific SBP bases such as a Lobatto-Legendre nodal basis
 abstract type AbstractBasisSBP{RealT <: Real} end
 

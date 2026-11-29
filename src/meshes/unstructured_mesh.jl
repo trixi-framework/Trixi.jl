@@ -6,7 +6,7 @@
 #! format: noindent
 
 """
-    UnstructuredMesh2D <: AbstractMesh{2}
+    UnstructuredMesh2D <: AbstractTensorProductMesh{2}
 
 An unstructured (possibly curved) quadrilateral mesh.
 
@@ -17,7 +17,7 @@ from a mesh file `filename`.
 """
 mutable struct UnstructuredMesh2D{RealT <: Real,
                                   CurvedSurfaceT <: CurvedSurface{RealT}} <:
-               AbstractMesh{2}
+               AbstractTensorProductMesh{2}
     const filename              :: String
     const n_corners             :: Int
     const n_surfaces            :: Int # total number of surfaces
