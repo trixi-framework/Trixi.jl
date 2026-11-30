@@ -60,7 +60,8 @@ struct ViscoResistiveMhd3D{GradientVariables, RealT <: Real,
     mu::RealT                  # viscosity
     Pr::RealT                  # Prandtl number
     eta::RealT                 # magnetic diffusion
-    kappa::RealT               # thermal diffusivity for Fick's law
+    kappa_over_mu::RealT       # modified thermal conductivity for Fourier's law
+    max_visc_cond::RealT       # max(4/3, gamma/Pr) used for parabolic cfl => `max_diffusivity`
     equations_hyperbolic::E    # IdealGlmMhdEquations3D
     gradient_variables::GradientVariables # GradientVariablesPrimitive or GradientVariablesEntropy
 end
@@ -74,26 +75,49 @@ function ViscoResistiveMhd3D(equations::IdealGlmMhdEquations3D;
     μ, Pr, eta = promote(mu, Prandtl, eta)
 
     # Under the assumption of constant Prandtl number the thermal conductivity
-    # constant is kappa = gamma μ / ((gamma-1) Pr).
+    # constant is kappa = gamma μ / ((gamma-1) Prandtl) (assuming R = 1).
     # Important note! Factor of μ is accounted for later in `flux`.
-    kappa = gamma * inv_gamma_minus_one / Pr
+    # This avoids recomputation of kappa for non-constant μ.
+    kappa_over_mu = gamma * inv_gamma_minus_one / Pr
+
+    # See eq (3.25) from https://elib.dlr.de/50794/1/rdwight-PhDThesis-ImplicitAndAdjoint.pdf
+    # and the relation (gamma - 1) * kappa = gamma * mu / Pr (assuming R = 1)
+    gamma_over_Pr = gamma / Pr
+    max_visc_cond = max(4 / 3, gamma_over_Pr)
 
     ViscoResistiveMhd3D{typeof(gradient_variables), typeof(gamma), typeof(equations)}(gamma,
                                                                                       inv_gamma_minus_one,
                                                                                       μ,
                                                                                       Pr,
                                                                                       eta,
-                                                                                      kappa,
+                                                                                      kappa_over_mu,
+                                                                                      max_visc_cond,
                                                                                       equations,
                                                                                       gradient_variables)
 end
 
+# We specialize this function to compute gradients of primitive variables instead of
+# conservative variables.
 function gradient_variable_transformation(::ViscoResistiveMhd3D{GradientVariablesPrimitive})
-    return cons2prim
+    return cons2prim_temperature
 end
 
-@inline function cons2prim(u, equations::ViscoResistiveMhd3D)
-    return cons2prim(u, equations.equations_hyperbolic)
+# cons2prim_temperature returns (rho, v1, v2, v3, T, B1, B2, B3, psi) where T = p/rho is temperature.
+# This differs from the hyperbolic cons2prim which returns pressure as the 5th variable.
+# Gradients are taken of these transformed variables, so the 5th gradient component is dT/dx,
+# which is what the heat flux needs.
+@inline function cons2prim_temperature(u, equations::ViscoResistiveMhd3D)
+    rho, rho_v1, rho_v2, rho_v3, rho_e, B1, B2, B3, psi = u
+
+    v1 = rho_v1 / rho
+    v2 = rho_v2 / rho
+    v3 = rho_v3 / rho
+    p = (equations.gamma - 1) * (rho_e -
+         0.5 * (rho_v1 * v1 + rho_v2 * v2 + rho_v3 * v3
+                  + B1^2 + B2^2 + B3^2 + psi^2))
+    T = p / rho # assumes R_specific = 1
+
+    return SVector(rho, v1, v2, v3, T, B1, B2, B3, psi)
 end
 
 # Explicit formulas for the diffusive MHD fluxes are available, e.g., in Section 2
@@ -102,7 +126,7 @@ end
 #  MHD Equations. Part II: Subcell Finite Volume Shock Capturing"
 function flux(u, gradients, orientation::Integer, equations::ViscoResistiveMhd3D)
     # Here, `u` is assumed to be the "transformed" variables specified by `gradient_variable_transformation`.
-    rho, v1, v2, v3, E, B1, B2, B3, psi = convert_transformed_to_primitive(u, equations)
+    rho, v1, v2, v3, T, B1, B2, B3, psi = convert_transformed_to_primitive(u, equations)
     # Here `gradients` is assumed to contain the gradients of the primitive variables (rho, v1, v2, v3, T)
     # either computed directly or reverse engineered from the gradient of the entropy variables
     # by way of the `convert_gradient_variables` function.
@@ -141,9 +165,9 @@ function flux(u, gradients, orientation::Integer, equations::ViscoResistiveMhd3D
     # with thermal diffusivity constant kappa = gamma μ R / ((gamma-1) Pr)
     # Note, the gas constant cancels under this formulation, so it is not present
     # in the implementation
-    q1 = equations.kappa * dTdx
-    q2 = equations.kappa * dTdy
-    q3 = equations.kappa * dTdz
+    q1 = equations.kappa_over_mu * dTdx
+    q2 = equations.kappa_over_mu * dTdy
+    q3 = equations.kappa_over_mu * dTdz
 
     # Constant dynamic viscosity is copied to a variable for readability.
     # Offers flexibility for dynamic viscosity via Sutherland's law where it depends
@@ -213,6 +237,24 @@ end
 @inline function convert_derivative_to_primitive(u, gradient,
                                                  ::ViscoResistiveMhd3D{GradientVariablesPrimitive})
     return gradient
+end
+
+@doc raw"""
+    max_diffusivity(u, equations::ViscoResistiveMhd3D)
+
+    # Returns
+    - `max(equations.mu / rho * equations.max_visc_cond, equations.eta)`
+    where `max_visc_cond = max(4/3, gamma_over_Pr)` is computed in the constructor.
+
+    For the diffusive estimate we use the eigenvalues of the diffusivity matrix,
+    as suggested in Section 3.5 of
+    - Krais et al. (2021)
+    FLEXI: A high order discontinuous Galerkin framework for hyperbolic–parabolic conservation laws
+    [DOI: 10.1016/j.camwa.2020.05.004](https://doi.org/10.1016/j.camwa.2020.05.004)
+"""
+@inline function max_diffusivity(u, equations::ViscoResistiveMhd3D)
+    rho = u[1]
+    return max(equations.mu / rho * equations.max_visc_cond, equations.eta)
 end
 
 # Calculate the magnetic energy for a conservative state `cons'.
