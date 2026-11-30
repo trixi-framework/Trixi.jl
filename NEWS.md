@@ -24,6 +24,11 @@ for human readability.
 - Mesh and solution files of a `DGMultiMesh` now also store the approximation type of the
   basis. This allows to correctly load meshes with approximation types other than
   `Polynomial()`, e.g., `SBP()` on triangles or `GaussSBP()`.
+- `DGMulti` solvers now support `SBP()` approximation types on tetrahedra (`Tet()`),
+  including shock capturing with `VolumeIntegralShockCapturingHG` and
+  `IndicatorHennemannGassner`. The SBP nodes on tetrahedra are provided by
+  SummationByParts.jl, which needs to be loaded (`using SummationByParts`) before
+  creating the solver.
 
 #### Changed
 - Fixes non-periodic boundary conditions for `FDSBP` solvers on `TreeMesh{1}` and
