@@ -7927,7 +7927,9 @@ end
         @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u, t)
         @test (@inferred ode_norm(u, t)) isa RealT
         @test !(@inferred ode_unstable_check(dt, u, nothing, t))
-        for value in (RealT(NaN), RealT(Inf), RealT(-Inf)), i in unique((1, n ÷ 2 + 1, n))
+        for value in (RealT(NaN), RealT(Inf), RealT(-Inf)),
+            i in unique((1, div(n, 2) + 1, n))
+
             v = copy(u)
             v[i] = value
             @test ode_unstable_check(dt, v, nothing, t)
@@ -7957,6 +7959,46 @@ end
         @test !ode_unstable_check(0.1, u, nothing, t)
         parent(u)[2, 3] = SVector(1.0, -Inf, 0.0)
         @test ode_unstable_check(0.1, u, nothing, t)
+    end
+
+    # Nested arrays with empty inner arrays and other array types from
+    # RecursiveArrayTools.jl
+    let u = VectorOfArray([[1.0, -2.0, 3.0], Float64[]])
+        @test ode_norm(u, t) ≈ sqrt(14 / 3)
+        @test !ode_unstable_check(0.1, u, nothing, t)
+        parent(u)[1][2] = NaN
+        @test ode_unstable_check(0.1, u, nothing, t)
+    end
+    let u = [[1.0, -2.0, 3.0], Float64[]]
+        @test ode_norm(u, t) ≈ sqrt(14 / 3)
+        @test !ode_unstable_check(0.1, u, nothing, t)
+    end
+    let u = Trixi.ArrayPartition([1.0, -2.0], [0.5])
+        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u, t)
+        @test !ode_unstable_check(0.1, u, nothing, t)
+        u.x[2][1] = Inf
+        @test ode_unstable_check(0.1, u, nothing, t)
+    end
+    let u = SVector(1.0, -2.0)
+        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u, t)
+        @test !ode_unstable_check(0.1, u, nothing, t)
+        @test ode_unstable_check(0.1, SVector(1.0, NaN), nothing, t)
+    end
+
+    # The partials of dual numbers are included in the norm as in the default
+    # of OrdinaryDiffEq.jl
+    let ForwardDiff = Trixi.ForwardDiff
+        u = [ForwardDiff.Dual(sin(i), cos(i), 2.0 * i) for i in 1:5000]
+        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u, t)
+        @test ode_norm(u, t) isa Float64
+        @test ode_norm(u[3], t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u[3], t)
+        @test !ode_unstable_check(0.1, u, nothing, t)
+        u[2] = ForwardDiff.Dual(NaN, 1.0, 0.0)
+        @test ode_unstable_check(0.1, u, nothing, t)
+        u_nested = [ForwardDiff.Dual{:outer}(ForwardDiff.Dual{:inner}(sin(i), 1.0),
+                                             ForwardDiff.Dual{:inner}(cos(i), 3.0))
+                    for i in 1:10]
+        @test ode_norm(u_nested, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u_nested, t)
     end
 
     # Measure inside a function since top-level code boxes the returned `Float64`.

@@ -64,7 +64,7 @@ end
     ode_norm(u, t)
 
 Implementation of the weighted L2 norm of Hairer and Wanner used for error-based
-step size control in OrdinaryDiffEq.jl. These are aware of the parallelization
+step size control in OrdinaryDiffEq.jl. This function is aware of the parallelization
 approach used by Trixi.jl, e.g., MPI, multi-threading, or GPUs.
 
 You must pass this function as a keyword argument `internalnorm = ode_norm`
@@ -75,9 +75,10 @@ See the "Advanced Adaptive Stepsize Control" section of the
 [documentation](https://docs.sciml.ai/DiffEqDocs/stable/basics/common_solver_opts/).
 """
 ode_norm(u::Number, t) = @fastmath abs(u)
-function ode_norm(u::AbstractArray, t)
-    local_sumabs2 = ode_sum(abs2, u)   # sum(abs2, u)
-    local_length = recursive_length(u) # length(u)
+ode_norm(u::ForwardDiff.Dual, t) = sqrt(ode_norm_abs2(u))
+function ode_norm(u::Union{AbstractArray, AbstractVectorOfArray}, t)
+    local_sumabs2 = ode_sum(ode_norm_abs2, u)        # sum(abs2, u)
+    local_length = recursive_length(ode_sum_data(u)) # length(u)
     if mpi_isparallel()
         global_sumabs2, global_length = MPI.Allreduce([local_sumabs2, local_length], +,
                                                       mpi_comm())
@@ -121,10 +122,28 @@ end
 # traversed recursively. Arrays with a KernelAbstractions.jl backend (e.g., GPU arrays)
 # are reduced on their backend; other arrays are reduced with multiple threads.
 ode_sum(f::F, u::Number) where {F} = f(u)
-ode_sum(f::F, u::AbstractArray) where {F} = ode_sum(f, trixi_backend(u), ode_sum_data(u))
+ode_sum(f::F, u::AbstractArray) where {F} = ode_sum(f, trixi_backend(u), u)
+# Static arrays are small and have no KernelAbstractions.jl backend
+ode_sum(f::F, u::StaticArrays.StaticArray) where {F} = ode_sum_entry(f, u)
+function ode_sum(f::F, u::ArrayPartition) where {F}
+    return mapreduce(x -> ode_sum(f, x), +, u.x; init = ode_sum_zero(f, u))
+end
+# `AbstractVectorOfArray` is not a subtype of `AbstractArray` in RecursiveArrayTools.jl v3
+function ode_sum(f::F, u::AbstractVectorOfArray) where {F}
+    backend = trixi_backend(u)
+    if backend === nothing
+        return ode_sum(f, backend, parent(u))
+    else
+        # The inner arrays live on `backend`, but `parent(u)` is a host array
+        return mapreduce(x -> ode_sum(f, backend, x), +, parent(u);
+                         init = ode_sum_zero(f, parent(u)))
+    end
+end
 
 ode_sum_data(u) = u
-ode_sum_data(u::VectorOfArray) = parent(u)
+ode_sum_data(u::AbstractVectorOfArray) = parent(u)
+
+ode_sum_zero(f::F, u) where {F} = zero(f(zero(recursive_bottom_eltype(typeof(u)))))
 
 function ode_sum(f::F, ::Nothing, u::AbstractArray) where {F}
     inds = eachindex(IndexLinear(), u)
@@ -132,7 +151,7 @@ function ode_sum(f::F, ::Nothing, u::AbstractArray) where {F}
     # The overhead of multithreading exceeds the cost of summing fewer than about
     # 2048 entries, so each chunk gets at least that many.
     nchunks = clamp(div(n, 2048), 1, Threads.nthreads())
-    s = zero(f(zero(recursive_bottom_eltype(typeof(u)))))
+    s = ode_sum_zero(f, u)
     # Reduce over contiguous chunks so that the inner loop can use SIMD instructions.
     @batch reduction=(+, s) for chunk in 1:nchunks
         first_index = first(inds) + div((chunk - 1) * n, nchunks)
@@ -147,23 +166,41 @@ function ode_sum(f::F, ::Nothing, u::AbstractArray) where {F}
 end
 
 function ode_sum(f::F, backend::Backend, u::AbstractArray) where {F}
-    zero_ = zero(f(zero(recursive_bottom_eltype(typeof(u)))))
+    zero_ = ode_sum_zero(f, u)
     return mapreduce_accelerated(x -> ode_sum_entry(f, x), +, u, backend;
                                  init = zero_, neutral = zero_)
 end
 
 ode_sum_entry(f::F, x::Number) where {F} = f(x)
-ode_sum_entry(f::F, x::AbstractArray) where {F} = sum(y -> ode_sum_entry(f, y), x)
+function ode_sum_entry(f::F, x::AbstractArray) where {F}
+    return mapreduce(y -> ode_sum_entry(f, y), +, x; init = ode_sum_zero(f, x))
+end
 
 recursive_bottom_eltype(::Type{T}) where {T <: Number} = T
 function recursive_bottom_eltype(::Type{T}) where {T <: AbstractArray}
     return recursive_bottom_eltype(eltype(T))
 end
 
-recursive_length(u::Number) = length(u)
-recursive_length(u::AbstractArray{<:Number}) = length(u)
-recursive_length(u::AbstractArray{<:AbstractArray}) = sum(recursive_length, u)
+# Squared absolute value and number of real components of a scalar entry used by
+# `ode_norm`. As in the default norm of OrdinaryDiffEq.jl, the partials of
+# `ForwardDiff.Dual` numbers are included so that the step size control accounts for
+# errors of derivatives computed by differentiating through the time integration.
+ode_norm_abs2(x::Number) = abs2(x)
+function ode_norm_abs2(x::ForwardDiff.Dual)
+    return ode_norm_abs2(ForwardDiff.value(x)) +
+           sum(ode_norm_abs2, ForwardDiff.partials(x))
+end
+
+ode_norm_length(::Type{<:Number}) = 1
+function ode_norm_length(::Type{<:ForwardDiff.Dual{Tag, V, N}}) where {Tag, V, N}
+    return (N + 1) * ode_norm_length(V)
+end
+
+recursive_length(u::Number) = ode_norm_length(typeof(u))
+recursive_length(u::AbstractArray{T}) where {T <: Number} = ode_norm_length(T) * length(u)
+recursive_length(u::AbstractArray{<:AbstractArray}) = sum(recursive_length, u; init = 0)
 function recursive_length(u::AbstractArray{<:StaticArrays.StaticArray{S,
                                                                       <:Number}}) where {S}
-    return prod(StaticArrays.Size(eltype(u))) * length(u)
+    return (ode_norm_length(eltype(eltype(u))) * prod(StaticArrays.Size(eltype(u))) *
+            length(u))
 end
