@@ -95,12 +95,10 @@ function CGSEM(dg::DGSEM)
     return CGSEM(dg.basis, dg.surface_integral, dg.volume_integral, dg)
 end
 
-# A volume integral is admissible if DGSEM with its kernel and the weak-form surface
-# integral with the own-state flux f*(u^-, u^+) = f(u^-) reduces to the volume kernel
-# alone. Then, summing the element-local residuals yields the continuous Galerkin
-# scheme. This holds for the weak form and flux differencing (summation-by-parts
-# property) and for the subcell finite volume kernel (its faces at the element
-# boundary carry the own-state flux), and thus also for convex blends of them.
+# CGSEM currently supports weak form, flux differencing, and subcell finite volume 
+# integrals, as well as convex blends of these volume integrals (e.g, shock capturing).
+# Other volume integrals may work but are not yet tested. For these volume integrals, 
+# summing the element-local residuals yields the continuous Galerkin scheme. 
 is_admissible_volume_integral_cgsem(::VolumeIntegralWeakForm) = true
 is_admissible_volume_integral_cgsem(::VolumeIntegralFluxDifferencing) = true
 is_admissible_volume_integral_cgsem(::VolumeIntegralPureLGLFiniteVolume) = true
