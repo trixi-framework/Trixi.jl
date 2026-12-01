@@ -1,4 +1,3 @@
-
 steps:
   - label: "CUDA Julia {{matrix.version}}"
     matrix:
