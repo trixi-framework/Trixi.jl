@@ -499,6 +499,13 @@ end
     # The solution stays continuous
     @test max_interface_jump(sol.u[end], semi) == 0.0
 
+    # The summary shows the number of element-local (DGSEM) nodes of the 8 x 8 elements
+    # and the number of unique (CGSEM) nodes of the nonperiodic mesh, (8 * 3 + 1)^2
+    summary_semi = repr(MIME"text/plain"(), semi)
+    @test occursin(r"#DGSEM nodes:\W+1024\W", summary_semi)
+    @test occursin(r"#unique CGSEM nodes:\W+625\W", summary_semi)
+    @test !occursin("total #DOFs per field", summary_semi)
+
     # Observed order of convergence with weakly imposed Dirichlet and Neumann
     # conditions; the coarse meshes do not resolve the boundary layer at x = 0 yet
     eocs, _ = convergence_test(@__MODULE__,
