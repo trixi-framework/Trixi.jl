@@ -95,10 +95,10 @@ function CGSEM(dg::DGSEM)
     return CGSEM(dg.basis, dg.surface_integral, dg.volume_integral, dg)
 end
 
-# CGSEM currently supports weak form, flux differencing, and subcell finite volume 
+# CGSEM currently supports weak form, flux differencing, and subcell finite volume
 # integrals, as well as convex blends of these volume integrals (e.g, shock capturing).
-# Other volume integrals may work but are not yet tested. For these volume integrals, 
-# summing the element-local residuals yields the continuous Galerkin scheme. 
+# Other volume integrals may work but are not yet tested. For these volume integrals,
+# summing the element-local residuals yields the continuous Galerkin scheme.
 is_admissible_volume_integral_cgsem(::VolumeIntegralWeakForm) = true
 is_admissible_volume_integral_cgsem(::VolumeIntegralFluxDifferencing) = true
 is_admissible_volume_integral_cgsem(::VolumeIntegralPureLGLFiniteVolume) = true
