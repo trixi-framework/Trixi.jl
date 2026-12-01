@@ -1472,6 +1472,77 @@ end
     @test Trixi.gibbs_free_energy(V, T, eos) ≈ e_h + p_h * V - T * s_h
 end
 
+@testitem "Unit: Euler characteristic far-field boundary" setup=[
+    Setup, UnitTests
+] tags=[:misc_part1] begin
+    equations = CompressibleEulerEquations2D(1.4)
+    normal = SVector(0.6, 0.8)
+    tangent = SVector(-0.8, 0.6)
+    x = SVector(0.2, 0.4)
+    t = 0.1
+    rho_inner, p_inner = 1.1, 0.9
+    v_inner = 0.35 * normal - 0.15 * tangent
+    u_inner = prim2cons(SVector(rho_inner, v_inner..., p_inner), equations)
+    c_inner = sqrt(equations.gamma * p_inner / rho_inner)
+    rho_freestream, p_freestream = 0.8, 0.75
+    c_freestream = sqrt(equations.gamma * p_freestream / rho_freestream)
+
+    # Inspect the exterior state supplied to the numerical flux.
+    exterior_state(u_ll, u_rr, normal, equations) = u_rr
+
+    for mach in (-1.5, -0.5, 0.0, 0.5, 1.5)
+        v_freestream = iszero(mach) ? zero(normal) :
+                       mach * c_freestream * normal + 0.25 * tangent
+        u_freestream = prim2cons(SVector(rho_freestream, v_freestream..., p_freestream),
+                                 equations)
+        boundary_condition = BoundaryConditionFarField((x, t, equations) -> u_freestream)
+        u_boundary = boundary_condition(u_inner, normal, x, t, exterior_state, equations)
+
+        if mach < -1
+            @test u_boundary == u_freestream
+        elseif mach > 1
+            @test u_boundary == u_inner
+        else
+            rho, v1, v2, p = cons2prim(u_boundary, equations)
+            c = sqrt(equations.gamma * p / rho)
+            v = SVector(v1, v2)
+            acoustic_factor = 2 * equations.inv_gamma_minus_one
+            @test dot(v, normal) + acoustic_factor * c ≈
+                  dot(v_inner, normal) + acoustic_factor * c_inner
+            @test dot(v, normal) - acoustic_factor * c ≈
+                  mach * c_freestream - acoustic_factor * c_freestream
+
+            if mach > 0
+                @test dot(v, tangent) ≈ dot(v_inner, tangent)
+                @test p / rho^equations.gamma ≈ p_inner / rho_inner^equations.gamma
+            else
+                @test dot(v, tangent) ≈ dot(v_freestream, tangent)
+                @test p / rho^equations.gamma ≈
+                      p_freestream / rho_freestream^equations.gamma
+            end
+        end
+
+        surface_flux = flux_lax_friedrichs
+        @test boundary_condition(u_inner, 3 * normal, x, t, surface_flux, equations) ≈
+              3 * surface_flux(u_inner, u_boundary, normal, equations)
+
+        # A non-symmetric numerical flux detects a swapped pair of states.
+        for orientation in (1, 2), side in (-1, 1)
+            direction = 2 * orientation - (side == -1)
+            axis = orientation == 1 ? SVector(1.0, 0.0) : SVector(0.0, 1.0)
+            expected = side * boundary_condition(u_inner, side * axis, x, t,
+                                          surface_flux, equations)
+            @test boundary_condition(u_inner, orientation, direction, x, t,
+                                     surface_flux, equations) ≈ expected
+
+            expected_curved = side * boundary_condition(u_inner, side * 3 * normal, x, t,
+                                                 surface_flux, equations)
+            @test boundary_condition(u_inner, 3 * normal, direction, x, t,
+                                     surface_flux, equations) ≈ expected_curved
+        end
+    end
+end
+
 @testitem "Unit: boundary_condition_do_nothing" setup=[Setup, UnitTests] tags=[:misc_part1] begin
     rho, v1, v2, p = 1.0, 0.1, 0.2, 0.3, 2.0
 
