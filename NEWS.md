@@ -27,6 +27,9 @@ for human readability.
 - Add `@inbounds` statements and their correct propagation through
   `Base.@propagate_inbounds` for the `BlockFV` solver, together with
   explicit bounds checks before assuming inbounds access ([#3476]).
+- `trixi_adapt` now also adapts the boundary value functions of a
+  `BoundaryConditionDirichlet` and a `BoundaryConditionNeumann`, e.g., to `Float32` for
+  a callable struct with its own `Adapt.adapt_structure` method.
 
 #### Changed
 - Fixes non-periodic boundary conditions for `FDSBP` solvers on `TreeMesh{1}` and

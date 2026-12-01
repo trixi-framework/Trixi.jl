@@ -6411,6 +6411,45 @@ end
     end
 end
 
+@testitem "Unit: trixi_adapt with BoundaryConditionDirichlet and BoundaryConditionNeumann" setup=[Setup] tags=[:misc_part1] begin
+    using Adapt: Adapt
+
+    # Boundary value function with data that `trixi_adapt` converts
+    struct BoundaryValueConstant{RealT}
+        u::RealT
+    end
+    function Adapt.adapt_structure(::Trixi.TrixiAdaptor{<:Any, RealT},
+                                   boundary_value::BoundaryValueConstant) where {RealT}
+        return BoundaryValueConstant(convert(RealT, boundary_value.u))
+    end
+    (boundary_value::BoundaryValueConstant)(x, t, equations) = SVector(boundary_value.u)
+
+    mesh = P4estMesh((2, 2), polydeg = 1,
+                     coordinates_min = (-1.0, -1.0), coordinates_max = (1.0, 1.0),
+                     periodicity = false)
+    equations = LinearScalarAdvectionEquation2D(1.0, 1.0)
+    equations_parabolic = LaplaceDiffusion2D(0.1, equations)
+    solver = DGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs)
+    boundary_condition = BoundaryConditionDirichlet(BoundaryValueConstant(1.0))
+    boundary_conditions = (; x_neg = boundary_condition, x_pos = boundary_condition,
+                           y_neg = boundary_condition, y_pos = boundary_condition)
+    boundary_condition_parabolic = BoundaryConditionNeumann(BoundaryValueConstant(0.0))
+    boundary_conditions_parabolic = (; x_neg = boundary_condition_parabolic,
+                                     x_pos = boundary_condition_parabolic,
+                                     y_neg = boundary_condition_parabolic,
+                                     y_pos = boundary_condition_parabolic)
+    semi = SemidiscretizationHyperbolicParabolic(mesh, (equations, equations_parabolic),
+                                                 initial_condition_constant, solver;
+                                                 boundary_conditions = (boundary_conditions,
+                                                                        boundary_conditions_parabolic))
+
+    semi32 = trixi_adapt(semi; real_type = Float32)
+    (boundary_condition32,) = semi32.boundary_conditions.boundary_condition_types
+    @test boundary_condition32.boundary_value_function.u isa Float32
+    (boundary_condition_parabolic32,) = semi32.boundary_conditions_parabolic.boundary_condition_types
+    @test boundary_condition_parabolic32.boundary_normal_flux_function.u isa Float32
+end
+
 @testitem "Unit: PassiveTracerEquations entropy-conservative and entropy-stable fluxes" setup=[
     Setup,
     UnitTests
