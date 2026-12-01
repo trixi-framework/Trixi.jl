@@ -168,7 +168,3 @@ Also employed in [`linear_structure`](@ref) and [`linear_structure_parabolic`](@
 if the diffusion term is linear in the variables/constant.
 """
 @inline have_constant_diffusivity(::AbstractCompressibleNavierStokesDiffusion) = False()
-
-include("compressible_navier_stokes_1d.jl")
-include("compressible_navier_stokes_2d.jl")
-include("compressible_navier_stokes_3d.jl")

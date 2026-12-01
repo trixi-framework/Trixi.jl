@@ -191,12 +191,34 @@ end
     # Here `gradients` is assumed to contain the gradients of the primitive variables (rho, v1, v2, v3, T)
     # either computed directly or reverse engineered from the gradient of the entropy variables
     # by way of the `convert_gradient_variables` function.
-    _, dv1dx, dv2dx, dv3dx, dTdx = convert_derivative_to_primitive(u, gradients[1],
-                                                                   equations)
-    _, dv1dy, dv2dy, dv3dy, dTdy = convert_derivative_to_primitive(u, gradients[2],
-                                                                   equations)
-    _, dv1dz, dv2dz, dv3dz, dTdz = convert_derivative_to_primitive(u, gradients[3],
-                                                                   equations)
+    gradients_1 = convert_derivative_to_primitive(u, gradients[1], equations)
+    gradients_2 = convert_derivative_to_primitive(u, gradients[2], equations)
+    gradients_3 = convert_derivative_to_primitive(u, gradients[3], equations)
+
+    # In the simplest cases, the user passed in `mu` or `mu()`
+    # (which returns just a constant) but
+    # more complex functions like Sutherland's law are possible.
+    # `dynamic_viscosity` is a helper function that handles both cases
+    # by dispatching on the type of `equations.mu`.
+    mu = dynamic_viscosity(u, equations)
+
+    # Thermal conductivity constant kappa = gamma μ R / ((gamma-1) Pr)
+    # Note, the gas constant R cancels mathematically in this formulation. However,
+    # it is included in both `kappa_over_mu` and the temperature gradient since the
+    # gradient variables and boundary conditions use the temperature T = p / (R rho).
+    kappa = equations.kappa_over_mu * mu
+
+    return _flux_navierstokes(v1, v2, v3, (gradients_1, gradients_2, gradients_3),
+                              orientation, mu, kappa)
+end
+
+# Parabolic flux of the compressible Navier-Stokes equations for the velocity
+# `(v1, v2, v3)`, the `gradients` of the primitive variables `(rho, v1, v2, v3, T)`,
+# the viscosity `mu`, and the thermal conductivity `kappa`, see also `CompressibleLES3D`
+@inline function _flux_navierstokes(v1, v2, v3, gradients, orientation, mu, kappa)
+    _, dv1dx, dv2dx, dv3dx, dTdx = gradients[1]
+    _, dv1dy, dv2dy, dv3dy, dTdy = gradients[2]
+    _, dv1dz, dv2dz, dv3dz, dTdz = gradients[3]
 
     # Components of viscous stress tensor
 
@@ -216,21 +238,10 @@ end
     # ((v2)_z + (v3)_y)
     tau_23 = dv2dz + dv3dy # = tau_32
 
-    # Fourier's law q = -kappa * grad(T) = -kappa * grad(p / (R rho))
-    # with thermal conductivity constant kappa = gamma μ R / ((gamma-1) Pr)
-    # Note, the gas constant R cancels mathematically in this formulation. However,
-    # it is included in both `kappa_over_mu` and the temperature gradient since the
-    # gradient variables and boundary conditions use the temperature T = p / (R rho).
-    q1 = equations.kappa_over_mu * dTdx
-    q2 = equations.kappa_over_mu * dTdy
-    q3 = equations.kappa_over_mu * dTdz
-
-    # In the simplest cases, the user passed in `mu` or `mu()`
-    # (which returns just a constant) but
-    # more complex functions like Sutherland's law are possible.
-    # `dynamic_viscosity` is a helper function that handles both cases
-    # by dispatching on the type of `equations.mu`.
-    mu = dynamic_viscosity(u, equations)
+    # Fourier's law q = -kappa * grad(T)
+    q1 = kappa * dTdx
+    q2 = kappa * dTdy
+    q3 = kappa * dTdz
 
     if orientation == 1
         # parabolic flux components in the x-direction
@@ -238,7 +249,7 @@ end
         f2 = tau_11 * mu
         f3 = tau_12 * mu
         f4 = tau_13 * mu
-        f5 = (v1 * tau_11 + v2 * tau_12 + v3 * tau_13 + q1) * mu
+        f5 = (v1 * tau_11 + v2 * tau_12 + v3 * tau_13) * mu + q1
 
         return SVector(f1, f2, f3, f4, f5)
     elseif orientation == 2
@@ -248,7 +259,7 @@ end
         g2 = tau_12 * mu # tau_21 * mu
         g3 = tau_22 * mu
         g4 = tau_23 * mu
-        g5 = (v1 * tau_12 + v2 * tau_22 + v3 * tau_23 + q2) * mu
+        g5 = (v1 * tau_12 + v2 * tau_22 + v3 * tau_23) * mu + q2
 
         return SVector(g1, g2, g3, g4, g5)
     else # if orientation == 3
@@ -258,7 +269,7 @@ end
         h2 = tau_13 * mu # tau_31 * mu
         h3 = tau_23 * mu # tau_32 * mu
         h4 = tau_33 * mu
-        h5 = (v1 * tau_13 + v2 * tau_23 + v3 * tau_33 + q3) * mu
+        h5 = (v1 * tau_13 + v2 * tau_23 + v3 * tau_33) * mu + q3
 
         return SVector(h1, h2, h3, h4, h5)
     end
@@ -312,7 +323,8 @@ In contrast to [`cons2prim`](@ref), this function returns temperature as the las
     This function is experimental and may change in any future release.
 """
 @inline function cons2prim_temperature(u,
-                                       equations::CompressibleNavierStokesDiffusion3D)
+                                       equations::Union{CompressibleNavierStokesDiffusion3D,
+                                                        CompressibleLES3D})
     rho, rho_v1, rho_v2, rho_v3, _ = u
 
     v1 = rho_v1 / rho
@@ -433,7 +445,9 @@ Compute the temperature from the conservative variables `u`.
 T = \\frac{p}{R \\rho}
 ```
 """
-@inline function temperature(u, equations::CompressibleNavierStokesDiffusion3D)
+@inline function temperature(u,
+                             equations::Union{CompressibleNavierStokesDiffusion3D,
+                                              CompressibleLES3D})
     rho, rho_v1, rho_v2, rho_v3, rho_e_total = u
     @unpack gamma, R = equations
 
@@ -461,7 +475,9 @@ Computes the (node-wise) enstrophy, defined as
 where ``\boldsymbol{\omega} = \nabla \times \boldsymbol{v}`` is the [`vorticity`](@ref).
 In 3D, ``\boldsymbol{\omega}`` is a full three-component vector.
 """
-@inline function enstrophy(u, gradients, equations::CompressibleNavierStokesDiffusion3D)
+@inline function enstrophy(u, gradients,
+                           equations::Union{CompressibleNavierStokesDiffusion3D,
+                                            CompressibleLES3D})
     # Enstrophy is 0.5 rho ω⋅ω where ω = ∇ × v
 
     omega = vorticity(u, gradients, equations)
@@ -481,7 +497,9 @@ Computes the (node-wise) vorticity, defined in 3D as
     \end{pmatrix}
 ```
 """
-@inline function vorticity(u, gradients, equations::CompressibleNavierStokesDiffusion3D)
+@inline function vorticity(u, gradients,
+                           equations::Union{CompressibleNavierStokesDiffusion3D,
+                                            CompressibleLES3D})
     # Ensure that we have velocity `gradients` by way of the `convert_gradient_variables` function.
     _, _, dv2dx, dv3dx, _ = convert_derivative_to_primitive(u, gradients[1], equations)
     _, dv1dy, _, dv3dy, _ = convert_derivative_to_primitive(u, gradients[2], equations)
@@ -510,7 +528,8 @@ end
                                                                                       x,
                                                                                       t,
                                                                                       operator_type::Gradient,
-                                                                                      equations::CompressibleNavierStokesDiffusion3D{GradientVariablesPrimitive})
+                                                                                      equations::Union{CompressibleNavierStokesDiffusion3D{GradientVariablesPrimitive},
+                                                                                                       CompressibleLES3D})
     v1, v2, v3 = boundary_condition.boundary_condition_velocity.boundary_value_function(x,
                                                                                         t,
                                                                                         equations)
@@ -525,7 +544,8 @@ end
                                                                                       x,
                                                                                       t,
                                                                                       operator_type::Divergence,
-                                                                                      equations::CompressibleNavierStokesDiffusion3D)
+                                                                                      equations::Union{CompressibleNavierStokesDiffusion3D,
+                                                                                                       CompressibleLES3D})
     normal_heat_flux = boundary_condition.boundary_condition_heat_flux.boundary_value_normal_flux_function(x,
                                                                                                            t,
                                                                                                            equations)
@@ -545,7 +565,8 @@ end
                                                                                        x,
                                                                                        t,
                                                                                        operator_type::Gradient,
-                                                                                       equations::CompressibleNavierStokesDiffusion3D{GradientVariablesPrimitive})
+                                                                                       equations::Union{CompressibleNavierStokesDiffusion3D{GradientVariablesPrimitive},
+                                                                                                        CompressibleLES3D})
     v1, v2, v3 = boundary_condition.boundary_condition_velocity.boundary_value_function(x,
                                                                                         t,
                                                                                         equations)
@@ -562,7 +583,8 @@ end
                                                                                        x,
                                                                                        t,
                                                                                        operator_type::Divergence,
-                                                                                       equations::CompressibleNavierStokesDiffusion3D)
+                                                                                       equations::Union{CompressibleNavierStokesDiffusion3D,
+                                                                                                        CompressibleLES3D})
     return flux_inner
 end
 

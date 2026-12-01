@@ -23,3 +23,8 @@ include("compressible_navier_stokes.jl")
 include("subgrid_models/subgrid_models.jl")
 
 include("compressible_les_3d.jl")
+
+# Some methods of `CompressibleNavierStokesDiffusion3D` are shared with `CompressibleLES3D`
+include("compressible_navier_stokes_1d.jl")
+include("compressible_navier_stokes_2d.jl")
+include("compressible_navier_stokes_3d.jl")
