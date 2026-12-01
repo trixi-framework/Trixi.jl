@@ -253,6 +253,13 @@ end
     # The solution stays continuous
     @test max_interface_jump(sol.u[end], semi) == 0.0
 
+    # The summary shows the number of element-local (DGSEM) nodes of the 16 x 16 elements
+    # and the number of unique (CGSEM) nodes of the periodic mesh, (16 * 3)^2
+    summary_semi = repr(MIME"text/plain"(), semi)
+    @test occursin(r"#DGSEM nodes:\W+4096\W", summary_semi)
+    @test occursin(r"#unique CGSEM nodes:\W+2304\W", summary_semi)
+    @test !occursin("total #DOFs per field", summary_semi)
+
     # Plotting and type adaptation are forwarded to the DGSEM solver
     @test PlotData2D(sol) isa Trixi.PlotData2DTriangulated
     @test PlotData1D(sol; slice = :y, point = (0.1, 0.2)) isa Trixi.PlotData1D
