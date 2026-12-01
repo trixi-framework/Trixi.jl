@@ -7917,7 +7917,7 @@ end
     :threaded
 ] begin
     using Trixi: Trixi, ode_norm, ode_unstable_check, SVector, StructArray, VectorOfArray
-    using Measurements: ±
+    using Measurements: Measurements, ±
     DiffEqBase = Trixi.DiffEqBase
     t = 0.5
 
@@ -8028,9 +8028,11 @@ end
         @test ode_unstable_check(BigFloat(0.1), u, nothing, t)
     end
 
-    # As in OrdinaryDiffEq.jl, the norm uses only the nominal values of `Measurement`s
+    # As in OrdinaryDiffEq.jl, the norm uses only the nominal values of `Measurement`s.
+    # The reference value is the norm of the nominal values since the norm of arrays of
+    # `Measurement`s in DiffEqBase.jl versions before v7.22 omits the squares.
     let u = [sin(i) ± 0.1 * i for i in 1:10_001]
-        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u, t)
+        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(Measurements.value.(u), t)
         @test ode_norm(u, t) isa Float64
         @test ode_norm(u[2], t) == DiffEqBase.ODE_DEFAULT_NORM(u[2], t)
         @test !ode_unstable_check(0.1, u, nothing, t)
