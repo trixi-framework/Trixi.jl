@@ -26,7 +26,7 @@
 
     # To use the symmetry of the `volume_flux`, the split form volume flux is precalculated
     # like in `calc_volume_integral!` for the `VolumeIntegralFluxDifferencing`
-    # and saved in in `flux_temp`.
+    # and saved in `flux_temp`.
 
     # Split form volume flux in orientation 1: x direction
     flux_temp .= zero(eltype(flux_temp))
@@ -111,8 +111,9 @@ end
 # The calculation of the non-conservative staggered "fluxes" requires non-conservative
 # terms that can be written as a product of local and a symmetric contributions. See, e.g.,
 #
-# - Rueda-Ramírez, Gassner (2023). A Flux-Differencing Formula for Split-Form Summation By Parts
-#   Discretizations of Non-Conservative Systems. https://arxiv.org/pdf/2211.14009.pdf.
+# - Rueda-Ramírez, Gassner (2024). A Flux-Differencing Formula for Split-Form Summation By Parts
+#   Discretizations of Non-Conservative Systems. https://arxiv.org/abs/2211.14009
+#   (DOI: https://doi.org/10.1016/j.jcp.2023.112607).
 #
 @inline function calcflux_fhat!(fhat1_L, fhat1_R, fhat2_L, fhat2_R, u,
                                 ::Type{<:Union{StructuredMesh{2}, P4estMesh{2}}},
@@ -145,7 +146,7 @@ end
 
     # To use the symmetry of the `volume_flux`, the split form volume flux is precalculated
     # like in `calc_volume_integral!` for the `VolumeIntegralFluxDifferencing`
-    # and saved in in `flux_temp`.
+    # and saved in `flux_temp`.
 
     # Split form volume flux in orientation 1: x direction
     flux_temp .= zero(eltype(flux_temp))
@@ -349,7 +350,7 @@ end
 
     # To use the symmetry of the `volume_flux`, the split form volume flux is precalculated
     # like in `calc_volume_integral!` for the `VolumeIntegralFluxDifferencing`
-    # and saved in in `flux_temp`.
+    # and saved in `flux_temp`.
 
     # Split form volume flux in orientation 1: x direction
     flux_temp .= zero(eltype(flux_temp))
@@ -680,15 +681,14 @@ end
         left = cache.elements.left_neighbors[1, element]
         lower = cache.elements.left_neighbors[2, element]
 
-        if perform_subcell_limiting(dg.volume_integral, left) ||
-           perform_subcell_limiting(dg.volume_integral, lower)
-            # Subcell limiting is necessary for at least one of the elements => Calculate bounds at this interface
-        else
-            # Subcell limiting is not necessary for both elements => Skip this interface
-            continue
-        end
+        # Subcell limiting status of the current element
+        limiting_element = perform_subcell_limiting(dg.volume_integral, element)
 
-        if left != 0
+        # Calculate the bounds at an interface only if subcell limiting is necessary for at
+        # least one of its two elements. A neighbor id of 0 denotes a physical boundary,
+        # which is handled in `calc_lambdas_bar_states_boundary!`.
+        if left != 0 &&
+           (limiting_element || perform_subcell_limiting(dg.volume_integral, left))
             for i in eachnode(dg)
                 u_left = get_node_vars(u, equations, dg, nnodes(dg), i, left)
                 u_element = get_node_vars(u, equations, dg, 1, i, element)
@@ -711,7 +711,8 @@ end
                 end
             end
         end
-        if lower != 0
+        if lower != 0 &&
+           (limiting_element || perform_subcell_limiting(dg.volume_integral, lower))
             for i in eachnode(dg)
                 u_lower = get_node_vars(u, equations, dg, i, nnodes(dg), lower)
                 u_element = get_node_vars(u, equations, dg, i, 1, element)

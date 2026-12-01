@@ -599,8 +599,10 @@ end
 ###############################################################################
 
 # this method is used when the limiter is constructed as for shock-capturing volume integrals
-function create_cache(limiter::Type{SubcellLimiterMCL}, equations::AbstractEquations{2},
-                      basis::LobattoLegendreBasis, positivity_limiter_pressure)
+function create_cache_subcell_limiter(limiter::Type{SubcellLimiterMCL},
+                                      equations::AbstractEquations{2},
+                                      basis::LobattoLegendreBasis,
+                                      positivity_limiter_pressure)
     subcell_limiter_coefficients = Trixi.ContainerSubcellLimiterMCL2D{real(basis)}(0,
                                                                                    nvariables(equations),
                                                                                    nnodes(basis))

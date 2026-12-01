@@ -16,7 +16,8 @@ with a local limiter such as [`PositivityPreservingLimiterZhangShu`](@ref).
 The Davis-Yin splitting implementation of the global cell-average limiter is from:
 - Liu, Milesis, Shu, Zhang (2026)
   Efficient optimization-based invariant-domain-preserving limiters in solving gas dynamics equations
-  [doi: 10.1016/j.jcp.2026.114839](https://doi.org/10.1016/j.jcp.2026.114839)
+  [arXiv: 2510.21080](https://arxiv.org/abs/2510.21080)
+  [DOI: 10.1016/j.jcp.2026.114839](https://doi.org/10.1016/j.jcp.2026.114839)
 
 The "Liu-Zhang" naming convention reflects that, while other co-authors have been involved,
 C. Liu and X. Zhang are the main developers of the optimization-based limiter, and are the
@@ -26,13 +27,14 @@ two authors who are on all of the other optimization-based limiter papers.
   [arXiv: 2605.10929](https://arxiv.org/abs/2605.10929)
 - Liu, Hu, Taitano, Zhang (2025)
   An optimization-based positivity-preserving limiter in semi-implicit discontinuous Galerkin schemes solving Fokker-Planck equations
-  [doi: 10.1016/j.camwa.2025.05.008](https://doi.org/10.1016/j.camwa.2025.05.008)
+  [DOI: 10.1016/j.camwa.2025.05.008](https://doi.org/10.1016/j.camwa.2025.05.008)
 - Liu, Riviere, Shen, Zhang (2024)
   A simple and efficient convex optimization based bound-preserving high order accurate limiter for Cahn-Hilliard-Navier-Stokes system
-  [doi: 10.1137/23M1587853](https://doi.org/10.1137/23M1587853)
+  [arXiv: 2307.09726](https://arxiv.org/abs/2307.09726)
+  [DOI: 10.1137/23M1587853](https://doi.org/10.1137/23M1587853)
 - Liu, Buzzard, Zhang (2024)
   An optimization based limiter for enforcing positivity in a semi-implicit discontinuous Galerkin scheme for compressible Navier-Stokes equations
-  [doi: 10.1016/j.jcp.2024.113440](https://doi.org/10.1016/j.jcp.2024.113440)
+  [DOI: 10.1016/j.jcp.2024.113440](https://doi.org/10.1016/j.jcp.2024.113440)
 
 The keyword argument `global_limiter_tol` is the convergence tolerance for the Davis-Yin
 splitting iteration in the global cell-average limiter, and `max_davis_yin_iterations` sets
@@ -40,6 +42,10 @@ the maximum number of Davis-Yin iterations per global limiting step.
 
 If `record_davis_yin_iterations` is `true`, the number of Davis-Yin iterations used at each
 global limiting step is saved to the field `history_davis_yin_iterations` of the limiter.
+
+The limiter is available for [`DGSEM`](@ref) on `TreeMesh` and `P4estMesh` and for
+[`DGMulti`](@ref) solvers with `SBP()` approximation types, for which the solution nodes
+coincide with the volume quadrature nodes.
 """
 mutable struct PositivityPreservingLimiterLiuZhang{LocalLimiter,
                                                    CellAverages <: AbstractVector,
@@ -118,8 +124,8 @@ function PositivityPreservingLimiterLiuZhang(local_limiter!,
 end
 
 function PositivityPreservingLimiterLiuZhang(local_limiter!,
-                                             mesh::AbstractMesh, equations, dg::DGSEM,
-                                             cache;
+                                             mesh::Union{AbstractMesh, DGMultiMesh},
+                                             equations, dg::DG, cache;
                                              global_limiter_tol,
                                              max_davis_yin_iterations,
                                              record_davis_yin_iterations)
@@ -376,7 +382,7 @@ function global_cell_average_limiter!(u, cell_averages,
         conservation_residual = global_integral - global_integral_Y
 
         # Step 3: enforce conservation on Y and update dual variable Z
-        residual_squared = zero(real(mesh))
+        residual_squared = zero(eltype(sqrt_cell_volumes))
         for element in eachelement(dg, cache)
             sqrt_cell_volume = sqrt_cell_volumes[element]
             Z_old = davis_yin_dual_vars[element]

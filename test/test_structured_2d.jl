@@ -264,16 +264,16 @@ end
                                  "elixir_euler_convergence_implicit_sparse_jacobian.jl"),
                         tspan=(0.0, 1.0),
                         l2=[
-                            0.0025545032994393493,
-                            0.0025848892135096136,
-                            0.002585815262287367,
-                            0.0031668773337869584
+                            0.0006682745430093045,
+                            0.0006027358050600884,
+                            0.0006156098899683013,
+                            0.0011561830585890898
                         ],
                         linf=[
-                            0.010367159504626189,
-                            0.009326212633131492,
-                            0.008372785091578683,
-                            0.011242647117379434
+                            0.006424553278257639,
+                            0.00702563426121694,
+                            0.005896977092366917,
+                            0.010306149017316635
                         ])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
@@ -290,16 +290,16 @@ end
                                      volume_integral = VolumeIntegralFluxDifferencing(flux_ranocha)),
                         tspan=(0.0, 1.0),
                         l2=[
-                            0.002488034310310255,
-                            0.002537347299714133,
-                            0.002533529761212216,
-                            0.0030150881617191675
+                            0.00038378070860661784,
+                            0.00043124104144234165,
+                            0.00043202791170229664,
+                            0.0008023335377954941
                         ],
                         linf=[
-                            0.005844630331331979,
-                            0.005507186931414498,
-                            0.005377359689946237,
-                            0.00631648929531492
+                            0.002612335030956814,
+                            0.0025271074164234797,
+                            0.0021813496902263196,
+                            0.0038487827164317423
                         ],
                         # Relax error tols to avoid stochastic CI failures
                         atol=1e-9)
@@ -1275,7 +1275,7 @@ end
     ### Compute the Jacobian sparsity pattern ###
 
     # Wrap the `Trixi.rhs_hyperbolic!` function to match the signature `f!(du, u)`, see
-    # https://adrianhill.de/SparseConnectivityTracer.jl/stable/user/api/#ADTypes.jacobian_sparsity
+    # https://juliadiff.org/SparseConnectivityTracer.jl/stable/user/api/#ADTypes.jacobian_sparsity
     rhs_wrapped! = function (du_ode, u0_ode)
         Trixi.rhs_hyperbolic!(du_ode, u0_ode, semi_jac_type, tspan[1])
     end

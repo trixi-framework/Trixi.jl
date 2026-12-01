@@ -36,9 +36,21 @@ function save_solution_file(u, time, dt, timestep,
         # result as a plain array of floating point numbers. The element type of
         # the result is determined by `solution_variables` and can differ from
         # `eltype(u)`, e.g., if `equations` use a different real type than `u`.
+        # The auxiliary variables, if any, are passed to `solution_variables`
+        # after the conservative variables, see `nauxvariables`.
+        aux = get_aux_vars(cache)
+        if aux === nothing
+            aux_vectors = ()
+        else
+            if trixi_backend(aux) !== nothing
+                aux = Array(aux)
+            end
+            aux_vectors = (reinterpret(SVector{nauxvariables(equations), eltype(aux)},
+                                       aux),)
+        end
         data_vectors = solution_variables.(reinterpret(SVector{nvariables(equations),
                                                                eltype(u)}, u),
-                                           Ref(equations))
+                                           aux_vectors..., Ref(equations))
         data = Array(reinterpret(eltype(eltype(data_vectors)), data_vectors))
 
         # Find out variable count by looking at output from `solution_variables` function
@@ -135,6 +147,7 @@ function save_solution_file(u, time, dt, timestep,
 
         attributes(file)["element_type"] = dg.basis.element_type |> typeof |> nameof |>
                                            string
+        attributes(file)["approximation_type"] = get_approximation_type_string(dg.basis.approximation_type)
         attributes(file)["n_vars"] = n_vars
         attributes(file)["n_elements"] = nelements(dg, cache)
         attributes(file)["dof_per_elem"] = length(dg.basis.r)
@@ -213,9 +226,21 @@ function save_solution_file(u, time, dt, timestep,
         # result as a plain array of floating point numbers. The element type of
         # the result is determined by `solution_variables` and can differ from
         # `eltype(u)`, e.g., if `equations` use a different real type than `u`.
+        # The auxiliary variables, if any, are passed to `solution_variables`
+        # after the conservative variables, see `nauxvariables`.
+        aux = get_aux_vars(cache)
+        if aux === nothing
+            aux_vectors = ()
+        else
+            if trixi_backend(aux) !== nothing
+                aux = Array(aux)
+            end
+            aux_vectors = (reinterpret(SVector{nauxvariables(equations), eltype(aux)},
+                                       aux),)
+        end
         data_vectors = solution_variables.(reinterpret(SVector{nvariables(equations),
                                                                eltype(u)}, u),
-                                           Ref(equations))
+                                           aux_vectors..., Ref(equations))
         data = Array(reinterpret(eltype(eltype(data_vectors)), data_vectors))
 
         # Find out variable count by looking at output from `solution_variables` function
