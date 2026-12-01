@@ -4,6 +4,10 @@
 An unstructured curved mesh based on trees that uses the C library
 ['t8code'](https://github.com/DLR-AMR/t8code)
 to manage trees and mesh refinement.
+
+!!! note
+    Trixi.jl supports for now only the tensor-product elements of t8code, i.e. quadrilaterals and hexahedra.
+    As a standalone package, t8code supports also other element types.
 """
 mutable struct T8codeMesh{NDIMS, RealT <: Real, IsParallel, NDIMSP2, NNODES} <:
                AbstractTensorProductMesh{NDIMS}
