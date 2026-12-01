@@ -37,6 +37,14 @@ for human readability.
 - Upwind SBP methods (`FDSBP` with upwind operators, `VolumeIntegralUpwind`,
   `SurfaceIntegralUpwind`, `FluxUpwind`, and the flux splittings) are no longer marked as
   experimental ([#3503]).
+- `ode_default_options()` now also returns `internalnorm = ode_norm` and
+  `unstable_check = ode_unstable_check` without MPI. Both compute their reductions with
+  multiple threads on CPUs and with the KernelAbstractions.jl backend of the solution
+  otherwise (e.g., on GPUs). `ode_unstable_check` now checks whether the solution has
+  non-finite entries as the default check of OrdinaryDiffEq.jl does, also with MPI, where
+  it previously only checked whether the time step is `NaN`. Results of error-based
+  adaptive time stepping without MPI change at round-off level and should be faster
+  with multiple threads and default settings ([#3510]).
 
 #### Deprecated
 

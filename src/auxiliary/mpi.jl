@@ -64,21 +64,20 @@ end
     ode_norm(u, t)
 
 Implementation of the weighted L2 norm of Hairer and Wanner used for error-based
-step size control in OrdinaryDiffEq.jl. This function is aware of MPI and uses
-global MPI communication when running in parallel.
+step size control in OrdinaryDiffEq.jl. These are aware of the parallelization
+approach used by Trixi.jl, e.g., MPI, multi-threading, or GPUs.
 
-You must pass this function as a keyword argument
-`internalnorm = ode_norm`
+You must pass this function as a keyword argument `internalnorm = ode_norm`
 to OrdinaryDiffEq.jl's `solve` when using error-based step size control with MPI
-parallel execution of Trixi.jl.
+parallel execution of Trixi.jl. It is included in [`ode_default_options`](@ref).
 
 See the "Advanced Adaptive Stepsize Control" section of the
 [documentation](https://docs.sciml.ai/DiffEqDocs/stable/basics/common_solver_opts/).
 """
 ode_norm(u::Number, t) = @fastmath abs(u)
 function ode_norm(u::AbstractArray, t)
-    local_sumabs2 = recursive_sum_abs2(u) # sum(abs2, u)
-    local_length = recursive_length(u)    # length(u)
+    local_sumabs2 = ode_sum(abs2, u)   # sum(abs2, u)
+    local_length = recursive_length(u) # length(u)
     if mpi_isparallel()
         global_sumabs2, global_length = MPI.Allreduce([local_sumabs2, local_length], +,
                                                       mpi_comm())
@@ -88,21 +87,77 @@ function ode_norm(u::AbstractArray, t)
     end
 end
 
-# Recursive `sum(abs2, ...)` and `length(...)` are required when dealing with
-# arrays of arrays, e.g., when using `DGMulti` solvers with an array-of-structs
-# (`Array{SVector}`) or a structure-of-arrays (`StructArray`). We need to take
-# care of these situations when allowing to use `ode_norm` as default norm in
-# OrdinaryDiffEq.jl throughout all applications of Trixi.jl.
-recursive_sum_abs2(u::Number) = abs2(u)
-# Use `mapreduce` instead of `sum` since `sum` from StaticArrays.jl does not
-# support the kwarg `init`
-# We need `init=zero(eltype(eltype(u))` below to deal with arrays of `SVector`s etc.
-# A better solution would be `recursive_unitless_bottom_eltype` from
-# https://github.com/SciML/RecursiveArrayTools.jl
-# However, what you have is good enough for us for now, so we don't need this
-# additional dependency at the moment.
-function recursive_sum_abs2(u::AbstractArray)
-    return mapreduce(recursive_sum_abs2, +, u; init = zero(eltype(eltype(u))))
+"""
+    ode_unstable_check(dt, u, semi, t)
+
+Implementation of the basic check for instability used in OrdinaryDiffEq.jl.
+Return `true` if `dt` is `NaN` or if any entry of `u` is not finite (`NaN` or `±Inf`),
+as the default check of OrdinaryDiffEq.jl does. The check is aware of the
+parallelization approach used by Trixi.jl, e.g., MPI, multi-threading, or GPUs.
+
+You should pass this function as a keyword argument `unstable_check = ode_unstable_check`
+to OrdinaryDiffEq.jl's `solve` when using MPI parallel execution of Trixi.jl.
+It is included in [`ode_default_options`](@ref).
+
+See the "Miscellaneous" section of the
+[documentation](https://docs.sciml.ai/DiffEqDocs/stable/basics/common_solver_opts/).
+"""
+function ode_unstable_check(dt, u, semi, t)
+    isnan(dt) && return true
+
+    # `zero(x) * x` is zero for finite `x` and `NaN` for `x` that is `NaN` or `±Inf`.
+    # Thus, the sum is `NaN` if and only if `u` has a non-finite entry. In contrast to
+    # `!isfinite(sum(u))`, this cannot overflow for large finite values.
+    local_unstable = isnan(ode_sum(x -> zero(x) * x, u))
+    if mpi_isparallel()
+        return MPI.Allreduce!(Ref(Int(local_unstable)), Base.max, mpi_comm())[] > 0
+    else
+        return local_unstable
+    end
+end
+
+# Sum `f(x)` over all scalar entries `x` of `u`. Nested arrays such as the
+# `VectorOfArray`s of `StructArray`s of `SVector`s used by `DGMulti` solvers are
+# traversed recursively. Arrays with a KernelAbstractions.jl backend (e.g., GPU arrays)
+# are reduced on their backend; other arrays are reduced with multiple threads.
+ode_sum(f::F, u::Number) where {F} = f(u)
+ode_sum(f::F, u::AbstractArray) where {F} = ode_sum(f, trixi_backend(u), ode_sum_data(u))
+
+ode_sum_data(u) = u
+ode_sum_data(u::VectorOfArray) = parent(u)
+
+function ode_sum(f::F, ::Nothing, u::AbstractArray) where {F}
+    inds = eachindex(IndexLinear(), u)
+    n = length(inds)
+    # The overhead of multithreading exceeds the cost of summing fewer than about
+    # 2048 entries, so each chunk gets at least that many.
+    nchunks = clamp(div(n, 2048), 1, Threads.nthreads())
+    s = zero(f(zero(recursive_bottom_eltype(typeof(u)))))
+    # Reduce over contiguous chunks so that the inner loop can use SIMD instructions.
+    @batch reduction=(+, s) for chunk in 1:nchunks
+        first_index = first(inds) + div((chunk - 1) * n, nchunks)
+        last_index = first(inds) + div(chunk * n, nchunks) - 1
+        s_chunk = zero(s)
+        @simd for i in first_index:last_index
+            s_chunk += ode_sum_entry(f, u[i])
+        end
+        s += s_chunk
+    end
+    return s
+end
+
+function ode_sum(f::F, backend::Backend, u::AbstractArray) where {F}
+    zero_ = zero(f(zero(recursive_bottom_eltype(typeof(u)))))
+    return mapreduce_accelerated(x -> ode_sum_entry(f, x), +, u, backend;
+                                 init = zero_, neutral = zero_)
+end
+
+ode_sum_entry(f::F, x::Number) where {F} = f(x)
+ode_sum_entry(f::F, x::AbstractArray) where {F} = sum(y -> ode_sum_entry(f, y), x)
+
+recursive_bottom_eltype(::Type{T}) where {T <: Number} = T
+function recursive_bottom_eltype(::Type{T}) where {T <: AbstractArray}
+    return recursive_bottom_eltype(eltype(T))
 end
 
 recursive_length(u::Number) = length(u)
@@ -112,21 +167,3 @@ function recursive_length(u::AbstractArray{<:StaticArrays.StaticArray{S,
                                                                       <:Number}}) where {S}
     return prod(StaticArrays.Size(eltype(u))) * length(u)
 end
-
-"""
-    ode_unstable_check(dt, u, semi, t)
-
-Implementation of the basic check for instability used in OrdinaryDiffEq.jl.
-Instead of checking something like `any(isnan, u)`, this function just checks
-`isnan(dt)`. This helps when using MPI parallelization, since no additional
-global communication is required and all ranks will return the same result.
-
-You should pass this function as a keyword argument
-`unstable_check=ode_unstable_check`
-to OrdinaryDiffEq.jl's  `solve` when using error-based step size control with MPI
-parallel execution of Trixi.jl.
-
-See the "Miscellaneous" section of the
-[documentation](https://docs.sciml.ai/DiffEqDocs/stable/basics/common_solver_opts/).
-"""
-ode_unstable_check(dt, u, semi, t) = isnan(dt)

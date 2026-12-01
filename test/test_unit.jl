@@ -7911,3 +7911,67 @@ end
     @test length(loopinfos) == 2
     @test all(x -> Symbol("julia.simdloop") in x.args, loopinfos)
 end
+
+@testitem "Unit: ode_norm and ode_unstable_check" setup=[Setup, UnitTests] tags=[:misc_part1] begin
+    using Trixi: Trixi, ode_norm, ode_unstable_check, SVector, StructArray, VectorOfArray
+    DiffEqBase = Trixi.DiffEqBase
+    t = 0.5
+
+    @test ode_default_options() == (; save_everystep = false, internalnorm = ode_norm,
+           unstable_check = ode_unstable_check)
+
+    # Sizes below and above the minimal chunk size of the multithreaded reduction
+    for RealT in (Float64, Float32), n in (1, 7, 2048, 10_001, 100_003)
+        u = RealT.(sin.(1:n))
+        dt = RealT(0.1)
+        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u, t)
+        @test (@inferred ode_norm(u, t)) isa RealT
+        @test !(@inferred ode_unstable_check(dt, u, nothing, t))
+        for value in (RealT(NaN), RealT(Inf), RealT(-Inf)), i in unique((1, n ÷ 2 + 1, n))
+            v = copy(u)
+            v[i] = value
+            @test ode_unstable_check(dt, v, nothing, t)
+        end
+    end
+
+    # Large finite values are not unstable, but a `NaN` time step is
+    @test !ode_unstable_check(0.1, fill(floatmax(Float64), 10_001), nothing, t)
+    @test ode_unstable_check(NaN, [1.0, 2.0], nothing, t)
+
+    # Scalars
+    @test ode_norm(-2.0, t) == 2.0
+    @test !ode_unstable_check(0.1, 1.0, nothing, t)
+    @test ode_unstable_check(0.1, Inf, nothing, t)
+
+    # Arrays of `SVector`s and `VectorOfArray`s of `StructArray`s as used by `DGMulti`
+    let u = [SVector(1.0, -2.0), SVector(0.5, -0.1)]
+        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u, t)
+        @test !(@inferred ode_unstable_check(0.1, u, nothing, t))
+        u[2] = SVector(0.5, NaN)
+        @test ode_unstable_check(0.1, u, nothing, t)
+    end
+    let u = VectorOfArray(StructArray{SVector{3, Float64}}((sin.(reshape(1:20, 4, 5)),
+                                                            cos.(reshape(1:20, 4, 5)),
+                                                            ones(4, 5))))
+        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u, t)
+        @test !ode_unstable_check(0.1, u, nothing, t)
+        parent(u)[2, 3] = SVector(1.0, -Inf, 0.0)
+        @test ode_unstable_check(0.1, u, nothing, t)
+    end
+
+    # Measure inside a function since top-level code boxes the returned `Float64`.
+    # Only the multithreaded CPU reduction is required to be allocation-free;
+    # `AcceleratedKernels.mapreduce` used for KernelAbstractions.jl backends allocates.
+    allocations_ode_norm(u, t) = @allocated ode_norm(u, t)
+    allocations_ode_unstable_check(u, t) = @allocated ode_unstable_check(0.1, u, nothing, t)
+    let u = sin.(1:100_003)
+        if Trixi.trixi_backend(u) === nothing
+            allocations_ode_norm(u, t)
+            allocations_ode_unstable_check(u, t)
+            @test allocations_ode_norm(u, t) == 0
+            @test allocations_ode_unstable_check(u, t) == 0
+        else
+            @test Trixi._PREFERENCE_THREADING === :kernelabstractions
+        end
+    end
+end
