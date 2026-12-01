@@ -1230,11 +1230,7 @@ function get_element_variables!(element_variables, u, mesh, equations, dg::DG, c
     return get_element_variables_mesh!(element_variables, mesh, dg, cache)
 end
 
-const MeshesDGSEM = Union{TreeMesh, StructuredMesh, StructuredMeshView,
-                          UnstructuredMesh2D,
-                          P4estMesh, P4estMeshView, T8codeMesh}
-
-@inline function ndofs(mesh::MeshesDGSEM, dg::DG, cache)
+@inline function ndofs(mesh::AbstractTensorProductMesh, dg::DG, cache)
     return nelements(cache.elements) * nnodes(dg)^ndims(mesh)
 end
 
