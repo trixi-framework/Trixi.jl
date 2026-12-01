@@ -71,8 +71,8 @@ end
 end
 
 @inline function set_u_mean!(u, new_cell_average, old_cell_average, element,
-                             mesh::AbstractTensorProductMesh{1}, equations, dg::DGSEM,
-                             cache)
+                             mesh::AbstractTensorProductMesh{1}, equations,
+                             dg, cache)
     diff_cell_average = new_cell_average - old_cell_average
     for i in eachnode(dg)
         u_node = get_node_vars(u, equations, dg, i, element)
@@ -82,8 +82,8 @@ end
 end
 
 @inline function set_u_mean!(u, new_cell_average, old_cell_average, element,
-                             mesh::AbstractTensorProductMesh{2}, equations, dg::DGSEM,
-                             cache)
+                             mesh::AbstractTensorProductMesh{2}, equations,
+                             dg, cache)
     diff_cell_average = new_cell_average - old_cell_average
     for j in eachnode(dg), i in eachnode(dg)
         u_node = get_node_vars(u, equations, dg, i, j, element)
@@ -93,8 +93,8 @@ end
 end
 
 @inline function set_u_mean!(u, new_cell_average, old_cell_average, element,
-                             mesh::AbstractTensorProductMesh{3}, equations, dg::DGSEM,
-                             cache)
+                             mesh::AbstractTensorProductMesh{3}, equations,
+                             dg, cache)
     diff_cell_average = new_cell_average - old_cell_average
     for k in eachnode(dg), j in eachnode(dg), i in eachnode(dg)
         u_node = get_node_vars(u, equations, dg, i, j, k, element)

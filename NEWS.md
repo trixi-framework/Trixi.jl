@@ -42,7 +42,7 @@ for human readability.
   (`TreeMesh`, `StructuredMesh`, `UnstructuredMesh2D`, `P4estMesh`, `T8codeMesh`, ...)
   and is used for methods assuming the tensor-product data layout of `DGSEM`, `FDSBP`,
   and `BlockFV`. Custom mesh types defined in other packages that rely on these methods
-  should subtype `AbstractTensorProductMesh` instead of `AbstractMesh` ([#XXXX]).
+  should subtype `AbstractTensorProductMesh` instead of `AbstractMesh` ([#3504]).
 
 #### Deprecated
 
