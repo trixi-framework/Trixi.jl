@@ -7912,8 +7912,12 @@ end
     @test all(x -> Symbol("julia.simdloop") in x.args, loopinfos)
 end
 
-@testitem "Unit: ode_norm and ode_unstable_check" setup=[Setup, UnitTests] tags=[:misc_part1] begin
+@testitem "Unit: ode_norm and ode_unstable_check" setup=[Setup, UnitTests] tags=[
+    :misc_part1,
+    :threaded
+] begin
     using Trixi: Trixi, ode_norm, ode_unstable_check, SVector, StructArray, VectorOfArray
+    using Measurements: ±
     DiffEqBase = Trixi.DiffEqBase
     t = 0.5
 
@@ -7979,6 +7983,18 @@ end
         u.x[2][1] = Inf
         @test ode_unstable_check(0.1, u, nothing, t)
     end
+    let u = Trixi.ArrayPartition([1.0, 2.0], [SVector(3.0, 4.0)])
+        @test ode_norm(u, t) ≈ sqrt(30 / 4)
+        @test !ode_unstable_check(0.1, u, nothing, t)
+        u.x[2][1] = SVector(3.0, NaN)
+        @test ode_unstable_check(0.1, u, nothing, t)
+    end
+
+    # The norm of states without entries is zero as in OrdinaryDiffEq.jl
+    for u in (Float64[], VectorOfArray([Float64[], Float64[]]), SVector{3, Float64}[])
+        @test ode_norm(u, t) == DiffEqBase.ODE_DEFAULT_NORM(Float64[], t) == 0
+        @test !ode_unstable_check(0.1, u, nothing, t)
+    end
     let u = SVector(1.0, -2.0)
         @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u, t)
         @test !ode_unstable_check(0.1, u, nothing, t)
@@ -7999,6 +8015,27 @@ end
                                              ForwardDiff.Dual{:inner}(cos(i), 3.0))
                     for i in 1:10]
         @test ode_norm(u_nested, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u_nested, t)
+    end
+
+    # Real types that are not `isbits` such as `BigFloat`, also with sizes that would be
+    # reduced with multiple threads
+    for n in (7, 10_001)
+        u = BigFloat.(sin.(1:n))
+        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u, t)
+        @test ode_norm(u, t) isa BigFloat
+        @test !ode_unstable_check(BigFloat(0.1), u, nothing, t)
+        u[end] = NaN
+        @test ode_unstable_check(BigFloat(0.1), u, nothing, t)
+    end
+
+    # As in OrdinaryDiffEq.jl, the norm uses only the nominal values of `Measurement`s
+    let u = [sin(i) ± 0.1 * i for i in 1:10_001]
+        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u, t)
+        @test ode_norm(u, t) isa Float64
+        @test ode_norm(u[2], t) == DiffEqBase.ODE_DEFAULT_NORM(u[2], t)
+        @test !ode_unstable_check(0.1, u, nothing, t)
+        u[end] = NaN ± 0.1
+        @test ode_unstable_check(0.1, u, nothing, t)
     end
 
     # Measure inside a function since top-level code boxes the returned `Float64`.

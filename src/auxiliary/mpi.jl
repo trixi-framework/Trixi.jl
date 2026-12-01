@@ -74,17 +74,18 @@ parallel execution of Trixi.jl. It is included in [`ode_default_options`](@ref).
 See the "Advanced Adaptive Stepsize Control" section of the
 [documentation](https://docs.sciml.ai/DiffEqDocs/stable/basics/common_solver_opts/).
 """
-ode_norm(u::Number, t) = @fastmath abs(u)
+ode_norm(u::Number, t) = @fastmath abs(SciMLBase.value(u))
 ode_norm(u::ForwardDiff.Dual, t) = sqrt(ode_norm_abs2(u))
 function ode_norm(u::Union{AbstractArray, AbstractVectorOfArray}, t)
-    local_sumabs2 = ode_sum(ode_norm_abs2, u)        # sum(abs2, u)
-    local_length = recursive_length(ode_sum_data(u)) # length(u)
+    local_sumabs2 = ode_sum(ode_norm_abs2, u) # sum(abs2, u)
+    local_length = recursive_length(u)        # length(u)
+    # As in OrdinaryDiffEq.jl, the norm of a state without entries is zero
     if mpi_isparallel()
         global_sumabs2, global_length = MPI.Allreduce([local_sumabs2, local_length], +,
                                                       mpi_comm())
-        return sqrt(global_sumabs2 / global_length)
+        return sqrt(global_sumabs2 / max(global_length, 1))
     else
-        return sqrt(local_sumabs2 / local_length)
+        return sqrt(local_sumabs2 / max(local_length, 1))
     end
 end
 
@@ -104,12 +105,11 @@ See the "Miscellaneous" section of the
 [documentation](https://docs.sciml.ai/DiffEqDocs/stable/basics/common_solver_opts/).
 """
 function ode_unstable_check(dt, u, semi, t)
-    isnan(dt) && return true
-
-    # `zero(x) * x` is zero for finite `x` and `NaN` for `x` that is `NaN` or `±Inf`.
-    # Thus, the sum is `NaN` if and only if `u` has a non-finite entry. In contrast to
-    # `!isfinite(sum(u))`, this cannot overflow for large finite values.
-    local_unstable = isnan(ode_sum(x -> zero(x) * x, u))
+    # The sum of `ode_nonfinite_indicator` is `NaN` if and only if `u` has a non-finite
+    # entry. In contrast to `!isfinite(sum(u))`, this cannot overflow for large finite
+    # values. With MPI, all ranks must take part in the reduction below, also if `dt`
+    # is `NaN` on some ranks only.
+    local_unstable = isnan(dt) || isnan(ode_sum(ode_nonfinite_indicator, u))
     if mpi_isparallel()
         return MPI.Allreduce!(Ref(Int(local_unstable)), Base.max, mpi_comm())[] > 0
     else
@@ -140,9 +140,6 @@ function ode_sum(f::F, u::AbstractVectorOfArray) where {F}
     end
 end
 
-ode_sum_data(u) = u
-ode_sum_data(u::AbstractVectorOfArray) = parent(u)
-
 ode_sum_zero(f::F, u) where {F} = zero(f(zero(recursive_bottom_eltype(typeof(u)))))
 
 function ode_sum(f::F, ::Nothing, u::AbstractArray) where {F}
@@ -152,6 +149,10 @@ function ode_sum(f::F, ::Nothing, u::AbstractArray) where {F}
     # 2048 entries, so each chunk gets at least that many.
     nchunks = clamp(div(n, 2048), 1, Threads.nthreads())
     s = ode_sum_zero(f, u)
+    # Polyester.jl supports only `isbits` reduction variables (e.g., not `BigFloat`)
+    if !isbits(s)
+        return ode_sum_entry(f, u)
+    end
     # Reduce over contiguous chunks so that the inner loop can use SIMD instructions.
     @batch reduction=(+, s) for chunk in 1:nchunks
         first_index = first(inds) + div((chunk - 1) * n, nchunks)
@@ -181,11 +182,21 @@ function recursive_bottom_eltype(::Type{T}) where {T <: AbstractArray}
     return recursive_bottom_eltype(eltype(T))
 end
 
+# `zero(x) * x` is zero for finite `x` and `NaN` for `x` that is `NaN` or `±Inf`.
+# `SciMLBase.value` strips, e.g., partials of dual numbers and uncertainties of
+# Measurements.jl, which `isnan` ignores as well.
+function ode_nonfinite_indicator(x::Number)
+    x_value = SciMLBase.value(x)
+    return zero(x_value) * x_value
+end
+
 # Squared absolute value and number of real components of a scalar entry used by
 # `ode_norm`. As in the default norm of OrdinaryDiffEq.jl, the partials of
 # `ForwardDiff.Dual` numbers are included so that the step size control accounts for
 # errors of derivatives computed by differentiating through the time integration.
-ode_norm_abs2(x::Number) = abs2(x)
+# `SciMLBase.value` strips other additional information such as uncertainties of
+# Measurements.jl, as in the default norm of OrdinaryDiffEq.jl.
+ode_norm_abs2(x::Number) = abs2(SciMLBase.value(x))
 function ode_norm_abs2(x::ForwardDiff.Dual)
     return ode_norm_abs2(ForwardDiff.value(x)) +
            sum(ode_norm_abs2, ForwardDiff.partials(x))
@@ -196,11 +207,16 @@ function ode_norm_length(::Type{<:ForwardDiff.Dual{Tag, V, N}}) where {Tag, V, N
     return (N + 1) * ode_norm_length(V)
 end
 
+# Number of scalar entries of `u` counted as in `ode_sum`, i.e., the denominator of
+# `ode_norm`
 recursive_length(u::Number) = ode_norm_length(typeof(u))
-recursive_length(u::AbstractArray{T}) where {T <: Number} = ode_norm_length(T) * length(u)
-recursive_length(u::AbstractArray{<:AbstractArray}) = sum(recursive_length, u; init = 0)
-function recursive_length(u::AbstractArray{<:StaticArrays.StaticArray{S,
-                                                                      <:Number}}) where {S}
-    return (ode_norm_length(eltype(eltype(u))) * prod(StaticArrays.Size(eltype(u))) *
-            length(u))
+recursive_length(u::AbstractVectorOfArray) = recursive_length(parent(u))
+recursive_length(u::ArrayPartition) = sum(recursive_length, u.x; init = 0)
+recursive_length(u::AbstractArray) = recursive_length(eltype(u), u)
+recursive_length(::Type{T}, u) where {T <: Number} = ode_norm_length(T) * length(u)
+function recursive_length(::Type{T},
+                          u) where {S, T <: StaticArrays.StaticArray{S, <:Number}}
+    return ode_norm_length(eltype(T)) * prod(StaticArrays.Size(T)) * length(u)
 end
+# Arrays of arrays, possibly of different sizes
+recursive_length(::Type, u) = sum(recursive_length, u; init = 0)

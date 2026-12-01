@@ -28,4 +28,8 @@
         end
         @test ode_unstable_check(0.1, u, nothing, t)
     end
+    # All ranks take part in the reduction, also if the time step is `NaN` on one rank
+    let u = ones(10), dt = Trixi.mpi_isroot() ? NaN : 0.1
+        @test ode_unstable_check(dt, u, nothing, t)
+    end
 end
