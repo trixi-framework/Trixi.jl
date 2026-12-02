@@ -16,14 +16,7 @@ Continuous Galerkin spectral element method (CGSEM) with polynomials of degree
 [`DGSEM`](@ref), on conforming [`P4estMesh`](@ref)es in 2D.
 
 CGSEM reuses the element-local storage and the kernels of the `DGSEM` solver `dg`,
-which is built by the keyword constructor or passed directly. The DGSEM volume
-integrals already contain the element-boundary term ``-M^{-1} B f(u)`` of the weak
-form, so summing the element-local residuals of all copies of a shared node yields the
-continuous Galerkin scheme without interface fluxes. For nonconservative terms, flux
-differencing contains the analogous element-boundary term
-``-\frac{1}{2} M^{-1} B \varphi(u, u)`` of the nonconservative flux ``\varphi``. It
-cancels in the same way for continuous ``u`` since ``\varphi`` is linear in the normal
-direction, which has opposite signs in neighboring elements. The right-hand side therefore
+which is built by the keyword constructor or passed directly. The right-hand side therefore
 consists of the volume integral, the weakly imposed boundary fluxes, the source terms,
 and the gather-scatter step [`assemble_and_apply_jacobian_hyperbolic!`](@ref), which
 replaces the DGSEM `apply_jacobian!`: at every node, the residuals of all copies are
