@@ -42,7 +42,8 @@ end
 
 trees_per_dimension = (5, 3, 3)
 mesh = P4estMesh(trees_per_dimension, polydeg = polydeg,
-                 mapping = mapping, periodicity = false)
+                 mapping = mapping, periodicity = false,
+                 initial_refinement_level = 0)
 
 # Example setup taken from
 # - Truman Ellis, Jesse Chan, and Leszek Demkowicz (2016).

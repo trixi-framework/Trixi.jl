@@ -639,13 +639,16 @@ end
     # On the Cartesian mesh, the largest diffusivity `aux[1] = 1 + x = 2` determines the
     # time step, as for a constant diffusivity of 2
     semi = semidiscretization_parabolic_aux_3d(mesh)
-    u = Trixi.wrap_array(compute_coefficients(0.0, semi), semi)
-    dt = Trixi.max_dt(u, 0.0, semi.mesh, Trixi.False(), semi.equations,
-                      semi.equations_parabolic, semi.solver, semi.cache)
-    dt_constant = Trixi.max_dt(u, 0.0, semi.mesh, Trixi.True(), semi.equations,
-                               LaplaceDiffusion3D(2.0, semi.equations), semi.solver,
-                               semi.cache)
-    @test dt ≈ dt_constant
+    u_ode = compute_coefficients(0.0, semi)
+    GC.@preserve u_ode begin
+        u = Trixi.wrap_array(u_ode, semi)
+        dt = Trixi.max_dt(u, 0.0, semi.mesh, Trixi.False(), semi.equations,
+                          semi.equations_parabolic, semi.solver, semi.cache)
+        dt_constant = Trixi.max_dt(u, 0.0, semi.mesh, Trixi.True(), semi.equations,
+                                   LaplaceDiffusion3D(2.0, semi.equations), semi.solver,
+                                   semi.cache)
+        @test dt ≈ dt_constant
+    end
 end
 
 @testitem "Parabolic3D: P4estMesh3D: elixir_navierstokes_convergence.jl" setup=[
