@@ -8,8 +8,8 @@
 function rhs_parabolic!(backend::Nothing, du, u, t,
                         mesh::Union{P4estMeshParallel{2}, P4estMeshParallel{3}},
                         equations_parabolic::AbstractEquationsParabolic,
-                        boundary_conditions_parabolic, source_terms_parabolic::Source,
-                        dg::DG, parabolic_scheme, cache, cache_parabolic) where {Source}
+                        boundary_conditions_parabolic, source_terms_parabolic,
+                        dg::DG, parabolic_scheme, cache, cache_parabolic)
     @unpack parabolic_container = cache_parabolic
     @unpack u_transformed, gradients, flux_parabolic = parabolic_container
 
