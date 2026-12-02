@@ -622,6 +622,61 @@ end
     @test max_interface_jump(sol.u[end], semi) == 0.0
 end
 
+@testitem "CGSEM 2D (P4estMesh): elixir_mhd_alfven_wave.jl" setup=[
+    Setup,
+    P4estMesh2DCGSEM
+] tags=[:p4est_part1] begin
+    # The DGSEM elixir with CGSEM: nonconservative terms (Powell and GLM) and the
+    # `GlmSpeedCallback`. CGSEM has no interface dissipation, so the volume flux is
+    # entropy conservative.
+    volume_integral = VolumeIntegralFluxDifferencing((flux_hindenlang_gassner,
+                                                      flux_nonconservative_powell))
+    solver_cgsem = CGSEM(polydeg = 4; volume_integral,
+                         surface_flux = (flux_hlle, flux_nonconservative_powell))
+    @test_trixi_include(joinpath(EXAMPLES_DIR_DGSEM, "elixir_mhd_alfven_wave.jl"),
+                        solver=solver_cgsem,
+                        l2=[
+                            2.325470654173695e-6,
+                            1.4138343619221645e-6,
+                            1.4138343619231528e-6,
+                            6.685054199254677e-6,
+                            1.641587843470809e-6,
+                            1.8339803486804891e-6,
+                            1.8339803486940194e-6,
+                            6.241201571284414e-6,
+                            7.769804035852529e-7
+                        ],
+                        linf=[
+                            6.880842949086308e-6,
+                            5.88461163506665e-6,
+                            5.884611632735182e-6,
+                            2.8295320193744145e-5,
+                            6.490915937962249e-6,
+                            1.0308792041668902e-5,
+                            1.0308792043778325e-5,
+                            2.7409900856270597e-5,
+                            3.677706463339515e-6
+                        ])
+
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+
+    # The solution stays continuous
+    @test max_interface_jump(sol.u[end], semi) == 0.0
+
+    # The element-boundary terms of the nonconservative flux cancel at the shared nodes,
+    # so flux differencing with an entropy-conservative flux is entropy conservative on
+    # this periodic mesh, as for the compressible Euler equations
+    t = sol.t[end]
+    u_ode = sol.u[end]
+    du_ode = similar(u_ode)
+    Trixi.rhs_hyperbolic!(du_ode, u_ode, semi, t)
+    u = Trixi.wrap_array(u_ode, semi)
+    du = Trixi.wrap_array(du_ode, semi)
+    @test abs(Trixi.analyze(Trixi.entropy_timederivative, du, u, t, semi)) < 1e-12
+end
+
 @testitem "CGSEM 2D (P4estMesh): solver errors" setup=[
     Setup,
     P4estMesh2DCGSEM
@@ -635,21 +690,13 @@ end
     surface_integral = SurfaceIntegralStrongForm(flux_lax_friedrichs)
     @test_throws ArgumentError CGSEM(DGSEM(polydeg = 3; surface_integral))
 
-    # Nonconservative equations are not supported yet
-    equations = IdealGlmMhdEquations2D(1.4)
+    # Functionality that is not forwarded to the DGSEM solver, e.g., AMR, fails with
+    # a `MethodError` instead of silently running the DGSEM code
     mesh = P4estMesh((2, 2); polydeg = 1,
                      coordinates_min = (-1.0, -1.0), coordinates_max = (1.0, 1.0),
                      initial_refinement_level = 0, periodicity = true)
     solver = CGSEM(polydeg = 3,
                    volume_integral = VolumeIntegralFluxDifferencing(flux_central))
-    boundary_conditions = boundary_condition_periodic
-    @test_throws ArgumentError SemidiscretizationHyperbolic(mesh, equations,
-                                                            initial_condition_constant,
-                                                            solver;
-                                                            boundary_conditions)
-
-    # Functionality that is not forwarded to the DGSEM solver, e.g., AMR, fails with
-    # a `MethodError` instead of silently running the DGSEM code
     @test_throws MethodError Trixi.AdaptorAMR(mesh, solver)
 
     # Only the volume integral is forwarded to the DGSEM solver as a property

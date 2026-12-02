@@ -47,6 +47,8 @@ for human readability.
   volume integrals, weakly imposed boundary conditions, source terms, and parabolic
   terms of a `SemidiscretizationHyperbolicParabolic` (with element-local gradients), see
   `examples/p4est_2d_cgsem/` ([#3469], [#3470]).
+- The experimental solver `CGSEM` now supports equations with nonconservative terms,
+  e.g., the ideal GLM-MHD equations together with the `GlmSpeedCallback`.
 
 #### Changed
 - Fixes non-periodic boundary conditions for `FDSBP` solvers on `TreeMesh{1}` and
