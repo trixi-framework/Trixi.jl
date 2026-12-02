@@ -48,7 +48,7 @@ for human readability.
   terms of a `SemidiscretizationHyperbolicParabolic` (with element-local gradients), see
   `examples/p4est_2d_cgsem/` ([#3469], [#3470]).
 - The experimental solver `CGSEM` now supports equations with nonconservative terms,
-  e.g., the ideal GLM-MHD equations together with the `GlmSpeedCallback`.
+  e.g., the ideal GLM-MHD equations together with the `GlmSpeedCallback` ([#3514]).
 
 #### Changed
 - Creating a semidiscretization on a `P4estMeshView` of a nonconforming parent mesh
