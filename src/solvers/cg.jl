@@ -29,12 +29,7 @@ function rhs_hyperbolic!(backend::Nothing, du, u, t, mesh::P4estMesh{2}, equatio
         set_zero!(du, dg, cache)
     end
 
-    # Calculate volume integral. The DGSEM kernels include the element-boundary term
-    # -M^{-1} B f(u) of the weak form, which cancels between neighboring elements for
-    # continuous u once the residuals are summed in the assembly. With nonconservative
-    # terms, flux differencing includes the term -1/2 M^{-1} B phi(u, u) of the
-    # nonconservative flux phi, which cancels in the same way since phi is linear in the
-    # normal direction.
+    # Calculate volume integral. 
     @trixi_timeit timer() "volume integral" begin
         calc_volume_integral!(backend, du, u, mesh,
                               have_nonconservative_terms(equations), equations,
