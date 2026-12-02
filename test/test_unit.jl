@@ -5741,20 +5741,47 @@ end
         loaded = Trixi.load_mesh_serial(mesh_file; RealT = Float64)
         @test Base.invokelatest(loaded.mapping, 0.5, 0.25) ≈ SVector(0.0, 0.0)
 
-        # Mesh file created from a `StructuredMeshView`, which does not store
-
-        # `periodicity` (a view is not periodic in itself and its parent mesh
-        # is not part of the file); the view is reconstructed as a plain
-        # `StructuredMesh` over the extent of the view
-        parent = StructuredMesh((4, 4), (-1.0, -1.0), (1.0, 1.0))
+        # Mesh file created from a `StructuredMeshView` is reconstructed as a
+        # plain `StructuredMesh` over the extent of the view (the parent mesh
+        # is not part of the file). The view is periodic in a direction if
+        # the parent mesh is periodic there and the view spans the full
+        # direction
+        parent = StructuredMesh((4, 4), (-1.0, -1.0), (1.0, 1.0); periodicity = true)
         view = StructuredMeshView(parent; indices_min = (1, 1), indices_max = (2, 4))
         mesh_file = Trixi.save_mesh_file(view, dir)
 
         loaded = Trixi.load_mesh_serial(mesh_file; RealT = Float64)
         @test typeof(loaded) <: StructuredMesh
         @test size(loaded) == (2, 4)
-        @test !any(loaded.periodicity)
+        @test loaded.periodicity == (false, true)
         @test Base.invokelatest(loaded.mapping, 0.0, 0.0) ≈ SVector(-0.5, 0.0)
+
+        # Mesh files from a `StructuredMeshView` created before the
+        # `periodicity` attribute was stored are reconstructed as non-periodic
+        legacy_mesh_file = joinpath(dir, "mesh_legacy.h5")
+        h5open(legacy_mesh_file, "w") do file
+            attributes(file)["mesh_type"] = "StructuredMeshView"
+            attributes(file)["ndims"] = 2
+            attributes(file)["size"] = collect((2, 4))
+            attributes(file)["mapping"] = view.mapping_as_string
+        end
+
+        loaded = Trixi.load_mesh_serial(legacy_mesh_file; RealT = Float64)
+        @test !any(loaded.periodicity)
+        @test size(loaded) == (2, 4)
+
+        # Mesh files from a `StructuredMesh` without the `periodicity`
+        # attribute are invalid
+        invalid_mesh_file = joinpath(dir, "mesh_invalid.h5")
+        h5open(invalid_mesh_file, "w") do file
+            attributes(file)["mesh_type"] = "StructuredMesh"
+            attributes(file)["ndims"] = 2
+            attributes(file)["size"] = collect((2, 2))
+            attributes(file)["mapping"] = view.mapping_as_string
+        end
+
+        @test_throws KeyError Trixi.load_mesh_serial(invalid_mesh_file;
+                                                     RealT = Float64)
     end
 
     # Name extraction from semicolon-separated and nested statements

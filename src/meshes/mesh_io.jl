@@ -510,15 +510,16 @@ function load_mesh_serial(mesh_file::AbstractString; RealT)
         mesh = TreeMesh(SerialTree{ndims, RealT}, n_cells, RealT = RealT)
         load_mesh!(mesh, mesh_file)
     elseif mesh_type in ("StructuredMesh", "StructuredMeshView")
-        # Files created from a `StructuredMeshView` do not store `periodicity`
-        # (a view is not periodic in itself and its parent mesh is not part of
-        # the file), so the mesh is reconstructed as a non-periodic
-        # `StructuredMesh` over the extent of the view in that case
+        # Files created from a `StructuredMeshView` before the `periodicity`
+        # attribute was stored do not contain it; they are reconstructed as
+        # non-periodic `StructuredMesh`s over the extent of the view (the
+        # parent mesh is not part of the file)
         size_, periodicity, mapping_as_string = h5open(mesh_file, "r") do file
-            periodicity = if haskey(attributes(file), "periodicity")
-                read(attributes(file)["periodicity"])
-            else
+            periodicity = if mesh_type == "StructuredMeshView" &&
+                             !haskey(attributes(file), "periodicity")
                 falses(read(attributes(file)["ndims"]))
+            else
+                read(attributes(file)["periodicity"])
             end
             return read(attributes(file)["size"]), periodicity,
                    read(attributes(file)["mapping"])
