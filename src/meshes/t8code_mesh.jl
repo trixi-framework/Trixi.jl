@@ -1,12 +1,16 @@
 """
-    T8codeMesh{NDIMS} <: AbstractMesh{NDIMS}
+    T8codeMesh{NDIMS} <: AbstractTensorProductMesh{NDIMS}
 
 An unstructured curved mesh based on trees that uses the C library
 ['t8code'](https://github.com/DLR-AMR/t8code)
 to manage trees and mesh refinement.
+
+!!! note
+    Trixi.jl supports for now only the tensor-product elements of t8code, i.e. quadrilaterals and hexahedra.
+    As a standalone package, t8code supports also other element types.
 """
 mutable struct T8codeMesh{NDIMS, RealT <: Real, IsParallel, NDIMSP2, NNODES} <:
-               AbstractMesh{NDIMS}
+               AbstractTensorProductMesh{NDIMS}
     forest::T8code.ForestWrapper
     const is_parallel::IsParallel
 
@@ -87,10 +91,8 @@ end
 
 const T8codeMeshSerial{NDIMS} = T8codeMesh{NDIMS, <:Real, <:False}
 const T8codeMeshParallel{NDIMS} = T8codeMesh{NDIMS, <:Real, <:True}
-@inline mpi_parallel(mesh::T8codeMeshSerial) = False()
 @inline mpi_parallel(mesh::T8codeMeshParallel) = True()
 
-@inline Base.ndims(::T8codeMesh{NDIMS}) where {NDIMS} = NDIMS
 @inline Base.real(::T8codeMesh{NDIMS, RealT}) where {NDIMS, RealT} = RealT
 
 @inline ntrees(mesh::T8codeMesh) = size(mesh.tree_node_coordinates)[end]
