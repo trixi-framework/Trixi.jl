@@ -1230,11 +1230,7 @@ function get_element_variables!(element_variables, u, mesh, equations, dg::DG, c
     return get_element_variables_mesh!(element_variables, mesh, dg, cache)
 end
 
-const MeshesDGSEM = Union{TreeMesh, StructuredMesh, StructuredMeshView,
-                          UnstructuredMesh2D,
-                          P4estMesh, P4estMeshView, T8codeMesh}
-
-@inline function ndofs(mesh::MeshesDGSEM, dg::DG, cache)
+@inline function ndofs(mesh::AbstractTensorProductMesh, dg::DG, cache)
     return nelements(cache.elements) * nnodes(dg)^ndims(mesh)
 end
 
@@ -1254,7 +1250,8 @@ end
 
 # Check whether the array `u` has the axes we assume it must have in the inner loops
 # of Trixi.jl.
-@inline function check_axes(u, mesh::AbstractMesh, equations, solver, cache)
+@inline function check_axes(u, mesh::AbstractTensorProductMesh, equations, solver,
+                            cache)
     return check_axes(u, Val(ndims(mesh)), equations, solver, cache)
 end
 
@@ -1271,7 +1268,8 @@ end
 # Note that the number of spatial dimensions is taken from the `mesh`, since it can
 # differ from the one of the `equations`, e.g., for 2D manifolds in 3D space in
 # TrixiAtmo.jl (`P4estMesh{2}` with `AbstractEquations{3}`).
-@inline function check_axes_surface_flux_values(surface_flux_values, mesh::AbstractMesh,
+@inline function check_axes_surface_flux_values(surface_flux_values,
+                                                mesh::AbstractTensorProductMesh,
                                                 equations, solver, cache)
     return check_axes_surface_flux_values(surface_flux_values, Val(ndims(mesh)),
                                           equations, solver, cache)
@@ -1593,7 +1591,8 @@ include("blockfv/containers_2d.jl")
 include("blockfv/blockfv_1d.jl")
 include("blockfv/blockfv_2d.jl")
 
-function allocate_coefficients(mesh::AbstractMesh, equations, dg::DG, cache)
+function allocate_coefficients(mesh::AbstractTensorProductMesh, equations, dg::DG,
+                               cache)
     # We must allocate a `Vector` in order to be able to `resize!` it (AMR).
     # cf. wrap_array
     u_ode = similar(cache.elements.node_coordinates, eltype(cache.elements),
@@ -1603,8 +1602,8 @@ function allocate_coefficients(mesh::AbstractMesh, equations, dg::DG, cache)
     return u_ode
 end
 
-@inline function wrap_array(u_ode::AbstractVector, mesh::AbstractMesh, equations,
-                            dg::DGSEM, cache)
+@inline function wrap_array(u_ode::AbstractVector, mesh::AbstractTensorProductMesh,
+                            equations, dg::DGSEM, cache)
     @boundscheck begin
         @assert length(u_ode) ==
                 nvariables(equations) * nnodes(dg)^ndims(mesh) * nelements(dg, cache)
@@ -1653,8 +1652,8 @@ end
 end
 
 # Finite difference summation by parts (FDSBP) methods
-@inline function wrap_array(u_ode::AbstractVector, mesh::AbstractMesh, equations,
-                            dg::FDSBP, cache)
+@inline function wrap_array(u_ode::AbstractVector, mesh::AbstractTensorProductMesh,
+                            equations, dg::FDSBP, cache)
     @boundscheck begin
         @assert length(u_ode) ==
                 nvariables(equations) * nnodes(dg)^ndims(mesh) * nelements(dg, cache)
@@ -1677,15 +1676,16 @@ end
 end
 
 # General fallback
-@inline function wrap_array(u_ode::AbstractVector, mesh::AbstractMesh, equations,
-                            dg::DG, cache)
+@inline function wrap_array(u_ode::AbstractVector, mesh::AbstractTensorProductMesh,
+                            equations, dg::DG, cache)
     return wrap_array_native(u_ode, mesh, equations, dg, cache)
 end
 
 # Like `wrap_array`, but guarantees to return a plain `Array`, which can be better
 # for interfacing with external C libraries (MPI, HDF5, visualization),
 # writing solution files etc.
-@inline function wrap_array_native(u_ode::AbstractVector, mesh::AbstractMesh, equations,
+@inline function wrap_array_native(u_ode::AbstractVector,
+                                   mesh::AbstractTensorProductMesh, equations,
                                    dg::DG, cache)
     @boundscheck begin
         @assert length(u_ode) ==
@@ -1697,7 +1697,8 @@ end
                                  nelements(dg, cache)))
 end
 
-function compute_coefficients!(backend::Nothing, u, func, t, mesh::AbstractMesh{1},
+function compute_coefficients!(backend::Nothing, u, func, t,
+                               mesh::AbstractTensorProductMesh{1},
                                equations, dg::DG, cache)
     @threaded for element in eachelement(dg, cache)
         for i in eachnode(dg)
@@ -1721,7 +1722,8 @@ function compute_coefficients!(backend::Nothing, u, func, t, mesh::AbstractMesh{
 end
 
 function compute_coefficients!(backend::Nothing, u, func, t,
-                               mesh::Union{AbstractMesh{2}, AbstractMesh{3}},
+                               mesh::Union{AbstractTensorProductMesh{2},
+                                           AbstractTensorProductMesh{3}},
                                equations, dg::DG, cache)
     @unpack node_coordinates = cache.elements
     node_indices = CartesianIndices(ntuple(_ -> nnodes(dg), ndims(mesh)))
@@ -1734,7 +1736,8 @@ function compute_coefficients!(backend::Nothing, u, func, t,
 end
 
 function compute_coefficients!(backend::Backend, u, func, t,
-                               mesh::Union{AbstractMesh{2}, AbstractMesh{3}},
+                               mesh::Union{AbstractTensorProductMesh{2},
+                                           AbstractTensorProductMesh{3}},
                                equations, dg::DG, cache)
     nelements(dg, cache) == 0 && return nothing
 
