@@ -6,11 +6,12 @@
 #! format: noindent
 
 """
-    StructuredMeshView{NDIMS, RealT <: Real} <: AbstractMesh{NDIMS}
+    StructuredMeshView{NDIMS, RealT <: Real} <: AbstractTensorProductMesh{NDIMS}
 
 A view on a structured curved mesh.
 """
-mutable struct StructuredMeshView{NDIMS, RealT <: Real} <: AbstractMesh{NDIMS}
+mutable struct StructuredMeshView{NDIMS, RealT <: Real} <:
+               AbstractTensorProductMesh{NDIMS}
     const parent::StructuredMesh{NDIMS, RealT}
     const cells_per_dimension::NTuple{NDIMS, Int}
     const mapping::Any # Not relevant for performance
@@ -73,7 +74,6 @@ function isperiodic(mesh::StructuredMeshView, dimension)
             indices_max[dimension] == size(parent, dimension))
 end
 
-@inline Base.ndims(::StructuredMeshView{NDIMS}) where {NDIMS} = NDIMS
 @inline Base.real(::StructuredMeshView{NDIMS, RealT}) where {NDIMS, RealT} = RealT
 function Base.size(mesh::StructuredMeshView)
     @unpack indices_min, indices_max = mesh

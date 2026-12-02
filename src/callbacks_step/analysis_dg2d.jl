@@ -116,7 +116,8 @@ end
 
 # Buffers to interpolate the auxiliary variables to the analysis nodes,
 # or `nothing` if the equations do not have auxiliary variables
-function create_cache_analysis_aux(analyzer, mesh::AbstractMesh{2}, equations, dg::DG,
+function create_cache_analysis_aux(analyzer, mesh::AbstractTensorProductMesh{2},
+                                   equations, dg::DG,
                                    cache)
     aux = get_aux_vars(cache)
     aux === nothing && return nothing, nothing
@@ -254,7 +255,7 @@ end
 # This avoids the need to divide the RHS of the DG scheme by the Jacobian when computing
 # the time derivative of entropy, see `entropy_change_reference_element`.
 Base.@propagate_inbounds function integrate_reference_element(func::Func, u, element,
-                                                              ::Type{<:AbstractMesh{2}},
+                                                              ::Type{<:AbstractTensorProductMesh{2}},
                                                               equations, dg::DGSEM,
                                                               cache,
                                                               args...) where {Func}
@@ -274,7 +275,7 @@ end
 # Calculate ∫_e (∂S/∂u ⋅ ∂u/∂t) dΩ_e where the result on element 'e' is kept in reference space
 # Note that ∂S/∂u = w(u) with entropy variables w
 Base.@propagate_inbounds function entropy_change_reference_element(du, u, element,
-                                                                   MeshT::Type{<:AbstractMesh{2}},
+                                                                   MeshT::Type{<:AbstractTensorProductMesh{2}},
                                                                    equations, dg::DGSEM,
                                                                    cache, args...)
     # Not a `do` block since `Base.@propagate_inbounds` cannot be applied to it

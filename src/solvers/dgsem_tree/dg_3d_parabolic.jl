@@ -1215,7 +1215,8 @@ function calc_surface_integral_gradient!(gradients,
     return nothing
 end
 
-function apply_jacobian_parabolic!(gradients::NTuple{3}, mesh::AbstractMesh{3},
+function apply_jacobian_parabolic!(gradients::NTuple{3},
+                                   mesh::AbstractTensorProductMesh{3},
                                    equations_parabolic::AbstractEquationsParabolic,
                                    dg::DG, cache)
     gradients_x, gradients_y, gradients_z = gradients

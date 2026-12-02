@@ -24,6 +24,9 @@ for human readability.
 - Mesh and solution files of a `DGMultiMesh` now also store the approximation type of the
   basis. This allows to correctly load meshes with approximation types other than
   `Polynomial()`, e.g., `SBP()` on triangles or `GaussSBP()`.
+- Add `@inbounds` statements and their correct propagation through
+  `Base.@propagate_inbounds` for the `BlockFV` solver, together with
+  explicit bounds checks before assuming inbounds access ([#3476]).
 
 #### Changed
 - Fixes non-periodic boundary conditions for `FDSBP` solvers on `TreeMesh{1}` and
@@ -39,6 +42,12 @@ for human readability.
   the floating-point type of `nu`, avoiding promotion of `Float32` diffusion
   coefficients to `Float64` when `Lr` is omitted. The default `nu` is now
   the integer `1`, so specifying only `Lr` also preserves its real type ([#3484]).
+- `DGMultiMesh` is now a subtype of `AbstractMesh`. The new abstract type
+  `AbstractTensorProductMesh <: AbstractMesh` is the supertype of all other mesh types
+  (`TreeMesh`, `StructuredMesh`, `UnstructuredMesh2D`, `P4estMesh`, `T8codeMesh`, ...)
+  and is used for methods assuming the tensor-product data layout of `DGSEM`, `FDSBP`,
+  and `BlockFV`. Custom mesh types defined in other packages that rely on these methods
+  should subtype `AbstractTensorProductMesh` instead of `AbstractMesh` ([#3504]).
 
 #### Deprecated
 
@@ -130,6 +139,8 @@ for human readability.
 #### Added
 - `PositivityPreservingLimiterZhangShu` now supports `DGMulti` solvers with `SBP()`
   approximation types, e.g., on triangles ([#3450]).
+- `PositivityPreservingLimiterLiuZhang` now supports `DGMulti` solvers with `SBP()`
+  approximation types, e.g., on triangles ([#3452]).
 - Auxiliary variables, i.e., spatially varying but time-independent fields stored at
   every node such as a prescribed background flow. Whether equations use auxiliary
   variables is a fixed property of their type given by `nauxvariables(equations)`;
