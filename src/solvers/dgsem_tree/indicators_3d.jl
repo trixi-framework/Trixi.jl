@@ -33,7 +33,8 @@ end
 # Check whether the thread-local storage of `indicator_hg` has the axes we assume in
 # `calc_indicator_hennemann_gassner!`. The size of this storage is determined by the
 # basis passed when constructing the indicator, which may differ from the one of `dg`.
-function check_axes_indicator_hennemann_gassner(indicator_hg, mesh::AbstractMesh{3},
+function check_axes_indicator_hennemann_gassner(indicator_hg,
+                                                mesh::AbstractTensorProductMesh{3},
                                                 dg)
     @unpack indicator_threaded, modal_threaded,
     modal_tmp1_threaded, modal_tmp2_threaded = indicator_hg.cache
@@ -57,7 +58,8 @@ end
 # e.g., via `Base.@propagate_inbounds`, can make the threaded loop calling this kernel
 # slower.
 @inline function calc_indicator_hennemann_gassner!(indicator_hg, threshold, parameter_s,
-                                                   u, element, mesh::AbstractMesh{3},
+                                                   u, element,
+                                                   mesh::AbstractTensorProductMesh{3},
                                                    equations, dg, cache)
     @unpack alpha_max, alpha_min, alpha_smooth, variable = indicator_hg
     @unpack alpha, alpha_tmp, indicator_threaded, modal_threaded,
