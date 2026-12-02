@@ -603,6 +603,14 @@ end
     Setup,
     TreeMesh2DEuler
 ] tags=[:tree_part2] begin
+    # Note: The results of this test depend on the CPU of the machine. The reference
+    # values are reproduced on GitHub runners with AMD EPYC 7763 CPUs. On other CPUs
+    # (e.g., AMD EPYC 9V74, Intel Xeon Platinum 8370C, Intel Core i5-1340P), all errors
+    # deviate by a relative difference of about 1e-5, which fails the test. Probably, the
+    # adaptive volume integral with the a priori `alpha_min` threshold and the
+    # Newton-bisection method for the local one-sided entropy limiting amplify differences
+    # in floating-point rounding. Thus, this test may fail in CI depending on the runner
+    # assigned by GitHub.
     @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_euler_blast_wave_sc_subcell.jl"),
                         l2=[
                             0.30825803631811827,
