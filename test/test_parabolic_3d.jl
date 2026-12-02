@@ -634,6 +634,9 @@ end
         du = GC.@preserve du_ode Array(Trixi.wrap_array(du_ode, semi))
         x = semi.cache.elements.node_coordinates
         @test isapprox(du[1, :, :, :, :], 2 .+ 4 .* x[1, :, :, :, :], atol = 1.0e-12)
+        # Ensure that we do not have excessive memory allocations
+        # (e.g., from type instabilities)
+        @test (@allocated Trixi.rhs_parabolic!(du_ode, u_ode, semi, 0.0)) < 1000
     end
 
     # On the Cartesian mesh, the largest diffusivity `aux[1] = 1 + x = 2` determines the
