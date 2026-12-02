@@ -48,8 +48,8 @@ function StructuredMeshView(parent::StructuredMesh{NDIMS, RealT};
     coordinates_max = parent.mapping.coordinates_min .+ deltas .* indices_max
     mapping = coordinates2mapping(coordinates_min, coordinates_max)
     mapping_as_string = """
-        coordinates_min = $coordinates_min
-        coordinates_max = $coordinates_max
+        coordinates_min = $(coords_to_str(coordinates_min))
+        coordinates_max = $(coords_to_str(coordinates_max))
         mapping = coordinates2mapping(coordinates_min, coordinates_max)
         """
 
