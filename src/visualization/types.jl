@@ -584,7 +584,8 @@ function evaluate_scalar_function_at_nodes(function_to_visualize, u, mesh, equat
 end
 
 function evaluate_scalar_function_at_nodes(function_to_visualize, u,
-                                           mesh::AbstractMesh{2}, equations,
+                                           mesh::AbstractTensorProductMesh{2},
+                                           equations,
                                            dg::Union{<:DGSEM, <:FDSBP}, cache)
 
     # `u` should be an array of size (nvariables, nnodes, nnodes, nelements)

@@ -12,7 +12,9 @@
 dispatchable type. This is intended to store geometric data and connectivities for any type of
 mesh (Cartesian, affine, curved, structured/unstructured).
 """
-mutable struct DGMultiMesh{NDIMS, MeshType, MeshDataT <: MeshData{NDIMS}, BoundaryFaceT}
+mutable struct DGMultiMesh{NDIMS, MeshType, MeshDataT <: MeshData{NDIMS},
+                           BoundaryFaceT} <:
+               AbstractMesh{NDIMS}
     const md::MeshDataT
 
     const boundary_faces::BoundaryFaceT
@@ -30,7 +32,6 @@ mutable struct DGMultiMesh{NDIMS, MeshType, MeshDataT <: MeshData{NDIMS}, Bounda
     end
 end
 
-@inline Base.ndims(::DGMultiMesh{NDIMS}) where {NDIMS} = NDIMS
 @inline ncells(mesh::DGMultiMesh) = Int(mesh.md.num_elements)
 
 # `mesh.md.wJq` contains the volume quadrature weights multiplied by the Jacobian at the
@@ -44,8 +45,6 @@ end
     end
     return cell_volume
 end
-
-get_name(mesh::DGMultiMesh) = mesh |> typeof |> nameof |> string
 
 function get_element_type_from_string(input::String)
     str = lowercase(input)
@@ -113,7 +112,6 @@ function get_approximation_type_from_string(input::String)
 end
 
 const SerialDGMultiMesh{NDIMS} = DGMultiMesh{NDIMS}
-@inline mpi_parallel(mesh::SerialDGMultiMesh) = False()
 
 # enable use of @set and setproperties(...) for DGMultiMesh
 function ConstructionBase.constructorof(::Type{DGMultiMesh{T1, T2, T3, T4}}) where {
