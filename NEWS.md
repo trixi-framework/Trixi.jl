@@ -44,6 +44,12 @@ for human readability.
 - Upwind SBP methods (`FDSBP` with upwind operators, `VolumeIntegralUpwind`,
   `SurfaceIntegralUpwind`, `FluxUpwind`, and the flux splittings) are no longer marked as
   experimental ([#3503]).
+- `DGMultiMesh` is now a subtype of `AbstractMesh`. The new abstract type
+  `AbstractTensorProductMesh <: AbstractMesh` is the supertype of all other mesh types
+  (`TreeMesh`, `StructuredMesh`, `UnstructuredMesh2D`, `P4estMesh`, `T8codeMesh`, ...)
+  and is used for methods assuming the tensor-product data layout of `DGSEM`, `FDSBP`,
+  and `BlockFV`. Custom mesh types defined in other packages that rely on these methods
+  should subtype `AbstractTensorProductMesh` instead of `AbstractMesh` ([#3504]).
 
 #### Deprecated
 
