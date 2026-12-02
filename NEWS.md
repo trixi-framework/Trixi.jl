@@ -132,6 +132,9 @@ for human readability.
 ## Changes in the v0.17 lifecycle
 
 #### Added
+- Parabolic terms `CompressibleLES3D` of the filtered compressible Navier-Stokes equations
+  for large eddy simulations with the Smagorinsky subgrid-scale model `Smagorinsky` on 3D
+  `P4estMesh`es.
 - `PositivityPreservingLimiterZhangShu` now supports `DGMulti` solvers with `SBP()`
   approximation types, e.g., on triangles ([#3450]).
 - `PositivityPreservingLimiterLiuZhang` now supports `DGMulti` solvers with `SBP()`
