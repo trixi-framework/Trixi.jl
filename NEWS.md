@@ -40,6 +40,12 @@ for human readability.
 - `ParabolicFormulationLocalDG` is now supported for `DGMulti` solvers, i.e., the
   alternating one-sided LDG fluxes for the gradient and the divergence are available
   on `DGMultiMesh` ([#3324]).
+- Experimental support for continuous Galerkin spectral element methods via the new
+  solver `CGSEM`, which reuses the DGSEM kernels and assembles the element-local
+  residuals at shared nodes. It supports conforming `P4estMesh`es in 2D with the weak
+  form, flux differencing, pure LGL finite volume, and Hennemann-Gassner shock-capturing
+  volume integrals, weakly imposed boundary conditions, and source terms, see
+  `examples/p4est_2d_cgsem/` ([#3469]).
 
 #### Changed
 - Fixes non-periodic boundary conditions for `FDSBP` solvers on `TreeMesh{1}` and
@@ -158,12 +164,6 @@ for human readability.
 ## Changes in the v0.17 lifecycle
 
 #### Added
-- Experimental support for continuous Galerkin spectral element methods via the new
-  solver `CGSEM`, which reuses the DGSEM kernels and assembles the element-local
-  residuals at shared nodes. It supports conforming `P4estMesh`es in 2D with the weak
-  form, flux differencing, pure LGL finite volume, and Hennemann-Gassner shock-capturing
-  volume integrals, weakly imposed boundary conditions, and source terms, see
-  `examples/p4est_2d_cgsem/` ([#3469]).
 - `PositivityPreservingLimiterZhangShu` now supports `DGMulti` solvers with `SBP()`
   approximation types, e.g., on triangles ([#3450]).
 - `PositivityPreservingLimiterLiuZhang` now supports `DGMulti` solvers with `SBP()`
