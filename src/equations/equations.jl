@@ -168,6 +168,9 @@ struct BoundaryConditionDirichlet{B}
     boundary_value_function::B
 end
 
+# @eval due to @muladd
+@eval Adapt.@adapt_structure(BoundaryConditionDirichlet)
+
 # Dirichlet-type boundary condition for use with TreeMesh or StructuredMesh
 @inline function (boundary_condition::BoundaryConditionDirichlet)(u_inner,
                                                                   orientation_or_normal,
@@ -377,6 +380,9 @@ where `x` specifies the coordinates, `t` is the current time, and `equation` is 
 struct BoundaryConditionNeumann{B}
     boundary_normal_flux_function::B
 end
+
+# @eval due to @muladd
+@eval Adapt.@adapt_structure(BoundaryConditionNeumann)
 
 """
     NonConservativeLocal()

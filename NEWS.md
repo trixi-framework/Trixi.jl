@@ -34,6 +34,9 @@ for human readability.
   parabolic source terms, and `max_diffusivity`, right after the solution `u`, e.g.,
   `flux(u, aux, gradients, orientation, equations_parabolic)`. `LaplaceDiffusion3D`
   supports equations with auxiliary variables ([#3477]).
+- `trixi_adapt` now also adapts the boundary value functions of a
+  `BoundaryConditionDirichlet` and a `BoundaryConditionNeumann`, e.g., to `Float32` for
+  a callable struct with its own `Adapt.adapt_structure` method ([#3509]).
 
 #### Changed
 - Fixes non-periodic boundary conditions for `FDSBP` solvers on `TreeMesh{1}` and
