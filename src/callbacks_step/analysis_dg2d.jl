@@ -116,7 +116,8 @@ end
 
 # Buffers to interpolate the auxiliary variables to the analysis nodes,
 # or `nothing` if the equations do not have auxiliary variables
-function create_cache_analysis_aux(analyzer, mesh::AbstractMesh{2}, equations, dg::DG,
+function create_cache_analysis_aux(analyzer, mesh::AbstractTensorProductMesh{2},
+                                   equations, dg::DG,
                                    cache)
     aux = get_aux_vars(cache)
     aux === nothing && return nothing, nothing
@@ -180,7 +181,7 @@ function calc_error_norms(func, u, t, analyzer,
     return l2_error, linf_error
 end
 
-function calc_error_norms(func, u, t, analyzer,
+function calc_error_norms(func::Func, u, t, analyzer,
                           mesh::Union{StructuredMesh{2}, StructuredMeshView{2},
                                       UnstructuredMesh2D,
                                       P4estMesh{2}, P4estMeshView{2},
@@ -197,7 +198,8 @@ function calc_error_norms(func, ::Nothing, u, t, analyzer,
                                       P4estMesh{2}, P4estMeshView{2},
                                       T8codeMesh{2}},
                           equations,
-                          initial_condition, dg::DGSEM, cache, cache_analysis)
+                          initial_condition, dg::DGSEM, cache,
+                          cache_analysis) where {Func}
     @unpack vandermonde, weights = analyzer
     @unpack u_local, u_tmp1, x_local, x_tmp1, jacobian_local, jacobian_tmp1 = cache_analysis
     @unpack aux_local, aux_tmp1 = cache_analysis
@@ -325,7 +327,7 @@ end
 # This avoids the need to divide the RHS of the DG scheme by the Jacobian when computing
 # the time derivative of entropy, see `entropy_change_reference_element`.
 Base.@propagate_inbounds function integrate_reference_element(func::Func, u, element,
-                                                              ::Type{<:AbstractMesh{2}},
+                                                              ::Type{<:AbstractTensorProductMesh{2}},
                                                               equations, dg::DGSEM,
                                                               cache,
                                                               args...) where {Func}
@@ -345,7 +347,7 @@ end
 # Calculate ∫_e (∂S/∂u ⋅ ∂u/∂t) dΩ_e where the result on element 'e' is kept in reference space
 # Note that ∂S/∂u = w(u) with entropy variables w
 Base.@propagate_inbounds function entropy_change_reference_element(du, u, element,
-                                                                   MeshT::Type{<:AbstractMesh{2}},
+                                                                   MeshT::Type{<:AbstractTensorProductMesh{2}},
                                                                    equations, dg::DGSEM,
                                                                    cache, args...)
     # Not a `do` block since `Base.@propagate_inbounds` cannot be applied to it
@@ -546,7 +548,7 @@ function integrate_via_indices(func::Func, backend::Backend, u,
     integral, total_volume = mapreduce_accelerated(local_plus, 1:num_elements,
                                                    backend; init,
                                                    neutral) do element
-        # Initialize integral with zeros of the right shapeu
+        # Initialize integral with zeros of the right shape
         local_integral, local_total_volume = neutral
 
         for j in eachnode(dg), i in eachnode(dg)

@@ -5,7 +5,13 @@
 @muladd begin
 #! format: noindent
 
+@inline Base.ndims(::AbstractMesh{NDIMS}) where {NDIMS} = NDIMS
 @inline Base.ndims(::Type{<:AbstractMesh{NDIMS}}) where {NDIMS} = NDIMS
+
+# Meshes are serial by default; MPI-parallel mesh types must specialize this to `True()`
+@inline mpi_parallel(mesh::AbstractMesh) = False()
+
+get_name(mesh::AbstractMesh) = mesh |> typeof |> nameof |> string
 
 include("tree_mesh.jl")
 include("structured_mesh.jl")
