@@ -266,8 +266,9 @@ function Base.show(io::IO, ::MIME"text/plain",
         summary_line(io, "source terms parabolic", semi.source_terms_parabolic)
         summary_line(io, "solver", semi.solver |> typeof |> nameof)
         summary_line(io, "parabolic solver", semi.solver_parabolic |> typeof |> nameof)
-        summary_line(io, "#DGSEM nodes", ndofsglobal(semi))
-        summary_line(io, "#unique CGSEM nodes", nnodes_unique(semi.cache.assembly))
+        summary_line(io, "total DGSEM #DOFs per field", ndofsglobal(semi))
+        summary_line(io, "total unique CGSEM #DOFs per field",
+                     nnodes_unique(semi.cache.assembly))
         summary_footer(io)
     end
 end
