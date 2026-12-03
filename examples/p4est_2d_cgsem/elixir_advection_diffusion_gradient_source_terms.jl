@@ -9,9 +9,6 @@ using Trixi
 # semidiscretization of the linear advection-diffusion equation with the source term
 # `beta * |grad(u)|^2` in the parabolic part
 
-const a = (0.1, 0.1)
-const nu = 0.1
-const beta = 0.3
 
 equations = LinearScalarAdvectionEquation2D(a)
 equations_parabolic = LaplaceDiffusion2D(nu, equations)
@@ -37,13 +34,16 @@ mesh = P4estMesh(trees_per_dimension,
 # The source terms are chosen such that u(x, y, t) = sin(x) * sin(y) is a steady
 # solution of
 #   u_t + a ⋅ ∇u = nu * Δu + beta * |∇u|^2 + f(x, y).
-initial_condition = function (x, t, equations::LinearScalarAdvectionEquation2D)
+function initial_condition(x, t, equations::LinearScalarAdvectionEquation2D)
     return SVector(sin(x[1]) * sin(x[2]))
 end
 
 # Hyperbolic source terms f(x, y)
-source_terms = function (u, x, t, equations::LinearScalarAdvectionEquation2D)
-    a1, a2 = a
+@inline function source_terms(u, x, t, equations::LinearScalarAdvectionEquation2D)
+    a1 = 0.1
+    a2 = 0.1
+    beta = 0.3
+    nu = 0.1
     sinx, cosx = sincos(x[1])
     siny, cosy = sincos(x[2])
     f = a1 * cosx * siny + a2 * sinx * cosy +
@@ -54,7 +54,8 @@ end
 
 # Parabolic source terms depending on the gradient. CGSEM evaluates them with the
 # element-local gradients and adds them before the assembly.
-source_terms_parabolic = function (u, gradients, x, t, equations)
+@inline function source_terms_parabolic(u, gradients, x, t, equations)
+    beta = 0.3
     dudx = gradients[1][1]
     dudy = gradients[2][1]
     return SVector(beta * (dudx^2 + dudy^2))
@@ -75,24 +76,18 @@ semi = SemidiscretizationHyperbolicParabolic(mesh, (equations, equations_parabol
 tspan = (0.0, 1.0)
 ode = semidiscretize(semi, tspan)
 
-# At the beginning of the main loop, the SummaryCallback prints a summary of the simulation setup
-# and resets the timers
 summary_callback = SummaryCallback()
 
-# The AnalysisCallback allows to analyse the solution in regular intervals and prints the results
 analysis_interval = 100
 analysis_callback = AnalysisCallback(semi, interval = analysis_interval)
 
-# The AliveCallback prints short status information in regular intervals
 alive_callback = AliveCallback(analysis_interval = analysis_interval)
 
-# Create a CallbackSet to collect all callbacks such that they can be passed to the ODE solver
 callbacks = CallbackSet(summary_callback, analysis_callback, alive_callback)
 
 ###############################################################################
 # run the simulation
 
-# OrdinaryDiffEq's `solve` method evolves the solution in time and executes the passed callbacks
 time_int_tol = 1.0e-10
 sol = solve(ode, RDPK3SpFSAL49(thread = Trixi.Threaded());
             abstol = time_int_tol, reltol = time_int_tol,
