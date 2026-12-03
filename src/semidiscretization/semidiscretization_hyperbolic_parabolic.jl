@@ -240,8 +240,7 @@ function Base.show(io::IO, ::MIME"text/plain",
     end
 end
 
-# CGSEM stores the solution element-locally like DGSEM, which `ndofsglobal` tracks across
-# MPI ranks. The summary shows both this number and the number of unique C0 nodes, cf.
+# CGSEM stores the solution element-locally like DGSEM. The summary shows both the DGSEM DOFs and the number of unique C0 nodes, cf.
 # the corresponding method for `SemidiscretizationHyperbolic`.
 function Base.show(io::IO, ::MIME"text/plain",
                    semi::SemidiscretizationHyperbolicParabolic{<:Any, <:Any, <:Any,
