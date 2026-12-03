@@ -568,12 +568,12 @@ end
                                                                           zero(x[1]))
     initial_condition(x, t, ::ConservativeLinearScalarAdvectionEquation3D) = SVector(x[1]^2)
 
-    function boundary_condition_aux(flux_inner, u_inner, aux_inner,
+    function boundary_condition_aux(flux_inner, u_inner, gradients_inner, aux_inner,
                                     normal_direction::AbstractVector, x, t,
                                     ::Gradient, ::AuxDiffusion3D)
         return SVector((aux_inner[1] - 1)^2)
     end
-    function boundary_condition_aux(flux_inner, u_inner, aux_inner,
+    function boundary_condition_aux(flux_inner, u_inner, gradients_inner, aux_inner,
                                     normal_direction::AbstractVector, x, t,
                                     ::Divergence, ::AuxDiffusion3D)
         return flux_inner

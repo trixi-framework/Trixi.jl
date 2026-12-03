@@ -2465,9 +2465,12 @@ end
 
         for boundary_condition in (boundary_condition_dirichlet,
                                    boundary_condition_neumann),
-            operator_type in (Trixi.Gradient(), Trixi.Divergence())
+            operator_type in (Trixi.Gradient(), Trixi.Divergence()),
+            # Solvers pass `nothing` if they do not provide gradients at the boundary
+            gradients_inner in (nothing, gradients)
 
-            @test eltype(@inferred boundary_condition(flux_inner, u_inner, aux_inner,
+            @test eltype(@inferred boundary_condition(flux_inner, u_inner,
+                                                      gradients_inner, aux_inner,
                                                       normal_direction, x, t,
                                                       operator_type,
                                                       equations_parabolic)) == RealT
