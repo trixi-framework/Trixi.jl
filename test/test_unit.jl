@@ -6603,8 +6603,8 @@ end
 
     # Test adapting StaticArrays
     @test trixi_adapt(Array, Float32, SVector(1.0, 2.0)) isa SVector{2, Float32}
-    @test trixi_adapt(Array, Float32, (SVector(1.0), SMatrix{1, 1}(1.0))) isa
-          Tuple{SVector{1, Float32}, SMatrix{1, 1, Float32, 1}}
+    @test trixi_adapt(Array, Float32, (SVector(1.0), Trixi.SMatrix{1, 1}(1.0))) isa
+          Tuple{SVector{1, Float32}, Trixi.SMatrix{1, 1, Float32, 1}}
 end
 
 @testitem "Unit: trixi_adapt with BoundaryConditionDirichlet and BoundaryConditionNeumann" setup=[Setup] tags=[:misc_part1] begin
