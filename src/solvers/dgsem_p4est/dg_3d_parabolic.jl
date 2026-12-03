@@ -1155,8 +1155,8 @@ function calc_boundary_flux!(cache, cache_parabolic, t,
                     aux_inner = get_aux_node_vars(aux, equations_parabolic, dg,
                                                   i_node, j_node, k_node, element)
 
-                    flux_ = boundary_condition_parabolic(flux_inner, u_inner, 
-                    nothing,
+                    flux_ = boundary_condition_parabolic(flux_inner, u_inner,
+                                                         nothing,
                                                          aux_inner...,
                                                          normal_direction,
                                                          x, t, operator_type,
