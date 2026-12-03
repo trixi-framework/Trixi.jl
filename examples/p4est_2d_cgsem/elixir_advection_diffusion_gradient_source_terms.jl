@@ -9,9 +9,9 @@ using Trixi
 # semidiscretization of the linear advection-diffusion equation with the source term
 # `beta * |grad(u)|^2` in the parabolic part
 
-
-equations = LinearScalarAdvectionEquation2D(a)
-equations_parabolic = LaplaceDiffusion2D(nu, equations)
+advection_velocity = (0.1, 0.1)
+equations = LinearScalarAdvectionEquation2D(advection_velocity)
+equations_parabolic = LaplaceDiffusion2D(0.1, equations)
 
 # Create CGSEM solver with polynomial degree = 3. The surface flux enters only through
 # weakly imposed boundary conditions, so it is unused on this periodic mesh.
