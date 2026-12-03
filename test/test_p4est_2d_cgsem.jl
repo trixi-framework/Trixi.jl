@@ -502,8 +502,8 @@ end
     # The summary shows the number of element-local (DGSEM) nodes of the 8 x 8 elements
     # and the number of unique (CGSEM) nodes of the nonperiodic mesh, (8 * 3 + 1)^2
     summary_semi = repr(MIME"text/plain"(), semi)
-    @test occursin(r"#DGSEM nodes:\W+1024\W", summary_semi)
-    @test occursin(r"#unique CGSEM nodes:\W+625\W", summary_semi)
+    @test occursin(r"total DGSEM #DOFs per field:\W+1024\W", summary_semi)
+    @test occursin(r"total unique CGSEM #DOFs per field:\W+625\W", summary_semi)
     @test !occursin("total #DOFs per field", summary_semi)
 
     # Observed order of convergence with weakly imposed Dirichlet and Neumann
