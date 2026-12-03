@@ -6,12 +6,12 @@
 #! format: noindent
 
 """
-    P4estMeshView{NDIMS, NDIMS_AMBIENT, RealT <: Real, Parent} <: AbstractMesh{NDIMS}
+    P4estMeshView{NDIMS, NDIMS_AMBIENT, RealT <: Real, Parent} <: AbstractTensorProductMesh{NDIMS}
 
 A view on a [`P4estMesh`](@ref).
 """
 mutable struct P4estMeshView{NDIMS, NDIMS_AMBIENT, RealT <: Real, Parent} <:
-               AbstractMesh{NDIMS}
+               AbstractTensorProductMesh{NDIMS}
     const parent::Parent
     const cell_ids::Vector{Int}
     unsaved_changes::Bool
@@ -34,7 +34,6 @@ function P4estMeshView(parent::P4estMesh{NDIMS, NDIMS_AMBIENT, RealT},
                                                                       parent.current_filename)
 end
 
-@inline Base.ndims(::P4estMeshView{NDIMS}) where {NDIMS} = NDIMS
 @inline Base.real(::P4estMeshView{NDIMS, NDIMS_AMBIENT, RealT}) where {NDIMS,
 NDIMS_AMBIENT,
 RealT} = RealT
@@ -330,6 +329,4 @@ function save_mesh_file(mesh::P4estMeshView, output_directory; system = "",
 
     return filename
 end
-
-@inline mpi_parallel(mesh::P4estMeshView) = False()
 end # @muladd

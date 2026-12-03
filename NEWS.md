@@ -21,6 +21,22 @@ for human readability.
 - The new global Lax-Friedrichs flux splitting `SplittingGlobalLaxFriedrichs` is
   available for all equations and complements the dissipation
   `DissipationGlobalLaxFriedrichs` for upwind SBP methods ([#3497]).
+- Mesh and solution files of a `DGMultiMesh` now also store the approximation type of the
+  basis. This allows to correctly load meshes with approximation types other than
+  `Polynomial()`, e.g., `SBP()` on triangles or `GaussSBP()`.
+- Add `@inbounds` statements and their correct propagation through
+  `Base.@propagate_inbounds` for the `BlockFV` solver, together with
+  explicit bounds checks before assuming inbounds access ([#3476]).
+- `SemidiscretizationHyperbolicParabolic` supports auxiliary variables via the keyword
+  argument `aux_field` for `P4estMesh{3}`es, also with MPI or on GPUs. They are
+  passed to both the hyperbolic and the parabolic terms, i.e., to the gradient variable
+  transformation, the parabolic fluxes, the parabolic boundary conditions, the
+  parabolic source terms, and `max_diffusivity`, right after the solution `u`, e.g.,
+  `flux(u, aux, gradients, orientation, equations_parabolic)`. `LaplaceDiffusion3D`
+  supports equations with auxiliary variables ([#3477]).
+- `trixi_adapt` now also adapts the boundary value functions of a
+  `BoundaryConditionDirichlet` and a `BoundaryConditionNeumann`, e.g., to `Float32` for
+  a callable struct with its own `Adapt.adapt_structure` method ([#3509]).
 
 #### Changed
 - Fixes non-periodic boundary conditions for `FDSBP` solvers on `TreeMesh{1}` and
@@ -31,6 +47,20 @@ for human readability.
 - Upwind SBP methods (`FDSBP` with upwind operators, `VolumeIntegralUpwind`,
   `SurfaceIntegralUpwind`, `FluxUpwind`, and the flux splittings) are no longer marked as
   experimental ([#3503]).
+- `DGMultiMesh` is now a subtype of `AbstractMesh`. The new abstract type
+  `AbstractTensorProductMesh <: AbstractMesh` is the supertype of all other mesh types
+  (`TreeMesh`, `StructuredMesh`, `UnstructuredMesh2D`, `P4estMesh`, `T8codeMesh`, ...)
+  and is used for methods assuming the tensor-product data layout of `DGSEM`, `FDSBP`,
+  and `BlockFV`. Custom mesh types defined in other packages that rely on these methods
+  should subtype `AbstractTensorProductMesh` instead of `AbstractMesh` ([#3504]).
+- `ode_default_options()` now also returns `internalnorm = ode_norm` and
+  `unstable_check = ode_unstable_check` without MPI. Both compute their reductions with
+  multiple threads on CPUs and with the KernelAbstractions.jl backend of the solution
+  otherwise (e.g., on GPUs). `ode_unstable_check` now checks whether the solution has
+  non-finite entries as the default check of OrdinaryDiffEq.jl does, also with MPI, where
+  it previously only checked whether the time step is `NaN`. Results of error-based
+  adaptive time stepping without MPI change at round-off level and should be faster
+  with multiple threads and default settings ([#3510]).
 
 #### Deprecated
 
@@ -122,6 +152,8 @@ for human readability.
 #### Added
 - `PositivityPreservingLimiterZhangShu` now supports `DGMulti` solvers with `SBP()`
   approximation types, e.g., on triangles ([#3450]).
+- `PositivityPreservingLimiterLiuZhang` now supports `DGMulti` solvers with `SBP()`
+  approximation types, e.g., on triangles ([#3452]).
 - Auxiliary variables, i.e., spatially varying but time-independent fields stored at
   every node such as a prescribed background flow. Whether equations use auxiliary
   variables is a fixed property of their type given by `nauxvariables(equations)`;

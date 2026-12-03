@@ -2437,6 +2437,44 @@ end
     end
 end
 
+@testitem "Type stability: Laplace Diffusion 3D with auxiliary variables" setup=[
+    Setup,
+    TypeStability
+] tags=[:misc_part1] begin
+    for RealT in (Float32, Float64)
+        equations = @inferred ConservativeLinearScalarAdvectionEquation3D()
+        equations_parabolic = @inferred LaplaceDiffusion3D(RealT(0.1), equations)
+
+        x = SVector(zero(RealT), zero(RealT), zero(RealT))
+        t = zero(RealT)
+        u = u_inner = flux_inner = SVector(one(RealT))
+        aux = aux_inner = SVector(one(RealT), RealT(0.5), -RealT(0.5))
+        gradients = (SVector(one(RealT)), SVector(one(RealT)), SVector(one(RealT)))
+        orientations = [1, 2, 3]
+        normal_direction = SVector(one(RealT), zero(RealT), zero(RealT))
+
+        @test @inferred(nauxvariables(equations_parabolic)) == 3
+
+        for orientation in orientations
+            @test eltype(@inferred flux(u, aux, gradients, orientation,
+                                        equations_parabolic)) == RealT
+        end
+
+        boundary_condition_dirichlet = BoundaryConditionDirichlet((x, t, equations) -> SVector(one(eltype(x))))
+        boundary_condition_neumann = BoundaryConditionNeumann((x, t, equations) -> SVector(zero(eltype(x))))
+
+        for boundary_condition in (boundary_condition_dirichlet,
+                                   boundary_condition_neumann),
+            operator_type in (Trixi.Gradient(), Trixi.Divergence())
+
+            @test eltype(@inferred boundary_condition(flux_inner, u_inner, aux_inner,
+                                                      normal_direction, x, t,
+                                                      operator_type,
+                                                      equations_parabolic)) == RealT
+        end
+    end
+end
+
 @testitem "Type stability: Laplace Diffusion Entropy Variables 1D (adapt)" setup=[
     Setup,
     TypeStability
