@@ -182,6 +182,11 @@ end
         @test eltype(eltype(@inferred splitting_coirier_vanleer(u, orientation,
                                                                 equations))) ==
               RealT
+        @test eltype(eltype(@inferred splitting_lax_friedrichs(u, orientation,
+                                                               equations))) ==
+              RealT
+        splitting = SplittingGlobalLaxFriedrichs(one(RealT))
+        @test eltype(eltype(@inferred splitting(u, orientation, equations))) == RealT
 
         @test typeof(@inferred max_abs_speed_naive(u_ll, u_rr, orientation, equations)) ==
               RealT
@@ -441,6 +446,8 @@ end
         @test eltype(eltype(@inferred splitting_lax_friedrichs(u, normal_direction,
                                                                equations))) ==
               RealT
+        splitting = SplittingGlobalLaxFriedrichs(one(RealT))
+        @test eltype(eltype(@inferred splitting(u, normal_direction, equations))) == RealT
 
         @test typeof(@inferred max_abs_speed_naive(u_ll, u_rr, normal_direction,
                                                    equations)) ==
@@ -485,6 +492,8 @@ end
             @test eltype(eltype(@inferred splitting_lax_friedrichs(u, orientation,
                                                                    equations))) ==
                   RealT
+            splitting = SplittingGlobalLaxFriedrichs(one(RealT))
+            @test eltype(eltype(@inferred splitting(u, orientation, equations))) == RealT
 
             @test typeof(@inferred max_abs_speed_naive(u_ll, u_rr, orientation,
                                                        equations)) ==
@@ -2416,6 +2425,44 @@ end
     end
 end
 
+@testitem "Type stability: Laplace Diffusion 3D with auxiliary variables" setup=[
+    Setup,
+    TypeStability
+] tags=[:misc_part1] begin
+    for RealT in (Float32, Float64)
+        equations = @inferred ConservativeLinearScalarAdvectionEquation3D()
+        equations_parabolic = @inferred LaplaceDiffusion3D(RealT(0.1), equations)
+
+        x = SVector(zero(RealT), zero(RealT), zero(RealT))
+        t = zero(RealT)
+        u = u_inner = flux_inner = SVector(one(RealT))
+        aux = aux_inner = SVector(one(RealT), RealT(0.5), -RealT(0.5))
+        gradients = (SVector(one(RealT)), SVector(one(RealT)), SVector(one(RealT)))
+        orientations = [1, 2, 3]
+        normal_direction = SVector(one(RealT), zero(RealT), zero(RealT))
+
+        @test @inferred(nauxvariables(equations_parabolic)) == 3
+
+        for orientation in orientations
+            @test eltype(@inferred flux(u, aux, gradients, orientation,
+                                        equations_parabolic)) == RealT
+        end
+
+        boundary_condition_dirichlet = BoundaryConditionDirichlet((x, t, equations) -> SVector(one(eltype(x))))
+        boundary_condition_neumann = BoundaryConditionNeumann((x, t, equations) -> SVector(zero(eltype(x))))
+
+        for boundary_condition in (boundary_condition_dirichlet,
+                                   boundary_condition_neumann),
+            operator_type in (Trixi.Gradient(), Trixi.Divergence())
+
+            @test eltype(@inferred boundary_condition(flux_inner, u_inner, aux_inner,
+                                                      normal_direction, x, t,
+                                                      operator_type,
+                                                      equations_parabolic)) == RealT
+        end
+    end
+end
+
 @testitem "Type stability: Laplace Diffusion Entropy Variables 1D (adapt)" setup=[
     Setup,
     TypeStability
@@ -2996,6 +3043,148 @@ end
         @test adapted isa LinearizedEulerEquations3D{Float32}
         @test eltype(adapted.v_mean_global) == Float32
         @test typeof(adapted.c_mean_global) == Float32
+    end
+end
+
+@testitem "Type stability: Linear Scalar Advection 3D with auxiliary variables" setup=[
+    Setup,
+    TypeStability
+] tags=[:misc_part1] begin
+    for RealT in (Float32, Float64)
+        equations_conservative = @inferred ConservativeLinearScalarAdvectionEquation3D()
+        equations_nonconservative = @inferred NonconservativeLinearScalarAdvectionEquation3D()
+
+        x = SVector(zero(RealT), zero(RealT), zero(RealT))
+        t = zero(RealT)
+        u = u_ll = u_rr = u_inner = SVector(one(RealT))
+        aux = aux_ll = aux_rr = aux_inner = SVector(one(RealT), RealT(0.5), -RealT(0.5))
+        orientations = [1, 2, 3]
+        normal_direction = SVector(one(RealT), zero(RealT), zero(RealT))
+
+        boundary_value(x, t, equations) = SVector(one(eltype(x)))
+        boundary_condition = BoundaryConditionDirichlet(boundary_value)
+
+        for equations in (equations_conservative, equations_nonconservative)
+            for orientation in orientations
+                @test eltype(@inferred flux(u, aux, orientation, equations)) == RealT
+                @test typeof(@inferred max_abs_speed(u_ll, u_rr, aux_ll, aux_rr,
+                                                     orientation, equations)) == RealT
+                @test eltype(@inferred flux_lax_friedrichs(u_ll, u_rr, aux_ll, aux_rr,
+                                                           orientation, equations)) ==
+                      RealT
+            end
+
+            @test eltype(@inferred flux(u, aux, normal_direction, equations)) == RealT
+            @test typeof(@inferred max_abs_speed(u_ll, u_rr, aux_ll, aux_rr,
+                                                 normal_direction, equations)) == RealT
+            @test eltype(@inferred flux_central(u_ll, u_rr, aux_ll, aux_rr,
+                                                normal_direction, equations)) == RealT
+            @test eltype(@inferred flux_lax_friedrichs(u_ll, u_rr, aux_ll, aux_rr,
+                                                       normal_direction, equations)) ==
+                  RealT
+            @test eltype(@inferred Trixi.max_abs_speeds(u, aux, equations)) == RealT
+
+            @test eltype(@inferred cons2prim(u, aux, equations)) == RealT
+            @test eltype(@inferred cons2entropy(u, aux, equations)) == RealT
+        end
+
+        equations = equations_conservative
+        @test eltype(@inferred boundary_condition(u_inner, aux_inner, normal_direction,
+                                                  x, t, flux_lax_friedrichs,
+                                                  equations)) == RealT
+
+        equations = equations_nonconservative
+        for orientation in orientations
+            @test eltype(@inferred flux_nonconservative_central(u_ll, u_rr, aux_ll, aux_rr,
+                                                                orientation, equations)) ==
+                  RealT
+        end
+        @test eltype(@inferred flux_nonconservative_central(u_ll, u_rr, aux_ll, aux_rr,
+                                                            normal_direction, equations)) ==
+              RealT
+        surface_flux_functions = (flux_lax_friedrichs, flux_nonconservative_central)
+        flux_, noncons_flux = @inferred boundary_condition(u_inner, aux_inner,
+                                                           normal_direction, x, t,
+                                                           surface_flux_functions,
+                                                           equations)
+        @test eltype(flux_) == RealT
+        @test eltype(noncons_flux) == RealT
+    end
+
+    for equations in (ConservativeLinearScalarAdvectionEquation3D(),
+                      NonconservativeLinearScalarAdvectionEquation3D())
+        @test @inferred(Trixi.trixi_adapt(Array, Float32, equations)) === equations
+    end
+end
+
+@testitem "Type stability: Linear Scalar Advection 2D with auxiliary variables" setup=[
+    Setup,
+    TypeStability
+] tags=[:misc_part1] begin
+    for RealT in (Float32, Float64)
+        equations_conservative = @inferred ConservativeLinearScalarAdvectionEquation2D()
+        equations_nonconservative = @inferred NonconservativeLinearScalarAdvectionEquation2D()
+
+        x = SVector(zero(RealT), zero(RealT))
+        t = zero(RealT)
+        u = u_ll = u_rr = u_inner = SVector(one(RealT))
+        aux = aux_ll = aux_rr = aux_inner = SVector(one(RealT), RealT(0.5))
+        orientations = [1, 2]
+        normal_direction = SVector(one(RealT), zero(RealT))
+
+        boundary_value(x, t, equations) = SVector(one(eltype(x)))
+        boundary_condition = BoundaryConditionDirichlet(boundary_value)
+
+        for equations in (equations_conservative, equations_nonconservative)
+            for orientation in orientations
+                @test eltype(@inferred flux(u, aux, orientation, equations)) == RealT
+                @test typeof(@inferred max_abs_speed(u_ll, u_rr, aux_ll, aux_rr,
+                                                     orientation, equations)) == RealT
+                @test eltype(@inferred flux_lax_friedrichs(u_ll, u_rr, aux_ll, aux_rr,
+                                                           orientation, equations)) ==
+                      RealT
+            end
+
+            @test eltype(@inferred flux(u, aux, normal_direction, equations)) == RealT
+            @test typeof(@inferred max_abs_speed(u_ll, u_rr, aux_ll, aux_rr,
+                                                 normal_direction, equations)) == RealT
+            @test eltype(@inferred flux_central(u_ll, u_rr, aux_ll, aux_rr,
+                                                normal_direction, equations)) == RealT
+            @test eltype(@inferred flux_lax_friedrichs(u_ll, u_rr, aux_ll, aux_rr,
+                                                       normal_direction, equations)) ==
+                  RealT
+            @test eltype(@inferred Trixi.max_abs_speeds(u, aux, equations)) == RealT
+
+            @test eltype(@inferred cons2prim(u, aux, equations)) == RealT
+            @test eltype(@inferred cons2entropy(u, aux, equations)) == RealT
+        end
+
+        equations = equations_conservative
+        @test eltype(@inferred boundary_condition(u_inner, aux_inner, normal_direction,
+                                                  x, t, flux_lax_friedrichs,
+                                                  equations)) == RealT
+
+        equations = equations_nonconservative
+        for orientation in orientations
+            @test eltype(@inferred flux_nonconservative_central(u_ll, u_rr, aux_ll, aux_rr,
+                                                                orientation, equations)) ==
+                  RealT
+        end
+        @test eltype(@inferred flux_nonconservative_central(u_ll, u_rr, aux_ll, aux_rr,
+                                                            normal_direction, equations)) ==
+              RealT
+        surface_flux_functions = (flux_lax_friedrichs, flux_nonconservative_central)
+        flux_, noncons_flux = @inferred boundary_condition(u_inner, aux_inner,
+                                                           normal_direction, x, t,
+                                                           surface_flux_functions,
+                                                           equations)
+        @test eltype(flux_) == RealT
+        @test eltype(noncons_flux) == RealT
+    end
+
+    for equations in (ConservativeLinearScalarAdvectionEquation2D(),
+                      NonconservativeLinearScalarAdvectionEquation2D())
+        @test @inferred(Trixi.trixi_adapt(Array, Float32, equations)) === equations
     end
 end
 

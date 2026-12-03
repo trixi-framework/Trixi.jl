@@ -105,6 +105,10 @@ struct PlotData2DTriangulated{DataType, NodeType, FaceNodeType, FaceDataType,
     # `nothing` for point values. The constructors for solution and scalar data ensure that
     # `node_groups` is available whenever `point_values == false`.
     node_groups::NodeGroupsType
+    # Coordinate directions (1 -> `x`, 2 -> `y`, 3 -> `z`) of `x` and `y`, which differ from
+    # `(1, 2)` for slices of 3D data
+    orientation_x::Int
+    orientation_y::Int
 end
 
 # Show only a truncated output for convenience (the full data does not make sense)
@@ -354,7 +358,7 @@ function PlotData2D(sol::TrixiODESolution; kwargs...)
     return PlotData2D(sol.u[end], sol.prob.p; kwargs...)
 end
 
-# Also redirect when using PlotData2DTriangulate.
+# Also redirect when using PlotData2DTriangulated.
 function PlotData2DTriangulated(sol::TrixiODESolution; kwargs...)
     return PlotData2DTriangulated(sol.u[end], sol.prob.p; kwargs...)
 end
@@ -420,7 +424,7 @@ function PlotData2D(u::StructArray, mesh, equations, dg::DGMulti, cache;
 
     return PlotData2DTriangulated(x_plot, y_plot, u_plot, t, x_face, y_face, face_data,
                                   variable_names, visualize_point_values(mesh, dg),
-                                  nothing)
+                                  nothing, 1, 2)
 end
 
 # One can also call the `PlotData2DTriangulated` constructor directly for `DGMulti`
@@ -493,11 +497,51 @@ function PlotData2DTriangulated(u, mesh, equations, dg::DGSEM, cache;
     solution_variables_ = digest_solution_variables(equations, solution_variables)
     variable_names = SVector(varnames(solution_variables_, equations))
 
-    transform_to_solution_variables!(uplot, solution_variables_, equations)
-    transform_to_solution_variables!(ufp, solution_variables_, equations)
+    # `nothing` if the equations do not have auxiliary variables
+    aux = get_aux_vars(cache)
+    if aux === nothing
+        transform_to_solution_variables!(uplot, solution_variables_, equations)
+        transform_to_solution_variables!(ufp, solution_variables_, equations)
+    else
+        auxplot, auxfp = interpolate_aux_to_plotting_nodes(aux, mesh, equations, dg,
+                                                           cache,
+                                                           plotting_interp_matrix,
+                                                           nvisnodes)
+        transform_to_solution_variables!(uplot, auxplot, solution_variables_,
+                                         equations)
+        transform_to_solution_variables!(ufp, auxfp, solution_variables_, equations)
+    end
 
     return PlotData2DTriangulated(xplot, yplot, uplot, t, xfp, yfp, ufp, variable_names,
-                                  visualize_point_values(mesh, dg), nothing)
+                                  visualize_point_values(mesh, dg), nothing, 1, 2)
+end
+
+# Interpolate the auxiliary variables to the volume and wireframe plotting nodes in the
+# same way as the conservative variables in `PlotData2DTriangulated`, so that
+# `solution_variables(u, aux, equations)` can be evaluated at the plotting nodes.
+function interpolate_aux_to_plotting_nodes(aux, mesh, equations, dg::DGSEM, cache,
+                                           plotting_interp_matrix, nvisnodes)
+    n_nodes_2d = nnodes(dg)^ndims(mesh)
+    n_elements = nelements(dg, cache)
+    n_aux = nauxvariables(equations)
+
+    aux_components = ntuple(_ -> similar(aux, (n_nodes_2d, n_elements)), n_aux)
+    aux_extracted = StructArray{SVector{n_aux, eltype(aux)}}(aux_components)
+    for element in eachelement(dg, cache)
+        sk = 1
+        for j in eachnode(dg), i in eachnode(dg)
+            aux_node, = get_aux_node_vars(aux, equations, dg, i, j, element)
+            aux_extracted[sk, element] = aux_node
+            sk += 1
+        end
+    end
+
+    auxplot = StructArray{eltype(aux_extracted)}(map(x -> plotting_interp_matrix * x,
+                                                     StructArrays.components(aux_extracted)))
+    _, _, auxfp = mesh_plotting_wireframe(aux_extracted, mesh, equations, dg, cache;
+                                          nvisnodes = nvisnodes)
+
+    return auxplot, auxfp
 end
 
 # Wrapper struct to indicate that an array represents a scalar data field. Used only for dispatch.
@@ -540,7 +584,8 @@ function evaluate_scalar_function_at_nodes(function_to_visualize, u, mesh, equat
 end
 
 function evaluate_scalar_function_at_nodes(function_to_visualize, u,
-                                           mesh::AbstractMesh{2}, equations,
+                                           mesh::AbstractTensorProductMesh{2},
+                                           equations,
                                            dg::Union{<:DGSEM, <:FDSBP}, cache)
 
     # `u` should be an array of size (nvariables, nnodes, nnodes, nelements)
@@ -579,7 +624,7 @@ function ScalarPlotData2D(u, mesh, equations, dg::DGMulti, cache;
     # wrap solution in ScalarData struct for recipe dispatch
     return PlotData2DTriangulated(x_plot, y_plot, ScalarData(u_plot), t,
                                   x_face, y_face, face_data, variable_name,
-                                  visualize_point_values(mesh, dg), nothing)
+                                  visualize_point_values(mesh, dg), nothing, 1, 2)
 end
 
 function ScalarPlotData2D(u, mesh, equations, dg::Union{<:DGSEM, <:FDSBP}, cache;
@@ -625,7 +670,7 @@ function ScalarPlotData2D(u, mesh, equations, dg::Union{<:DGSEM, <:FDSBP}, cache
     # wrap solution in ScalarData struct for recipe dispatch
     return PlotData2DTriangulated(x_plot, y_plot, ScalarData(u_plot), t,
                                   x_face, y_face, face_data, variable_name,
-                                  visualize_point_values(mesh, dg), nothing)
+                                  visualize_point_values(mesh, dg), nothing, 1, 2)
 end
 
 """
@@ -775,7 +820,7 @@ function PlotData1D(u, mesh::TreeMesh1D, equations, solver::BlockFV, cache;
             element_width = 2.0 / cache.elements.inverse_jacobian[i]
             sub_cell_width = element_width / n_nodes
 
-            for j in 1:n_nodes #the loop over the subscells
+            for j in 1:n_nodes #the loop over the subcells
                 idx_left = (i - 1) * (2 * n_nodes) + 2 * j - 1 #slot number in the list x for the left side of this subcell
                 idx_right = (i - 1) * (2 * n_nodes) + 2 * j #slot number in the list x for the right side of this subcell
 
@@ -791,7 +836,7 @@ function PlotData1D(u, mesh::TreeMesh1D, equations, solver::BlockFV, cache;
             mesh_vertices_x[i] = left_boundary #write left boundary of the cell under consideration into the i'th entry of mesh_vertices_x
             left_boundary += element_width #go to the left boundary of the next cell
         end
-        mesh_vertices_x[end] = left_boundary #this is the right boundary. We do that by going out of the cell. In that case its the left boundary
+        mesh_vertices_x[end] = left_boundary #this is the right boundary. We do that by going out of the cell. In that case it's the left boundary
 
     else
         error("BlockFV is not yet supported for 2D and 3D.")
@@ -861,7 +906,7 @@ function PlotData2DTriangulated(u, mesh, equations, dg::BlockFV, cache;
     # This is done only when needed and only for the plotted variable.
     return PlotData2DTriangulated(x, y, data, t, x_face, y_face, nothing,
                                   variable_names, visualize_point_values(mesh, dg),
-                                  groups)
+                                  groups, 1, 2)
 end
 
 # unwrap u if it is VectorOfArray
@@ -975,7 +1020,8 @@ function PlotData2D(u::StructArray,
 
     return PlotData2DTriangulated(x_plot, y_plot, u_plot, triangulation,
                                   x_face, y_face, face_data, variable_names,
-                                  visualize_point_values(mesh, dg), nothing)
+                                  visualize_point_values(mesh, dg), nothing,
+                                  orientation_x, orientation_y)
 end
 
 function PlotData2D(u::Array{<:SVector}, mesh::DGMultiMesh{3}, equations,
@@ -1028,10 +1074,13 @@ function PlotData1D(u, mesh, equations, solver, cache;
                                                nvisnodes, reinterpolate)
         orientation_x = 1
     elseif ndims(mesh) == 2
+        # Only the first two coordinates of `point` are used in 2D (as for the `TreeMesh`)
+        # so that the default `point` with three coordinates also works here.
+        point_2d = (point[1], point[2])
         x, data, mesh_vertices_x = unstructured_2d_to_1d_curve(u, mesh, equations,
                                                                solver, cache,
                                                                curve, slice,
-                                                               point, nvisnodes,
+                                                               point_2d, nvisnodes,
                                                                solution_variables_)
     else # ndims(mesh) == 3
         # Extract the information required to create a PlotData1D object.
@@ -1074,7 +1123,7 @@ function PlotData1D(u, mesh, equations, dg::DGMulti{1}, cache;
     variable_names_ = digest_variable_names(solution_variables_, equations,
                                             variable_names)
 
-    orientation_x = 0 # Set 'orientation' to zero on default.
+    orientation_x = 1
 
     if u isa StructArray
         # Convert conserved variables to the given `solution_variables` and set up

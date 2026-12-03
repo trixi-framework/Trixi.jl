@@ -88,8 +88,8 @@ function calc_max_scaled_speed_for_c_h(backend::Backend, mesh::MeshT, dg,
                                                         eltype(inverse_jacobian))
 
     # Provide a custom neutral and init element since we "reduce" over 1:num_elements
-    max_scaled_speed = AcceleratedKernels.mapreduce(Base.max, 1:num_elements, backend;
-                                                    init, neutral) do element
+    max_scaled_speed = mapreduce_accelerated(Base.max, 1:num_elements, backend;
+                                             init, neutral) do element
         max_scaled_speed_for_c_h_per_element(MeshT, dg,
                                              contravariant_vectors,
                                              inverse_jacobian,
@@ -99,7 +99,8 @@ function calc_max_scaled_speed_for_c_h(backend::Backend, mesh::MeshT, dg,
     return max_scaled_speed
 end
 
-@inline function max_scaled_speed_for_c_h_per_element(::Type{<:AbstractMesh{2}}, dg,
+@inline function max_scaled_speed_for_c_h_per_element(::Type{<:AbstractTensorProductMesh{2}},
+                                                      dg,
                                                       contravariant_vectors,
                                                       inverse_jacobian, element)
     max_lambda1 = max_lambda2 = zero(eltype(inverse_jacobian))
@@ -115,7 +116,8 @@ end
     return max_lambda1 + max_lambda2
 end
 
-@inline function max_scaled_speed_for_c_h_per_element(::Type{<:AbstractMesh{3}}, dg,
+@inline function max_scaled_speed_for_c_h_per_element(::Type{<:AbstractTensorProductMesh{3}},
+                                                      dg,
                                                       contravariant_vectors,
                                                       inverse_jacobian, element)
     max_lambda1 = max_lambda2 = max_lambda3 = zero(eltype(inverse_jacobian))
