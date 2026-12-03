@@ -5651,7 +5651,7 @@ end
         # Call through `invokelatest` since the reconstructed mapping was just eval'ed
         @test Base.invokelatest(loaded.mapping, 0.5, 0.25) ≈ SVector(0.0, 0.25)
 
-        # Mapping stored as a function named `mapping` (the classic standard case)
+        # Mapping stored as a function named `mapping`
         mapping_as_string = """
         function mapping(xi, eta)
             return SVector(2 * xi + 1, eta)
@@ -5756,28 +5756,28 @@ end
         @test loaded.periodicity == (false, true)
         @test Base.invokelatest(loaded.mapping, 0.0, 0.0) ≈ SVector(-0.5, 0.0)
 
-        # Mesh files from a `StructuredMeshView` created before the
-        # `periodicity` attribute was stored are reconstructed as non-periodic
-        legacy_mesh_file = joinpath(dir, "mesh_legacy.h5")
-        h5open(legacy_mesh_file, "w") do file
-            attributes(file)["mesh_type"] = "StructuredMeshView"
-            attributes(file)["ndims"] = 2
-            attributes(file)["size"] = collect((2, 4))
-            attributes(file)["mapping"] = view.mapping_as_string
+        # Mesh files of a `StructuredMeshView` without the `periodicity`
+        # attribute are reconstructed as non-periodic meshes
+        mesh_file_no_periodicity = joinpath(dir, "mesh_no_periodicity.h5")
+        Trixi.h5open(mesh_file_no_periodicity, "w") do file
+            Trixi.attributes(file)["mesh_type"] = "StructuredMeshView"
+            Trixi.attributes(file)["ndims"] = 2
+            Trixi.attributes(file)["size"] = collect((2, 4))
+            Trixi.attributes(file)["mapping"] = view.mapping_as_string
         end
 
-        loaded = Trixi.load_mesh_serial(legacy_mesh_file; RealT = Float64)
+        loaded = Trixi.load_mesh_serial(mesh_file_no_periodicity; RealT = Float64)
         @test !any(loaded.periodicity)
         @test size(loaded) == (2, 4)
 
         # Mesh files from a `StructuredMesh` without the `periodicity`
         # attribute are invalid
         invalid_mesh_file = joinpath(dir, "mesh_invalid.h5")
-        h5open(invalid_mesh_file, "w") do file
-            attributes(file)["mesh_type"] = "StructuredMesh"
-            attributes(file)["ndims"] = 2
-            attributes(file)["size"] = collect((2, 2))
-            attributes(file)["mapping"] = view.mapping_as_string
+        Trixi.h5open(invalid_mesh_file, "w") do file
+            Trixi.attributes(file)["mesh_type"] = "StructuredMesh"
+            Trixi.attributes(file)["ndims"] = 2
+            Trixi.attributes(file)["size"] = collect((2, 2))
+            Trixi.attributes(file)["mapping"] = view.mapping_as_string
         end
 
         @test_throws KeyError Trixi.load_mesh_serial(invalid_mesh_file;

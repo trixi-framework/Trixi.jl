@@ -38,18 +38,17 @@ Create a StructuredMesh of the given size and shape that uses `RealT` as coordin
              If no `mapping_as_string` is defined, the source code of this function must be
              retrievable by `CodeTracking` to allow for restarts, e.g., it must be defined
              at the top level of a file and not in a local scope.
-             The name of the function can be arbitrary, but a mapping defined with the name
-             `mapping` takes precedence (see `Trixi.mapping_name_from_code`).
+             The name of the function can be arbitrary.
 - `RealT::Type`: the type that should be used for coordinates.
 - `periodicity`: either a `Bool` deciding if all of the boundaries are periodic or an `NTuple{NDIMS, Bool}`
                  deciding for each dimension if the boundaries in this dimension are periodic.
 - `unsaved_changes::Bool`: if set to `true`, the mesh will be saved to a mesh file.
 - `mapping_as_string::String`: the code that defines the `mapping`.
                                If `CodeTracking` can't find the function definition, it can be passed directly here.
-                               The code string must define the mapping in its last expression, either as a
-                               function definition (with an arbitrary name) or as an assignment to a variable.
-                               A mapping defined with the name `mapping` takes precedence over the mapping
-                               defined by the last expression (see `Trixi.mapping_name_from_code`).
+                               If any statement of the code string defines a function or variable named
+                               `mapping`, this is used as the mapping. Otherwise, the last statement must
+                               define the mapping, either as a function definition (with an arbitrary name)
+                               or as an assignment to a variable.
 """
 function StructuredMesh(cells_per_dimension, mapping;
                         RealT = Float64,

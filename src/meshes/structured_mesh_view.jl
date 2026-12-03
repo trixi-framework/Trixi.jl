@@ -126,11 +126,7 @@ function save_mesh_file(mesh::StructuredMeshView, output_directory; system = "",
         attributes(file)["mesh_type"] = get_name(mesh)
         attributes(file)["ndims"] = ndims(mesh)
         attributes(file)["size"] = collect(size(mesh))
-        # The view is periodic in a direction if the parent mesh is periodic
-        # there and the view spans the full direction
-        periodicity = ntuple(d -> mesh.parent.periodicity[d] &&
-                                 size(mesh.parent, d) == size(mesh, d),
-                             ndims(mesh))
+        periodicity = ntuple(d -> isperiodic(mesh, d), ndims(mesh))
         attributes(file)["periodicity"] = collect(periodicity)
         attributes(file)["mapping"] = mesh.mapping_as_string
         return nothing
