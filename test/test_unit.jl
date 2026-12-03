@@ -6794,6 +6794,80 @@ end
         @test Trixi.get_aux_surface_node_vars(nothing, equations_no_aux, typeof(solver),
                                               1, 1, 1) === ()
     end
+
+    @timed_testset "SemidiscretizationHyperbolicParabolic" begin
+        equations_parabolic = LaplaceDiffusion3D(0.1, equations)
+        equations_parabolic_no_aux = LaplaceDiffusion3D(0.1, equations_no_aux)
+        @test nauxvariables(equations_parabolic) == 3
+        @test Trixi.auxvarnames(equations_parabolic) == ("a1", "a2", "a3")
+        @test nauxvariables(equations_parabolic_no_aux) == 0
+        boundary_conditions = (boundary_condition_periodic, boundary_condition_periodic)
+
+        @test_throws ArgumentError SemidiscretizationHyperbolicParabolic(mesh,
+                                                                         (equations,
+                                                                          equations_parabolic),
+                                                                         initial_condition,
+                                                                         solver;
+                                                                         boundary_conditions)
+        @test_throws ArgumentError SemidiscretizationHyperbolicParabolic(mesh,
+                                                                         (equations_no_aux,
+                                                                          equations_parabolic_no_aux),
+                                                                         initial_condition,
+                                                                         solver;
+                                                                         boundary_conditions,
+                                                                         aux_field)
+        # The parabolic terms receive the auxiliary variables of the hyperbolic terms
+        @test_throws ArgumentError SemidiscretizationHyperbolicParabolic(mesh,
+                                                                         (equations,
+                                                                          equations_parabolic_no_aux),
+                                                                         initial_condition,
+                                                                         solver;
+                                                                         boundary_conditions,
+                                                                         aux_field)
+
+        semi = SemidiscretizationHyperbolicParabolic(mesh,
+                                                     (equations, equations_parabolic),
+                                                     initial_condition, solver;
+                                                     boundary_conditions, aux_field)
+        @test occursin("auxiliary variables",
+                       sprint(show, MIME"text/plain"(), semi))
+
+        # `remake` evaluates the same `aux_field` again by default
+        semi_remade = Trixi.remake(semi)
+        @test Trixi.get_aux_field(semi_remade.cache) === aux_field
+        @test semi_remade.cache.aux_vars.aux == semi.cache.aux_vars.aux
+
+        # `remake` is used to compute Jacobians via automatic differentiation
+        A, _ = linear_structure_parabolic(semi)
+        @test jacobian_ad_forward_parabolic(semi) ≈ Matrix(A)
+    end
+
+    @timed_testset "Parabolic boundary conditions" begin
+        # The boundary values of `LaplaceDiffusion3D` do not depend on the auxiliary
+        # variables
+        equations_parabolic = LaplaceDiffusion3D(0.1, equations)
+        flux_inner = SVector(5.0)
+        u = SVector(2.0)
+        aux = SVector(3.0, -1.0, 0.5)
+        normal_direction = SVector(0.0, 2.0, 0.0)
+        x = SVector(0.1, 0.2, 0.3)
+        t = 0.5
+
+        boundary_value(x, t, equations) = SVector(x[1] + t)
+        boundary_condition = BoundaryConditionDirichlet(boundary_value)
+        @test boundary_condition(flux_inner, u, aux, normal_direction, x, t,
+                                 Trixi.Gradient(), equations_parabolic) ≈ SVector(0.6)
+        @test boundary_condition(flux_inner, u, aux, normal_direction, x, t,
+                                 Trixi.Divergence(), equations_parabolic) == flux_inner
+
+        # The prescribed normal flux is scaled by `norm(normal_direction)`
+        boundary_normal_flux(x, t, equations) = SVector(x[2] - t)
+        boundary_condition = BoundaryConditionNeumann(boundary_normal_flux)
+        @test boundary_condition(flux_inner, u, aux, normal_direction, x, t,
+                                 Trixi.Gradient(), equations_parabolic) == flux_inner
+        @test boundary_condition(flux_inner, u, aux, normal_direction, x, t,
+                                 Trixi.Divergence(), equations_parabolic) ≈ SVector(-0.6)
+    end
 end
 
 @testitem "Unit: FluxTurbo with auxiliary variables" setup=[Setup, UnitTests] tags=[:misc_part1] begin
@@ -6917,6 +6991,12 @@ end
                                         Trixi.Gradient(), equations_parabolic) ==
           flux_inner
     @test boundary_condition_do_nothing(flux_inner, nothing, outward_direction, x, t,
+                                        Trixi.Divergence(), equations_parabolic) ==
+          flux_inner
+    @test boundary_condition_do_nothing(flux_inner, u, aux, outward_direction, x, t,
+                                        Trixi.Gradient(), equations_parabolic) ==
+          flux_inner
+    @test boundary_condition_do_nothing(flux_inner, u, aux, outward_direction, x, t,
                                         Trixi.Divergence(), equations_parabolic) ==
           flux_inner
 
@@ -7949,4 +8029,149 @@ end
     loopinfos = filter(x -> Meta.isexpr(x, :loopinfo), code)
     @test length(loopinfos) == 2
     @test all(x -> Symbol("julia.simdloop") in x.args, loopinfos)
+end
+
+@testitem "Unit: ode_norm and ode_unstable_check" setup=[Setup, UnitTests] tags=[
+    :misc_part1,
+    :threaded
+] begin
+    using Trixi: Trixi, ode_norm, ode_unstable_check, SVector, StructArray, VectorOfArray
+    using Measurements: Measurements, ±
+    DiffEqBase = Trixi.DiffEqBase
+    t = 0.5
+
+    @test ode_default_options() == (; save_everystep = false, internalnorm = ode_norm,
+           unstable_check = ode_unstable_check)
+
+    # Sizes below and above the minimal chunk size of the multithreaded reduction
+    for RealT in (Float64, Float32), n in (1, 7, 2048, 10_001, 100_003)
+        u = RealT.(sin.(1:n))
+        dt = RealT(0.1)
+        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u, t)
+        @test (@inferred ode_norm(u, t)) isa RealT
+        @test !(@inferred ode_unstable_check(dt, u, nothing, t))
+        for value in (RealT(NaN), RealT(Inf), RealT(-Inf)),
+            i in unique((1, div(n, 2) + 1, n))
+
+            v = copy(u)
+            v[i] = value
+            @test ode_unstable_check(dt, v, nothing, t)
+        end
+    end
+
+    # Large finite values are not unstable, but a `NaN` time step is
+    @test !ode_unstable_check(0.1, fill(floatmax(Float64), 10_001), nothing, t)
+    @test ode_unstable_check(NaN, [1.0, 2.0], nothing, t)
+
+    # Scalars
+    @test ode_norm(-2.0, t) == 2.0
+    @test !ode_unstable_check(0.1, 1.0, nothing, t)
+    @test ode_unstable_check(0.1, Inf, nothing, t)
+
+    # Arrays of `SVector`s and `VectorOfArray`s of `StructArray`s as used by `DGMulti`
+    let u = [SVector(1.0, -2.0), SVector(0.5, -0.1)]
+        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u, t)
+        @test !(@inferred ode_unstable_check(0.1, u, nothing, t))
+        u[2] = SVector(0.5, NaN)
+        @test ode_unstable_check(0.1, u, nothing, t)
+    end
+    let u = VectorOfArray(StructArray{SVector{3, Float64}}((sin.(reshape(1:20, 4, 5)),
+                                                            cos.(reshape(1:20, 4, 5)),
+                                                            ones(4, 5))))
+        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u, t)
+        @test !ode_unstable_check(0.1, u, nothing, t)
+        parent(u)[2, 3] = SVector(1.0, -Inf, 0.0)
+        @test ode_unstable_check(0.1, u, nothing, t)
+    end
+
+    # Nested arrays with empty inner arrays and other array types from
+    # RecursiveArrayTools.jl
+    let u = VectorOfArray([[1.0, -2.0, 3.0], Float64[]])
+        @test ode_norm(u, t) ≈ sqrt(14 / 3)
+        @test !ode_unstable_check(0.1, u, nothing, t)
+        parent(u)[1][2] = NaN
+        @test ode_unstable_check(0.1, u, nothing, t)
+    end
+    let u = [[1.0, -2.0, 3.0], Float64[]]
+        @test ode_norm(u, t) ≈ sqrt(14 / 3)
+        @test !ode_unstable_check(0.1, u, nothing, t)
+    end
+    let u = Trixi.ArrayPartition([1.0, -2.0], [0.5])
+        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u, t)
+        @test !ode_unstable_check(0.1, u, nothing, t)
+        u.x[2][1] = Inf
+        @test ode_unstable_check(0.1, u, nothing, t)
+    end
+    let u = Trixi.ArrayPartition([1.0, 2.0], [SVector(3.0, 4.0)])
+        @test ode_norm(u, t) ≈ sqrt(30 / 4)
+        @test !ode_unstable_check(0.1, u, nothing, t)
+        u.x[2][1] = SVector(3.0, NaN)
+        @test ode_unstable_check(0.1, u, nothing, t)
+    end
+
+    # The norm of states without entries is zero as in OrdinaryDiffEq.jl
+    for u in (Float64[], VectorOfArray([Float64[], Float64[]]), SVector{3, Float64}[])
+        @test ode_norm(u, t) == DiffEqBase.ODE_DEFAULT_NORM(Float64[], t) == 0
+        @test !ode_unstable_check(0.1, u, nothing, t)
+    end
+    let u = SVector(1.0, -2.0)
+        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u, t)
+        @test !ode_unstable_check(0.1, u, nothing, t)
+        @test ode_unstable_check(0.1, SVector(1.0, NaN), nothing, t)
+    end
+
+    # The partials of dual numbers are included in the norm as in the default
+    # of OrdinaryDiffEq.jl
+    let ForwardDiff = Trixi.ForwardDiff
+        u = [ForwardDiff.Dual(sin(i), cos(i), 2.0 * i) for i in 1:5000]
+        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u, t)
+        @test ode_norm(u, t) isa Float64
+        @test ode_norm(u[3], t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u[3], t)
+        @test !ode_unstable_check(0.1, u, nothing, t)
+        u[2] = ForwardDiff.Dual(NaN, 1.0, 0.0)
+        @test ode_unstable_check(0.1, u, nothing, t)
+        u_nested = [ForwardDiff.Dual{:outer}(ForwardDiff.Dual{:inner}(sin(i), 1.0),
+                                             ForwardDiff.Dual{:inner}(cos(i), 3.0))
+                    for i in 1:10]
+        @test ode_norm(u_nested, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u_nested, t)
+    end
+
+    # Real types that are not `isbits` such as `BigFloat`, also with sizes that would be
+    # reduced with multiple threads
+    for n in (7, 10_001)
+        u = BigFloat.(sin.(1:n))
+        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u, t)
+        @test ode_norm(u, t) isa BigFloat
+        @test !ode_unstable_check(BigFloat(0.1), u, nothing, t)
+        u[end] = NaN
+        @test ode_unstable_check(BigFloat(0.1), u, nothing, t)
+    end
+
+    # As in OrdinaryDiffEq.jl, the norm uses only the nominal values of `Measurement`s.
+    # The reference value is the norm of the nominal values since the norm of arrays of
+    # `Measurement`s in DiffEqBase.jl versions before v7.22 omits the squares.
+    let u = [sin(i) ± 0.1 * i for i in 1:10_001]
+        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(Measurements.value.(u), t)
+        @test ode_norm(u, t) isa Float64
+        @test ode_norm(u[2], t) == DiffEqBase.ODE_DEFAULT_NORM(u[2], t)
+        @test !ode_unstable_check(0.1, u, nothing, t)
+        u[end] = NaN ± 0.1
+        @test ode_unstable_check(0.1, u, nothing, t)
+    end
+
+    # Measure inside a function since top-level code boxes the returned `Float64`.
+    # Only the multithreaded CPU reduction is required to be allocation-free;
+    # `AcceleratedKernels.mapreduce` used for KernelAbstractions.jl backends allocates.
+    allocations_ode_norm(u, t) = @allocated ode_norm(u, t)
+    allocations_ode_unstable_check(u, t) = @allocated ode_unstable_check(0.1, u, nothing, t)
+    let u = sin.(1:100_003)
+        if Trixi.trixi_backend(u) === nothing
+            allocations_ode_norm(u, t)
+            allocations_ode_unstable_check(u, t)
+            @test allocations_ode_norm(u, t) == 0
+            @test allocations_ode_unstable_check(u, t) == 0
+        else
+            @test Trixi._PREFERENCE_THREADING === :kernelabstractions
+        end
+    end
 end

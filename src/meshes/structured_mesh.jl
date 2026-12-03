@@ -6,14 +6,14 @@
 #! format: noindent
 
 """
-    StructuredMesh{NDIMS} <: AbstractMesh{NDIMS}
+    StructuredMesh{NDIMS} <: AbstractTensorProductMesh{NDIMS}
 
 A structured curved mesh.
 
 Different numbers of cells per dimension are possible and arbitrary functions
 can be used as domain faces.
 """
-mutable struct StructuredMesh{NDIMS, RealT <: Real} <: AbstractMesh{NDIMS}
+mutable struct StructuredMesh{NDIMS, RealT <: Real} <: AbstractTensorProductMesh{NDIMS}
     const cells_per_dimension::NTuple{NDIMS, Int}
     const mapping::Any # Not relevant for performance
     const mapping_as_string::String
@@ -388,7 +388,6 @@ end
 isperiodic(mesh::StructuredMesh) = all(mesh.periodicity)
 isperiodic(mesh::StructuredMesh, dimension) = mesh.periodicity[dimension]
 
-@inline Base.ndims(::StructuredMesh{NDIMS}) where {NDIMS} = NDIMS
 @inline Base.real(::StructuredMesh{NDIMS, RealT}) where {NDIMS, RealT} = RealT
 Base.size(mesh::StructuredMesh) = mesh.cells_per_dimension
 Base.size(mesh::StructuredMesh, i) = mesh.cells_per_dimension[i]
