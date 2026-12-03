@@ -91,7 +91,7 @@ using OffsetArrays: OffsetArray, OffsetVector
 using P4est
 using T8code
 using RecipesBase: RecipesBase
-using RecursiveArrayTools: VectorOfArray
+using RecursiveArrayTools: VectorOfArray, AbstractVectorOfArray, ArrayPartition
 using Static: Static, One, True, False
 
 @doc """

@@ -41,6 +41,13 @@ end
     fill!(du_ode, convert(eltype(du_ode), NaN))
     Trixi.rhs_hyperbolic!(du_ode, u_ode, semi, first(ode.tspan))
     @test all(isfinite, du_ode)
+
+    # `ode_norm` and `ode_unstable_check` reduce on the backend of `u_ode`
+    @test Trixi.trixi_backend(u_ode) isa MetalBackend
+    @test ode_norm(u_ode, first(ode.tspan)) ≈ ode_norm(Array(u_ode), first(ode.tspan))
+    @test !ode_unstable_check(one(eltype(u_ode)), u_ode, semi, first(ode.tspan))
+    fill!(view(u_ode, lastindex(u_ode):lastindex(u_ode)), convert(eltype(u_ode), NaN))
+    @test ode_unstable_check(one(eltype(u_ode)), u_ode, semi, first(ode.tspan))
 end
 
 @testitem "Metal 2D: elixir_advection_nonconforming_flag.jl Float32 / Metal" setup=[

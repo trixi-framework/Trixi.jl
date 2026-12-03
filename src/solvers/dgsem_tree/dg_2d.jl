@@ -37,7 +37,7 @@ function create_cache_hyperbolic(mesh::Union{TreeMesh{2}, TreeMesh{3}}, equation
     return cache
 end
 
-function create_f_threaded(mesh::AbstractMesh{2}, equations,
+function create_f_threaded(mesh::AbstractTensorProductMesh{2}, equations,
                            dg::DG, uEltype)
     A3d = Array{uEltype, 3}
 
@@ -74,7 +74,7 @@ end
 # we assume in the inner loops of Trixi.jl.
 function check_axes_f_threaded(f1_L_threaded, f1_R_threaded,
                                f2_L_threaded, f2_R_threaded,
-                               mesh::AbstractMesh{2}, equations, dg::DG)
+                               mesh::AbstractTensorProductMesh{2}, equations, dg::DG)
     f1_axes = (eachvariable(equations), Base.OneTo(nnodes(dg) + 1), eachnode(dg))
     f2_axes = (eachvariable(equations), eachnode(dg), Base.OneTo(nnodes(dg) + 1))
     check_axes_threaded(f1_L_threaded, f1_axes)
