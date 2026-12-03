@@ -56,6 +56,14 @@ function transform_to_solution_variables!(u, solution_variables, equations)
     end
 end
 
+# Equations with auxiliary variables: `aux` contains the auxiliary variables at the same
+# nodes as `u`.
+function transform_to_solution_variables!(u, aux, solution_variables, equations)
+    for i in eachindex(u, aux)
+        u[i] = solution_variables(u[i], aux[i], equations)
+    end
+end
+
 #     global_plotting_triangulation_triplot(u_plot, rst_plot, xyz_plot)
 #
 # Returns (plotting_coordinates_x, plotting_coordinates_y, ..., plotting_values, plotting_triangulation).
@@ -144,8 +152,6 @@ function mesh_plotting_wireframe(u::StructArray, mesh, equations, dg::DGSEM, cac
     r, s = reference_node_coordinates_2d(dg)
 
     # extract node coordinates
-    uEltype = eltype(first(u))
-    nvars = nvariables(equations)
     n_nodes_2d = nnodes(dg)^ndims(mesh)
     n_elements = nelements(dg, cache)
     x = reshape(view(cache.elements.node_coordinates, 1, :, :, :), n_nodes_2d,
@@ -171,8 +177,10 @@ function mesh_plotting_wireframe(u::StructArray, mesh, equations, dg::DGSEM, cac
                face_first_reshape(x, nnodes(dg), n_nodes_2d, n_elements)
     end
     xfp, yfp = map(reshape_and_interpolate, (x, y))
-    ufp = StructArray{SVector{nvars, uEltype}}(map(reshape_and_interpolate,
-                                                   StructArrays.components(u)))
+    # `u` can also contain the auxiliary variables, so the element type is taken from `u`
+    # instead of `equations`.
+    ufp = StructArray{eltype(u)}(map(reshape_and_interpolate,
+                                     StructArrays.components(u)))
 
     return xfp, yfp, ufp
 end
@@ -271,7 +279,13 @@ end
 # - Otherwise, use `cons2cons`, which is defined for all systems of equations
 digest_solution_variables(equations, solution_variables) = solution_variables
 function digest_solution_variables(equations, solution_variables::Nothing)
-    if hasmethod(cons2prim, Tuple{AbstractVector, typeof(equations)})
+    # Equations with auxiliary variables use `cons2prim(u, aux, equations)`
+    if nauxvariables(equations) > 0
+        argument_types = Tuple{AbstractVector, AbstractVector, typeof(equations)}
+    else
+        argument_types = Tuple{AbstractVector, typeof(equations)}
+    end
+    if hasmethod(cons2prim, argument_types)
         return cons2prim
     else
         return cons2cons
@@ -547,7 +561,8 @@ end
 
 # This method is only for plotting 1D functions
 function get_unstructured_data(func::Function, solution_variables,
-                               mesh::AbstractMesh{1}, equations, solver, cache)
+                               mesh::AbstractTensorProductMesh{1}, equations, solver,
+                               cache)
     original_nodes = cache.elements.node_coordinates
     # original_nodes has size (1, nnodes, nelements)
     # we want u to have size (nvars, nnodes, nelements)
@@ -607,6 +622,177 @@ function cell2node(cell_centered_data)
     end
 
     return node_centered_data
+end
+
+# Collect intersection polygons while retaining their tetrahedron's coordinates and index.
+function tetrahedral_slice_polygons(mesh, dg, slice_dimension, slice_coordinate)
+    RealT = real(dg)
+    rd = dg.basis
+    md = mesh.md
+    global_vertex_coordinates = get_VXYZ(md)
+    element_to_vertex = get_EToV(md)
+
+    function element_vertex_coordinates(element)
+        return ntuple(3) do dimension
+            SVector{4, RealT}(ntuple(4) do local_vertex
+                                  vertex = element_to_vertex[element, local_vertex]
+                                  global_vertex_coordinates[dimension][vertex]
+                              end)
+        end
+    end
+
+    lower_limit, upper_limit = extrema(global_vertex_coordinates[slice_dimension])
+    domain_tolerance = slice_plane_tolerance(lower_limit, upper_limit, slice_coordinate)
+    if slice_coordinate < lower_limit - domain_tolerance ||
+       slice_coordinate > upper_limit + domain_tolerance
+        error(string("Slice plane is outside of domain.",
+                     " point[$slice_dimension]=$slice_coordinate must be between $lower_limit and $upper_limit"))
+    end
+
+    intersection_polygons = Tuple{Int, Vector{SVector{4, RealT}},
+                                  NTuple{3, SVector{4, RealT}}}[]
+    for element in eachelement(mesh, dg)
+        vertex_coordinates = element_vertex_coordinates(element)
+        minimum_coordinate, maximum_coordinate = extrema(vertex_coordinates[slice_dimension])
+        # Use the element size so distant vertices do not inflate the intersection tolerance.
+        tolerance = slice_plane_tolerance(minimum_coordinate, maximum_coordinate,
+                                          slice_coordinate)
+        # Assign shared faces to the tetrahedron on the positive side of the slice.
+        intersects_half_open = (minimum_coordinate - slice_coordinate <= tolerance &&
+                                maximum_coordinate - slice_coordinate > tolerance)
+        intersects_upper_boundary = (abs(slice_coordinate - upper_limit) <= tolerance &&
+                                     abs(maximum_coordinate - upper_limit) <= tolerance)
+        if !intersects_half_open && !intersects_upper_boundary
+            # Keep exposed boundary faces even below the domain's upper limit.
+            intersects_boundary_face = any(eachindex(rd.fv)) do face
+                global_face = (element - 1) * rd.num_faces + face
+                md.FToF[face, element] == global_face &&
+                    all(vertex -> abs(vertex_coordinates[slice_dimension][vertex] -
+                                      slice_coordinate) <= tolerance, rd.fv[face])
+            end
+            intersects_boundary_face || continue
+        end
+
+        polygon = intersect_tetrahedron_with_plane(vertex_coordinates, slice_dimension,
+                                                   slice_coordinate;
+                                                   tolerance = tolerance)
+        if !isempty(polygon)
+            push!(intersection_polygons, (element, polygon, vertex_coordinates))
+        end
+    end
+
+    isempty(intersection_polygons) &&
+        error("Slice plane at coordinate $slice_coordinate does not intersect the mesh.")
+
+    return intersection_polygons
+end
+
+# Sample each polygon's mesh lines in physical coordinates and solution variables.
+function slice_plotting_wireframe(u, intersection_polygons, rd, orientations,
+                                  reference_vertex_coordinates,
+                                  element_vandermonde_factorization,
+                                  equations, solution_variables; nvisnodes)
+    RealT = real(rd)
+    orientation_x, orientation_y = orientations
+
+    # Sample each edge, omitting its duplicated endpoint.
+    edge_fractions = LinRange(0, 1, nvisnodes)[1:(end - 1)]
+    num_face_points = isempty(edge_fractions) ? 0 : 4 * length(edge_fractions) + 1
+
+    # Store closed polylines and pad unused rows with NaN separators.
+    x_face = fill(RealT(NaN), num_face_points, length(intersection_polygons))
+    y_face = fill(RealT(NaN), size(x_face))
+    face_data = similar(u, size(x_face))
+    StructArrays.foreachfield(data -> fill!(data, NaN), face_data)
+    isempty(edge_fractions) && return x_face, y_face, face_data
+    for (polygon_id, (element, polygon, vertex_coordinates)) in enumerate(intersection_polygons)
+        wireframe = [(1 - fraction) * polygon[vertex] +
+                     fraction * polygon[mod1(vertex + 1, length(polygon))]
+                     for vertex in eachindex(polygon) for fraction in edge_fractions]
+        push!(wireframe, first(wireframe))
+        for node in eachindex(wireframe)
+            x_face[node, polygon_id] = dot(wireframe[node],
+                                           vertex_coordinates[orientation_x])
+            y_face[node, polygon_id] = dot(wireframe[node],
+                                           vertex_coordinates[orientation_y])
+        end
+
+        face_coordinates = ntuple(dimension -> [dot(node,
+                                                    reference_vertex_coordinates[dimension])
+                                                for node in wireframe], 3)
+        interpolation_matrix = StartUpDG.vandermonde(Tet(), rd.N,
+                                                     face_coordinates...) /
+                               element_vandermonde_factorization
+        polygon_data = view(face_data, 1:length(wireframe), polygon_id)
+        StructArrays.foreachfield((output, input) -> mul!(output, interpolation_matrix,
+                                                          input),
+                                  polygon_data, view(u, :, element))
+        transform_to_solution_variables!(polygon_data, solution_variables, equations)
+    end
+
+    return x_face, y_face, face_data
+end
+
+# Account for element size and rounding of translated coordinates.
+function slice_plane_tolerance(lower_limit, upper_limit, slice_coordinate)
+    extent = upper_limit - lower_limit
+    scale = max(abs(lower_limit), abs(upper_limit), abs(slice_coordinate))
+    return max(100 * eps(typeof(scale)) * extent, 2 * eps(scale))
+end
+
+# Return the tetrahedron-plane intersection as cyclically ordered barycentric vertices.
+function intersect_tetrahedron_with_plane(vertex_coordinates::NTuple{3,
+                                                                     SVector{4, RealT}},
+                                          slice_dimension, slice_coordinate;
+                                          tolerance) where {RealT <: Real}
+    plane_coordinates = vertex_coordinates[slice_dimension]
+    slice_coordinate_ = convert(RealT, slice_coordinate)
+    distances = plane_coordinates .- slice_coordinate_
+    tolerance_ = convert(RealT, tolerance)
+
+    # In-plane directions in ascending order, matching `_get_orientations`.
+    orientation_x, orientation_y = filter(!=(slice_dimension), (1, 2, 3))
+
+    # Each identity column gives the barycentric coordinates of one tetrahedron vertex.
+    barycentric_vertices = SMatrix{4, 4, RealT}(I)
+    intersections = sizehint!(SVector{4, RealT}[], 4)
+
+    # Add vertices lying on the plane once. Strict crossings below cannot duplicate them.
+    for vertex in 1:4
+        if abs(distances[vertex]) <= tolerance_
+            push!(intersections, barycentric_vertices[:, vertex])
+        end
+    end
+
+    edges = ((1, 2), (1, 3), (1, 4), (2, 3), (2, 4), (3, 4))
+    for (left, right) in edges
+        distance_left = distances[left]
+        distance_right = distances[right]
+        if abs(distance_left) > tolerance_ && abs(distance_right) > tolerance_ &&
+           signbit(distance_left) != signbit(distance_right)
+            fraction = distance_left / (distance_left - distance_right)
+            push!(intersections,
+                  (one(RealT) - fraction) * barycentric_vertices[:, left] +
+                  fraction * barycentric_vertices[:, right])
+        end
+    end
+
+    # Touching only a vertex or edge does not produce a two-dimensional polygon.
+    if length(intersections) < 3
+        empty!(intersections)
+        return intersections
+    end
+
+    # Sort vertices cyclically to triangulate quadrilaterals without crossing edges.
+    centroid = sum(intersections) / length(intersections)
+    sort!(intersections;
+          by = barycentric_coordinates -> begin
+              offset = barycentric_coordinates - centroid
+              atan(dot(offset, vertex_coordinates[orientation_y]),
+                   dot(offset, vertex_coordinates[orientation_x]))
+          end)
+
+    return intersections
 end
 
 # Convert 3d unstructured data to 2d data.
@@ -1098,25 +1284,30 @@ function unstructured_3d_to_1d_curve(u, mesh, equations, solver, cache,
 end
 
 function unstructured_3d_to_1d_curve_general(u, equations, solver, cache,
-                                             curve, solution_variables)
+                                             curve,
+                                             solution_variables::Func) where {Func}
     # Set up data structure.
     @assert size(curve, 1) == 3
     n_points_curve = size(curve, 2)
 
+    # `nothing` if the equations do not have auxiliary variables
+    aux = get_aux_vars(cache)
+
     # Get the number of variables after applying the transformation to solution variables.
     u_node = get_node_vars(u, equations, solver, 1, 1, 1, 1)
-    var_node = solution_variables(u_node, equations)
+    aux_node = get_aux_node_vars(aux, equations, solver, 1, 1, 1, 1)
+    var_node = solution_variables(u_node, aux_node..., equations)
     n_variables = length(var_node)
     data_on_curve = Array{eltype(var_node)}(undef, n_points_curve, n_variables)
 
     nodes = cache.elements.node_coordinates
-    interpolation_cache = get_value_at_point_3d_cache(u)
+    interpolation_cache = get_value_at_point_3d_cache(u, aux)
 
     # Iterate over every point on the curve and determine the solutions value at given point.
     for i in 1:n_points_curve
         point = SVector(curve[1, i], curve[2, i], curve[3, i])
         get_value_at_point_3d!(view(data_on_curve, i, :), point, solution_variables,
-                               nodes, u, equations, solver;
+                               nodes, u, aux, equations, solver;
                                cache = interpolation_cache)
     end
 
@@ -1211,7 +1402,7 @@ function squared_distances_from_single_point!(distances, nodes, point)
 end
 
 # Interpolate the data on given nodes to a single value at given point.
-function get_value_at_point_3d_cache(u)
+function get_value_at_point_3d_cache(u, aux)
     n_variables, n_x_nodes, n_y_nodes, n_z_nodes, n_elements = size(u)
     @assert n_x_nodes == n_y_nodes == n_z_nodes
     n_nodes = n_x_nodes
@@ -1219,17 +1410,21 @@ function get_value_at_point_3d_cache(u)
     distances = zeros(n_nodes, n_nodes, n_nodes, n_elements)
     coordinates_tetrahedron = Array{Float64, 2}(undef, 3, 4)
     value_tetrahedron = Array{eltype(u)}(undef, n_variables, 4)
+    if aux === nothing
+        aux_tetrahedron = nothing
+    else
+        aux_tetrahedron = Array{eltype(aux)}(undef, size(aux, 1), 4)
+    end
 
-    cache = (; distances, coordinates_tetrahedron, value_tetrahedron)
+    cache = (; distances, coordinates_tetrahedron, value_tetrahedron, aux_tetrahedron)
     return cache
 end
 
-function get_value_at_point_3d!(data_on_curve_at_point, point, solution_variables,
-                                nodes, u, equations, solver;
-                                cache = get_value_at_point_3d_cache(u))
+function get_value_at_point_3d!(data_on_curve_at_point, point, solution_variables::Func,
+                                nodes, u, aux, equations, solver;
+                                cache = get_value_at_point_3d_cache(u, aux)) where {Func}
     # Set up data structures.
-    n_variables = size(u, 1)
-    (; distances, coordinates_tetrahedron, value_tetrahedron) = cache
+    (; distances, coordinates_tetrahedron, value_tetrahedron, aux_tetrahedron) = cache
 
     maximum_distance, _, index = squared_distances_from_single_point!(distances, nodes,
                                                                       point)
@@ -1245,7 +1440,9 @@ function get_value_at_point_3d!(data_on_curve_at_point, point, solution_variable
     if nodes_at_index == point
         u_node = get_node_vars(u, equations, solver,
                                index[1], index[2], index[3], index[4])
-        data_on_curve_at_point .= solution_variables(u_node, equations)
+        aux_node = get_aux_node_vars(aux, equations, solver,
+                                     index[1], index[2], index[3], index[4])
+        data_on_curve_at_point .= solution_variables(u_node, aux_node..., equations)
         return data_on_curve_at_point
     end
 
@@ -1265,10 +1462,17 @@ function get_value_at_point_3d!(data_on_curve_at_point, point, solution_variable
                                                       index[1], index[2], index[3],
                                                       closest_element]
             end
-            for v in 1:n_variables
+            for v in eachvariable(equations)
                 value_tetrahedron[v, i] = u[v,
                                             index[1], index[2], index[3],
                                             closest_element]
+            end
+            if aux !== nothing
+                for v in eachauxvariable(equations)
+                    aux_tetrahedron[v, i] = aux[v,
+                                                index[1], index[2], index[3],
+                                                closest_element]
+                end
             end
 
             # Look for another point if current tetrahedron is not valid.
@@ -1296,10 +1500,14 @@ function get_value_at_point_3d!(data_on_curve_at_point, point, solution_variable
     u2 = get_node_vars(value_tetrahedron, equations, solver, 2)
     u3 = get_node_vars(value_tetrahedron, equations, solver, 3)
     u4 = get_node_vars(value_tetrahedron, equations, solver, 4)
-    val1 = solution_variables(u1, equations)
-    val2 = solution_variables(u2, equations)
-    val3 = solution_variables(u3, equations)
-    val4 = solution_variables(u4, equations)
+    aux1 = get_aux_node_vars(aux_tetrahedron, equations, solver, 1)
+    aux2 = get_aux_node_vars(aux_tetrahedron, equations, solver, 2)
+    aux3 = get_aux_node_vars(aux_tetrahedron, equations, solver, 3)
+    aux4 = get_aux_node_vars(aux_tetrahedron, equations, solver, 4)
+    val1 = solution_variables(u1, aux1..., equations)
+    val2 = solution_variables(u2, aux2..., equations)
+    val3 = solution_variables(u3, aux3..., equations)
+    val4 = solution_variables(u4, aux4..., equations)
     for v in eachindex(val1)
         values = SVector(val1[v],
                          val2[v],
@@ -1635,7 +1843,7 @@ function plotting_interpolation_matrix(dg::DGSEM;
                                        nvisnodes = 2 * length(dg.basis.nodes))
     Vp1D = polynomial_interpolation_matrix(dg.basis.nodes, LinRange(-1, 1, nvisnodes))
     # For quadrilateral elements, interpolation to plotting nodes involves applying a 1D interpolation
-    # operator to each line of nodes. This is equivalent to multiplying the vector containing all node
+    # operator to each line of nodes. This is equivalent to multiplying the vector containing all
     # node coordinates on an element by a Kronecker product of the 1D interpolation operator (e.g., a
     # multi-dimensional interpolation operator).
     return kron(Vp1D, Vp1D)
@@ -1703,7 +1911,7 @@ function is_on_same_side(point, x, y, z)
     end
 end
 
-# For a given 'point', return the id of the element it is contained in in; if not found return 0.
+# For a given 'point', return the id of the element it is contained in; if not found return 0.
 function find_element(point, pd)
     n_tri = size(pd.t, 1)
     n_elements = size(pd.x, 2)
@@ -1787,6 +1995,88 @@ function calc_fv_cell_corners(mesh::P4estMesh{2}, solver::BlockFV, cache)
     calc_node_coordinates!(corner_coordinates, mesh, boundary_nodes)
 
     return corner_coordinates[1, :, :, :], corner_coordinates[2, :, :, :]
+end
+
+# Returns an array of shape (n+1, n+1, n_elements) that assigns the same group to all
+# corners of FV cells that belong to the same mesh vertex. Inside an element, such corners
+# are the same array entry anyway. Across elements, the corners along each interface are
+# traversed on both sides in the same way as `prolong2interfaces!` traverses the solver
+# nodes. Corners shared by more than two elements are connected through their faces. Since
+# periodic boundaries are interfaces as well, corners on opposite sides of a periodic domain
+# belong to the same group. Mortars are not considered, since `BlockFV` does not support
+# non-conforming meshes yet.
+function calc_fv_corner_groups(mesh::P4estMesh{2}, solver::BlockFV, cache)
+    @assert nmortars(cache.mortars)==0 "Corner groups of finite volume cells are not supported for meshes with mortars."
+
+    n = nnodes(solver)
+    corner_range = Base.OneTo(n + 1)
+    corners = LinearIndices((n + 1, n + 1, nelements(solver, cache)))
+    @unpack neighbor_ids, node_indices = cache.interfaces
+
+    # Union-find: each corner points to another corner of the same group, and the
+    # representative of a group (the corner with the smallest index) points to itself.
+    groups = reshape(collect(corners), size(corners))
+    for interface in eachinterface(solver, cache)
+        primary_element = neighbor_ids[1, interface]
+        secondary_element = neighbor_ids[2, interface]
+        primary_indices = node_indices[1, interface]
+        secondary_indices = node_indices[2, interface]
+
+        i_primary, i_primary_step = index_to_start_step_2d(primary_indices[1],
+                                                           corner_range)
+        j_primary, j_primary_step = index_to_start_step_2d(primary_indices[2],
+                                                           corner_range)
+        i_secondary, i_secondary_step = index_to_start_step_2d(secondary_indices[1],
+                                                               corner_range)
+        j_secondary, j_secondary_step = index_to_start_step_2d(secondary_indices[2],
+                                                               corner_range)
+        for _ in corner_range
+            primary = find_group!(groups,
+                                  corners[i_primary, j_primary, primary_element])
+            secondary = find_group!(groups,
+                                    corners[i_secondary, j_secondary,
+                                            secondary_element])
+            groups[max(primary, secondary)] = min(primary, secondary)
+
+            i_primary += i_primary_step
+            j_primary += j_primary_step
+            i_secondary += i_secondary_step
+            j_secondary += j_secondary_step
+        end
+    end
+
+    # Let each corner point to the representative of its group
+    for corner in eachindex(groups)
+        groups[corner] = find_group!(groups, corner)
+    end
+
+    return groups
+end
+
+# Returns the representative of the group of `index` in the union-find structure `groups`
+# and shortens the path to it on the way.
+function find_group!(groups, index)
+    while groups[index] != index
+        groups[index] = groups[groups[index]]
+        index = groups[index]
+    end
+    return index
+end
+
+# Returns the mean of `data` over all entries with the same group, for each entry.
+function calc_group_means(data, groups)
+    sums = zeros(eltype(data), maximum(groups))
+    counts = zeros(Int, maximum(groups))
+    for i in eachindex(data, groups)
+        sums[groups[i]] += data[i]
+        counts[groups[i]] += 1
+    end
+
+    means = similar(data)
+    for i in eachindex(means, groups)
+        means[i] = sums[groups[i]] / counts[groups[i]]
+    end
+    return means
 end
 
 # Edge segments for all FV cell boundaries.

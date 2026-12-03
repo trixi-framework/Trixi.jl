@@ -51,6 +51,29 @@ end
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
 end
 
+@testitem "DGMulti2D: Kubatko Legendre-face-node SBP" setup=[Setup, DGMulti2D] tags=[:unstructured_dgmulti] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_euler_weakform.jl"),
+                        cells_per_dimension=(4, 4),
+                        approximation_type=SBP{StartUpDG.Kubatko{StartUpDG.LegendreFaceNodes}}(),
+                        surface_integral=SurfaceIntegralWeakForm(FluxHLL(min_max_speed_naive)),
+                        # division by 2.0 corresponds to normalization by the square root of the size of the domain
+                        l2=[
+                            0.01005590903586074,
+                            0.007578995273560596,
+                            0.007578995273550845,
+                            0.021022516884288217
+                        ] ./ 2.0,
+                        linf=[
+                            0.02614966265293317,
+                            0.02263375213018981,
+                            0.02263375212915042,
+                            0.03802561273137961
+                        ])
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+end
+
 @testitem "DGMulti2D: elixir_euler_weakform.jl (Quadrilateral elements)" setup=[
     Setup,
     DGMulti2D
@@ -327,17 +350,17 @@ end
                   polydeg = 2, adaptive = false, tspan = (0.0, 1e-3))
     l2, linf = analysis_callback(sol)
     @test isapprox(l2,
-                   [0.00045155999383061246,
-                       0.0007997114439550152,
-                       2.370224947246212e-6,
-                       0.002037206524508959
+                   [0.00045183371974862654,
+                       0.0007998516394109878,
+                       2.403266230266081e-6,
+                       0.002038430442692283
                    ])
     @test isapprox(linf,
                    [
-                       0.07544209921557377,
-                       0.17673745170823008,
-                       0.0009825284037637686,
-                       0.3386662161532019
+                       0.07545111051588993,
+                       0.17675880534000976,
+                       0.0009860446254600203,
+                       0.3387072029369502
                    ])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
@@ -350,20 +373,221 @@ end
     @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_euler_triangulate_scramjet.jl"),
                         h=0.1, tspan=(0.0, 0.1),
                         l2=[
-                            0.14885535871013134,
-                            0.2644911888198318,
-                            0.17695450167569188,
-                            0.6616829855205953
+                            0.1488492018818559,
+                            0.26446506325057373,
+                            0.17695453531831165,
+                            0.6616384812227014
                         ],
                         linf=[
-                            0.9552906049227992,
-                            1.313125417849597,
-                            1.1049630606394683,
-                            3.6468143028339775
+                            0.9552904687417887,
+                            1.314272268006107,
+                            1.1087793021195171,
+                            3.646845979512987
                         ])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+end
+
+@testitem "DGMulti2D: elixir_euler_sedov_limiter_zhang_shu.jl" setup=[Setup, DGMulti2D] tags=[:unstructured_dgmulti] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_euler_sedov_limiter_zhang_shu.jl"),
+                        tspan=(0.0, 0.5),
+                        l2=[
+                            0.16923634910484825,
+                            0.0859225614319878,
+                            0.08592256143198823,
+                            0.1959704363125734
+                        ],
+                        linf=[
+                            1.0131838858004771,
+                            0.5694608876418334,
+                            0.5694608876418359,
+                            0.821550942518871
+                        ])
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+
+    # The limiter is applied after every Runge-Kutta stage, so the final solution
+    # satisfies the bounds at all nodes
+    u = Trixi.wrap_array(sol.u[end], semi)
+    for (threshold, variable) in zip(limiter!.thresholds, limiter!.variables)
+        @test minimum(variable(u[i], equations) for i in eachindex(u)) >=
+              threshold * (1 - 1.0e-8)
+    end
+end
+
+@testitem "DGMulti2D: modal coefficients for IndicatorHennemannGassner (Tri, SBP)" setup=[
+    Setup,
+    DGMulti2D
+] tags=[:unstructured_dgmulti] begin
+    # The indicator compares the energy of the modes of the highest degrees with the
+    # total energy. Thus, the modal coefficients must be sorted by their total degree:
+    # only the first `nmodes(k, Tri())` ones are nonzero for a polynomial of degree `k`.
+    for polydeg in 2:4
+        basis = DGMultiBasis(Tri(), polydeg, approximation_type = SBP())
+        inverse_vandermonde = Trixi.calc_inverse_vandermonde(basis)
+        (; r, s) = basis
+        for k in 0:polydeg, l in 0:k
+            modal = inverse_vandermonde * (@. r^l * s^(k - l))
+            modes_degree_k = (Trixi.nmodes(k - 1, Tri()) + 1):Trixi.nmodes(k, Tri())
+            modes_higher_degree = (Trixi.nmodes(k, Tri()) + 1):length(modal)
+            @test maximum(abs, view(modal, modes_degree_k)) > 1.0e-2
+            @test maximum(abs, view(modal, modes_higher_degree); init = 0.0) < 1.0e-13
+        end
+    end
+end
+
+@testitem "DGMulti2D: compute_u_mean and limiter_zhang_shu! (SBP)" setup=[Setup, DGMulti2D] tags=[:unstructured_dgmulti] begin
+    equations = CompressibleEulerEquations2D(1.4)
+    thresholds = (1.0e-8, 1.0e-8)
+    variables = (Trixi.density, pressure)
+    limiter! = PositivityPreservingLimiterZhangShu(thresholds = thresholds,
+                                                   variables = variables)
+
+    # Flux differencing SBP solvers store the solution as `Matrix{SVector}`,
+    # weak form solvers as `StructArray`
+    for volume_integral in (VolumeIntegralFluxDifferencing(flux_ranocha),
+                            VolumeIntegralWeakForm())
+        dg = DGMulti(polydeg = 3, element_type = Tri(), approximation_type = SBP(),
+                     surface_integral = SurfaceIntegralWeakForm(flux_lax_friedrichs),
+                     volume_integral = volume_integral)
+        mesh = DGMultiMesh(dg, (2, 2); periodicity = true)
+        semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition_constant,
+                                            dg;
+                                            boundary_conditions = boundary_condition_periodic)
+        (; cache) = semi
+        u_ode = compute_coefficients(0.0, semi)
+        u = Trixi.wrap_array(u_ode, semi)
+
+        # The mean of a constant state is the state itself
+        u_constant = u[1, 1]
+        for element in Trixi.eachelement(mesh, dg, cache)
+            @test Trixi.compute_u_mean(u, element, mesh, equations, dg, cache) ≈
+                  u_constant
+        end
+
+        # The mean of a non-constant state is the volume-weighted average of the
+        # nodal values
+        (; wJq, xq, yq) = mesh.md
+        for element in Trixi.eachelement(mesh, dg, cache)
+            for i in Trixi.each_quad_node(mesh, dg, cache)
+                u[i, element] = u_constant *
+                                (1 + 0.25 * xq[i, element] - 0.5 * yq[i, element])
+            end
+            u_mean_expected = sum(wJq[i, element] * u[i, element]
+                                  for i in Trixi.each_quad_node(mesh, dg, cache)) /
+                              sum(view(wJq, :, element))
+            @test Trixi.compute_u_mean(u, element, mesh, equations, dg, cache) ≈
+                  u_mean_expected
+        end
+
+        # Make the density and the pressure negative at one node of one element and
+        # check that the limiter restores the bounds while preserving the cell average
+        element = 2
+        u[1, element] = SVector(-0.1, 0.1, -0.1, -0.5)
+        @test Trixi.density(u[1, element], equations) < 0
+        @test pressure(u[1, element], equations) < 0
+        u_mean_before = Trixi.compute_u_mean(u, element, mesh, equations, dg, cache)
+        u_other_before = copy(u[:, 1])
+
+        limiter!(u_ode, nothing, semi, 0.0)
+
+        @test isapprox(Trixi.compute_u_mean(u, element, mesh, equations, dg, cache),
+                       u_mean_before, atol = 1.0e-14)
+        for (threshold, variable) in zip(thresholds, variables)
+            @test minimum(variable(u[i, element], equations)
+                          for i in Trixi.each_quad_node(mesh, dg, cache)) >=
+                  threshold * (1 - 1.0e-8)
+        end
+        # Elements without bound violations are not changed
+        @test u[:, 1] == u_other_before
+    end
+end
+
+@testitem "DGMulti2D: elixir_advection_limiter_liu_zhang.jl" setup=[Setup, DGMulti2D] tags=[:unstructured_dgmulti] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_advection_limiter_liu_zhang.jl"),
+                        l2=[0.6909675649954785], linf=[1.1693574503936377])
+    # The global cell-average limiter was activated
+    @test length(global_limiter!.history_davis_yin_iterations) > 0
+    # The solution respects the threshold at all nodes
+    u = Trixi.wrap_array(sol.u[end], semi)
+    @test minimum(u[i][1] for i in eachindex(u)) > 1e-3 - 10 * eps()
+    # The limiters are conservative
+    u_initial = Trixi.wrap_array(compute_coefficients(0.0, semi), semi)
+    mass(u) = sum(mesh.md.wJq[i] * u[i][1] for i in eachindex(u))
+    @test isapprox(mass(u), mass(u_initial), rtol = 1.0e-10)
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+end
+
+@testitem "DGMulti2D: get_cell_volume, set_u_mean!, and limiter_liu_zhang (SBP)" setup=[
+    Setup,
+    DGMulti2D
+] tags=[:unstructured_dgmulti] begin
+    equations = CompressibleEulerEquations2D(1.4)
+    dg = DGMulti(polydeg = 3, element_type = Tri(), approximation_type = SBP(),
+                 surface_integral = SurfaceIntegralWeakForm(flux_lax_friedrichs),
+                 volume_integral = VolumeIntegralFluxDifferencing(flux_ranocha))
+    cells_per_dimension = (2, 2)
+    mesh = DGMultiMesh(dg, cells_per_dimension;
+                       coordinates_min = (-1.0, -1.0), coordinates_max = (3.0, 1.0),
+                       periodicity = true)
+    semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition_constant, dg;
+                                        boundary_conditions = boundary_condition_periodic)
+    (; cache) = semi
+    u_ode = compute_coefficients(0.0, semi)
+    u = Trixi.wrap_array(u_ode, semi)
+
+    # The cell volumes sum up to the area of the domain
+    cell_volumes = [Trixi.get_cell_volume(element, mesh, equations, dg, cache)
+                    for element in Trixi.eachelement(mesh, dg, cache)]
+    @test all(cell_volumes .> 0)
+    @test sum(cell_volumes) ≈ 8.0
+
+    # Changing the cell average by a constant shift
+    element = 3
+    u_mean_old = Trixi.compute_u_mean(u, element, mesh, equations, dg, cache)
+    u_mean_new = u_mean_old + SVector(0.1, -0.2, 0.3, 0.4)
+    Trixi.set_u_mean!(u, u_mean_new, u_mean_old, element, mesh, equations, dg, cache)
+    @test Trixi.compute_u_mean(u, element, mesh, equations, dg, cache) ≈ u_mean_new
+
+    # The global limiter restores admissible cell averages while conserving the
+    # total mass, momentum, and energy, and the local limiter enforces nodal bounds
+    thresholds = (1.0e-8, 1.0e-8)
+    variables = (Trixi.density, pressure)
+    local_limiter! = PositivityPreservingLimiterZhangShu(thresholds = thresholds,
+                                                         variables = variables)
+    global_limiter! = PositivityPreservingLimiterLiuZhang(local_limiter!, semi;
+                                                          record_davis_yin_iterations = true)
+    # inadmissible cell average with negative density in one element
+    for i in Trixi.each_quad_node(mesh, dg, cache)
+        u[i, element] = SVector(-0.5, 0.1, -0.2, 1.0)
+    end
+    total_before = sum(cell_volumes[e] *
+                       Trixi.compute_u_mean(u, e, mesh, equations, dg, cache)
+                       for e in Trixi.eachelement(mesh, dg, cache))
+
+    global_limiter!(u_ode, nothing, semi, 0.0)
+
+    @test length(global_limiter!.history_davis_yin_iterations) == 1
+    total_after = sum(cell_volumes[e] *
+                      Trixi.compute_u_mean(u, e, mesh, equations, dg, cache)
+                      for e in Trixi.eachelement(mesh, dg, cache))
+    @test isapprox(total_after, total_before, rtol = 1.0e-12)
+    # The projection to the admissible set is exact up to an arithmetic tolerance
+    rho_floor, rho_e_floor = global_limiter!.projection_thresholds
+    arithmetic_tol = Trixi.euler_arithmetic_tol(rho_floor, rho_e_floor)
+    for e in Trixi.eachelement(mesh, dg, cache)
+        u_mean = Trixi.compute_u_mean(u, e, mesh, equations, dg, cache)
+        @test Trixi.density(u_mean, equations) >= rho_floor - arithmetic_tol
+        @test energy_internal(u_mean, equations) >= rho_e_floor - arithmetic_tol
+    end
+    for (threshold, variable) in zip(thresholds, variables)
+        @test minimum(variable(u[i], equations) for i in eachindex(u)) >=
+              threshold * (1 - 1.0e-8)
+    end
 end
 
 @testitem "DGMulti2D: elixir_euler_kelvin_helmholtz_instability.jl" setup=[Setup, DGMulti2D] tags=[:unstructured_dgmulti] begin
@@ -748,16 +972,16 @@ end
 @testitem "DGMulti2D: elixir_mhd_weak_blast_wave.jl (Quad)" setup=[Setup, DGMulti2D] tags=[:unstructured_dgmulti] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_mhd_weak_blast_wave.jl"),
                         cells_per_dimension=4,
-                        l2=[0.03906769915509508, 0.04923079758984701,
-                            0.049230797589847136, 0.02660348840973283,
-                            0.18054907061740028, 0.019195256934309846,
-                            0.019195256934310016, 0.027856113419468087,
-                            0.0016567799774264065],
-                        linf=[0.16447597822733662, 0.244157345789029,
-                            0.24415734578903472, 0.11982440036793476,
-                            0.7450328339751362, 0.06357382685763713, 0.0635738268576378,
-                            0.1058830287485999,
-                            0.005740591170062146])
+                        l2=[0.039091535200788965, 0.049217312577367896,
+                            0.04921731257736775, 0.026594341545075586,
+                            0.18034138465336133, 0.019166557728741023,
+                            0.019166557728741113, 0.027850656942459345,
+                            0.0013660915231672739],
+                        linf=[0.1648375077719213, 0.2447486471994749,
+                            0.24474864719947226, 0.11973528137161284,
+                            0.7462190389443926, 0.06255357856962829, 0.06255357856962629,
+                            0.10598955213420524,
+                            0.005479326561072239])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
@@ -766,16 +990,16 @@ end
 @testitem "DGMulti2D: elixir_mhd_weak_blast_wave.jl (Tri)" setup=[Setup, DGMulti2D] tags=[:unstructured_dgmulti] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_mhd_weak_blast_wave.jl"),
                         cells_per_dimension=4, element_type=Tri(),
-                        l2=[0.03372468091254386, 0.03971626483409167,
-                            0.03971626483409208, 0.021427571421535722,
-                            0.15079331840847413, 0.015716300366650286,
-                            0.015716300366652128, 0.022365252076279075,
-                            0.0009232971979900358],
-                        linf=[0.16290247390873458, 0.2256891306641319,
-                            0.2256891306641336, 0.09476017042552534,
-                            0.6906308908961734, 0.05349939593012487,
-                            0.05349939593013042, 0.08830587480616725,
-                            0.0029551359803035027])
+                        l2=[0.033741897756833054, 0.03970052829352274,
+                            0.0397005282935231, 0.021429968279037207,
+                            0.1508252509560477, 0.01569455532354766,
+                            0.01569455532354838, 0.022367148396328973,
+                            0.0009192660131835225],
+                        linf=[0.1627394234671269, 0.22555285090820132,
+                            0.22555285090820598, 0.09456523569849458,
+                            0.6908653987588877, 0.05306785716547657,
+                            0.05306785716548679, 0.08841434418016336,
+                            0.004783782367906971])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
@@ -822,30 +1046,55 @@ end
                                        0.010358210347485542])
 end
 
+@testitem "DGMulti2D: divergence of the magnetic field" setup=[Setup, DGMulti2D] tags=[:unstructured_dgmulti] begin
+    # B = (3x, 5y) has the constant divergence 8. The Jacobian of the elements
+    # differs from one so that a missing division by the Jacobian is detected.
+    equations = IdealGlmMhdEquations2D(1.4)
+    function initial_condition(x, t, equations)
+        prim = SVector(1.0, 0.0, 0.0, 0.0, 1.0, 3 * x[1], 5 * x[2], 0.0, 0.0)
+        return prim2cons(prim, equations)
+    end
+    for element_type in (Quad(), Tri())
+        dg = DGMulti(polydeg = 3, element_type = element_type,
+                     approximation_type = Polynomial(),
+                     surface_integral = SurfaceIntegralWeakForm(flux_hll),
+                     volume_integral = VolumeIntegralWeakForm())
+        mesh = DGMultiMesh(dg, (4, 4), periodicity = true,
+                           coordinates_min = (-1.5, -1.5), coordinates_max = (1.5, 1.5))
+        semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition, dg;
+                                            boundary_conditions = boundary_condition_periodic)
+        @test !isapprox(mesh.md.J[1, 1], 1)
+        u_ode = compute_coefficients(0.0, semi)
+        u = Trixi.wrap_array(u_ode, semi)
+        @test Trixi.analyze(Val(:l2_divb), nothing, u, 0.0, semi) ≈ 8
+        @test Trixi.analyze(Val(:linf_divb), nothing, u, 0.0, semi) ≈ 8
+    end
+end
+
 @testitem "DGMulti2D: elixir_mhd_reflective_wall.jl (Quad)" setup=[Setup, DGMulti2D] tags=[:unstructured_dgmulti] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_mhd_reflective_wall.jl"),
                         cells_per_dimension=4,
                         l2=[
-                            0.0036019562526881602,
-                            0.0017340971255535853,
-                            0.00837522167692243,
+                            0.0036013573297894643,
+                            0.0018398413617796326,
+                            0.008374136877096457,
                             0.0,
-                            0.028596802654003512,
-                            0.0018573697892233679,
-                            0.0020807798940528956,
+                            0.027689802238139317,
+                            0.001988197382204466,
+                            0.0019795938055607457,
                             0.0,
-                            5.301259762428258e-5
+                            0.0006742609092500588
                         ],
                         linf=[
-                            0.016925983823703028,
-                            0.009369659529710701,
-                            0.04145170727840005,
+                            0.016927353291238845,
+                            0.009792648515242393,
+                            0.04145109288733115,
                             0.0,
-                            0.1156990108418654,
-                            0.009849648257876749,
-                            0.011417088537145403,
+                            0.11584334763578852,
+                            0.01134527433868121,
+                            0.010729044272455468,
                             0.0,
-                            0.0002992621756946904
+                            0.011288437481174208
                         ])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)

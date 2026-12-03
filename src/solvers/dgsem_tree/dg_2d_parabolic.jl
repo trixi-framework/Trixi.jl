@@ -787,7 +787,7 @@ function calc_boundary_flux_by_direction_divergence!(surface_flux_values::Abstra
 
                 # TODO: add a field in `cache.boundaries` for gradient information.
                 # Here, we pass in `u_inner = nothing` since we overwrite cache.boundaries.u with gradient information.
-                # This currently works with Dirichlet/Neuman boundary conditions for LaplaceDiffusion2D and
+                # This currently works with Dirichlet/Neumann boundary conditions for LaplaceDiffusion2D and
                 # NoSlipWall/Adiabatic boundary conditions for CompressibleNavierStokesDiffusion2D as of 2022-6-27.
                 # It will not work with implementations which utilize `u_inner` to impose boundary conditions, such as
                 # the `Slip` boundary condition, which can be imposed to realize reflective or symmetric boundaries.
@@ -1262,37 +1262,43 @@ function calc_surface_integral_gradient!(gradients,
                     surface_flux_minus = surface_flux_values[v, l, 1, element]
                     surface_flux_plus = surface_flux_values[v, l, 2, element]
                     for ii in eachnode(dg)
+                        factor_minus = boundary_interpolation_inverse_weights[ii, 1]
+                        factor_plus = boundary_interpolation_inverse_weights[ii, 2]
+
                         # surface at -x
-                        gradients_x[v, ii, l, element] = (gradients_x[v, ii, l,
+                        gradients_x[v, ii, l, element] = (gradients_x[v,
+                                                                      ii, l,
                                                                       element] -
                                                           surface_flux_minus *
-                                                          boundary_interpolation_inverse_weights[ii,
-                                                                                                 1])
+                                                          factor_minus)
 
                         # surface at +x
-                        gradients_x[v, ii, l, element] = (gradients_x[v, ii, l,
+                        gradients_x[v, ii, l, element] = (gradients_x[v,
+                                                                      ii, l,
                                                                       element] +
                                                           surface_flux_plus *
-                                                          boundary_interpolation_inverse_weights[ii,
-                                                                                                 2])
+                                                          factor_plus)
                     end
 
                     surface_flux_minus = surface_flux_values[v, l, 3, element]
                     surface_flux_plus = surface_flux_values[v, l, 4, element]
                     for jj in eachnode(dg)
+                        factor_minus = boundary_interpolation_inverse_weights[jj, 1]
+                        factor_plus = boundary_interpolation_inverse_weights[jj, 2]
+
                         # surface at -y
-                        gradients_y[v, l, jj, element] = (gradients_y[v, l, jj,
+                        gradients_y[v, l, jj, element] = (gradients_y[v,
+                                                                      l, jj,
                                                                       element] -
                                                           surface_flux_minus *
-                                                          boundary_interpolation_inverse_weights[jj,
-                                                                                                 1])
+                                                          factor_minus)
 
                         # surface at +y
-                        gradients_y[v, l, jj, element] = (gradients_y[v, l, jj,
+                        gradients_y[v, l, jj, element] = (gradients_y[v,
+                                                                      l, jj,
                                                                       element] +
                                                           surface_flux_plus *
-                                                          boundary_interpolation_inverse_weights[jj,
-                                                                                                 2])
+                                                          factor_plus)
                     end
                 end
             end
@@ -1386,7 +1392,8 @@ function calc_gradient!(backend::Nothing, gradients, u_transformed, t,
     return nothing
 end
 
-function apply_jacobian_parabolic!(gradients::NTuple{2}, mesh::AbstractMesh{2},
+function apply_jacobian_parabolic!(gradients::NTuple{2},
+                                   mesh::AbstractTensorProductMesh{2},
                                    equations_parabolic::AbstractEquationsParabolic,
                                    dg::DG, cache)
     gradients_x, gradients_y = gradients
