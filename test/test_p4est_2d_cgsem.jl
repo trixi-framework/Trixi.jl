@@ -626,9 +626,6 @@ end
     Setup,
     P4estMesh2DCGSEM
 ] tags=[:p4est_part1] begin
-    # The DGSEM elixir with CGSEM: nonconservative terms (Powell and GLM) and the
-    # `GlmSpeedCallback`. CGSEM has no interface dissipation, so the volume flux is
-    # entropy conservative.
     volume_integral = VolumeIntegralFluxDifferencing((flux_hindenlang_gassner,
                                                       flux_nonconservative_powell))
     solver_cgsem = CGSEM(polydeg = 4; volume_integral,
