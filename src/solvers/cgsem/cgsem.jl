@@ -60,9 +60,8 @@ faces and are not assembled. Data of Dirichlet-type boundary conditions enters t
 gradients via the lift ``M^{-1} B (u_{bc} - u) n`` on the boundary faces, as in the BR1
 scheme of DGSEM, and Neumann data enters via the boundary flux of the divergence. The
 divergence of the parabolic fluxes uses the weak form of DGSEM and is assembled by
-[`assemble_and_apply_jacobian_parabolic!`](@ref). The parabolic formulation of DGSEM
-only determines interface fluxes, which CGSEM does not compute, so only the default
-[`ParabolicFormulationBassiRebay1`](@ref) is accepted.
+[`assemble_and_apply_jacobian_parabolic!`](@ref). Different parabolic formulations (e.g., BR1, LDG) only change the interface fluxes, which CGSEM does not compute, so we support only 
+[`ParabolicFormulationBassiRebay1`](@ref) by default.
 
 Since no interface dissipation is present, CGSEM is a central scheme in the interior
 of the domain; [`VolumeIntegralFluxDifferencing`](@ref) with an entropy-conservative
