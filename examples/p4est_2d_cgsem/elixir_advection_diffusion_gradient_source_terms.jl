@@ -38,7 +38,6 @@ function initial_condition(x, t, equations::LinearScalarAdvectionEquation2D)
     return SVector(sin(x[1]) * sin(x[2]))
 end
 
-# Hyperbolic source terms f(x, y)
 @inline function source_terms(u, x, t, equations::LinearScalarAdvectionEquation2D)
     a1 = 0.1
     a2 = 0.1
