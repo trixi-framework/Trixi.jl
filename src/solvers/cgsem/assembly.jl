@@ -108,6 +108,9 @@ struct AssemblyCGSEM{NDIMSP1, RealT <: Real}
 end
 
 function AssemblyCGSEM(mesh::P4estMesh{2}, equations, dg::DGSEM, cache)
+    if mesh isa P4estMeshParallel
+        throw(ArgumentError("CGSEM does not support MPI-parallel meshes"))
+    end
     if !(dg.basis isa LobattoLegendreBasis)
         throw(ArgumentError("CGSEM requires a `LobattoLegendreBasis`, " *
                             "got `$(nameof(typeof(dg.basis)))`"))
@@ -254,7 +257,7 @@ node index space of the element-local arrays, i.e., one row of the compressed
 global-to-local index map of `assembly` (see [`AssemblyCGSEM`](@ref)), as a view into
 `assembly.copies` in ascending element-id order. Interior nodes have exactly one copy.
 """
-@inline function local_nodes_of(global_index, assembly::AssemblyCGSEM)
+Base.@propagate_inbounds function local_nodes_of(global_index, assembly::AssemblyCGSEM)
     (; offsets, copies) = assembly
     @boundscheck checkbounds(offsets, global_index:(global_index + 1))
     return @inbounds view(copies, offsets[global_index]:(offsets[global_index + 1] - 1))
@@ -287,9 +290,9 @@ i.e., the element-local residuals are summed and the inverse of the assembled lu
 mass matrix is applied (the reference quadrature weight is the same for all copies
 and has already been divided out by the DGSEM kernels). This replaces
 `apply_jacobian!` of DGSEM, including its sign, and must be called after all
-element-local contributions, in particular the source terms, have been added to `du`.
-The copies are summed in a fixed order, so all copies receive bitwise identical values
-and the result does not depend on the number of threads.
+element-local contributions, in particular the source terms (multiplied by the local Jacobian),
+have been added to `du`. The copies are summed in a fixed order, so all copies receive bitwise
+identical values and the result does not depend on the number of threads.
 """
 function assemble_and_apply_jacobian!(du, assembly::AssemblyCGSEM,
                                       mesh, equations, dg::DGSEM, cache)
@@ -339,12 +342,7 @@ v_n = \frac{\sum_k J_k u_k}{\sum_k J_k}
 of its copies; interior nodes are not modified. The projection is idempotent (up to
 roundoff errors) and preserves the discrete integral of every variable. It is used for
 the initial condition of CGSEM and can be applied to any DGSEM solution on a conforming
-mesh, e.g.,
-```julia
-u = Trixi.wrap_array(u_ode, semi)
-assembly = Trixi.AssemblyCGSEM(mesh, equations, solver, semi.cache)
-Trixi.l2_projection!(u, assembly, mesh, equations, solver, semi.cache)
-```
+mesh.
 """
 function l2_projection!(u, assembly::AssemblyCGSEM, mesh, equations, dg::DGSEM, cache)
     (; inverse_sum_jacobian) = assembly
