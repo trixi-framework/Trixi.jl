@@ -99,7 +99,7 @@ end
         @test allunique(assembly.copies)
 
         # The rows of the global-to-local map are sorted by element id and partition
-        # the element-local nodes; vertices are shared by four elements for a uniform 
+        # the element-local nodes; vertices are shared by four elements for a uniform
         # Cartesian mesh.
         rows = [local_nodes_of(n, assembly) for n in 1:nnodes_unique(assembly)]
         @test all(issorted, rows)
