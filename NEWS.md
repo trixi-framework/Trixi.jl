@@ -285,6 +285,10 @@ for human readability.
   addition to v0.9. Note that the `CPU` backend of KernelAbstractions.jl v0.10 compiles
   kernels like the GPU backends and runs them with PoCL, so the performance of the
   threading backend `:kernelabstractions` can differ from v0.9 ([#3390]).
+- Added experimental second-order reconstructions for 1D `TreeMesh` `BlockFV` via
+  `VolumeIntegralFiniteVolumeO2` enabled by passing a `reconstruction_mode`, with 
+   volume-local higher-order reconstruction and reconstructed states at element interfaces
+   and boundaries ([#3156]).
 
 #### Changed
 - `IndicatorHennemannGassner` for `DGMulti` solvers with `SBP()` approximation types on
