@@ -429,7 +429,8 @@ end
     # Only Lobatto-Legendre nodes lie on the element faces
     @test_throws ArgumentError CGSEM(DGSEM(polydeg = 3,
                                            basis_type = GaussLegendreBasis))
-    # The weak-form surface integral is required by the admissibility criterion
+    # With `polydeg = 0`, the only node lies in the element center
+    @test_throws ArgumentError CGSEM(polydeg = 0)
     surface_integral = SurfaceIntegralStrongForm(flux_lax_friedrichs)
     @test_throws ArgumentError CGSEM(DGSEM(polydeg = 3; surface_integral))
     # Unsupported volume integral
