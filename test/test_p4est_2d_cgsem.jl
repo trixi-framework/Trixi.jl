@@ -674,6 +674,68 @@ end
     @test abs(Trixi.analyze(Trixi.entropy_timederivative, du, u, t, semi)) < 1e-12
 end
 
+@testitem "CGSEM 2D (P4estMesh): elixir_advectionnonconservative_source_terms.jl" setup=[
+    Setup,
+    P4estMesh2DCGSEM
+] tags=[:p4est_part1] begin
+    # Auxiliary variables enter the nonconservative volume flux, the weakly imposed
+    # boundary conditions, the source terms, and the time step estimate
+    @test_trixi_include(joinpath(EXAMPLES_DIR,
+                                 "elixir_advectionnonconservative_source_terms.jl"),
+                        l2=[0.0011845187817003066],
+                        linf=[0.008709607811409281])
+
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+
+    # The solution stays continuous
+    @test max_interface_jump(sol.u[end], semi) == 0.0
+
+    summary_semi = repr(MIME"text/plain"(), semi)
+    @test occursin(r"auxiliary variables:\W+aux_field\W", summary_semi)
+    @test PlotData2D(sol) isa Trixi.PlotData2DTriangulated
+
+    # Observed order of convergence on the curved mesh
+    eocs, _ = convergence_test(@__MODULE__,
+                               joinpath(EXAMPLES_DIR,
+                                        "elixir_advectionnonconservative_source_terms.jl"),
+                               3; initial_refinement_level = 1)
+    mean_convergence = Trixi.calc_mean_convergence(eocs)
+    @test isapprox(mean_convergence[:l2], [3.8507504858187245], rtol = 0.05)
+    @test isapprox(mean_convergence[:linf], [3.592949778217111], rtol = 0.05)
+end
+
+@testitem "CGSEM 2D (P4estMesh): elixir_advectionconservative_shear_flow.jl" setup=[
+    Setup,
+    P4estMesh2DCGSEM
+] tags=[:p4est_part1] begin
+    # The DGSEM elixir with CGSEM: the advection velocity is stored as auxiliary
+    # variables
+    @test_trixi_include(joinpath(EXAMPLES_DIR_DGSEM,
+                                 "elixir_advectionconservative_shear_flow.jl"),
+                        solver=CGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs),
+                        l2=[0.006499980870541825], linf=[0.02992173806805165])
+
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+
+    # The solution stays continuous
+    @test max_interface_jump(sol.u[end], semi) == 0.0
+
+    # The velocity in x-direction does not depend on x, so the summation-by-parts
+    # property in x-direction makes the central scheme energy conservative on this
+    # periodic mesh
+    t = sol.t[end]
+    u_ode = sol.u[end]
+    du_ode = similar(u_ode)
+    Trixi.rhs_hyperbolic!(du_ode, u_ode, semi, t)
+    u = Trixi.wrap_array(u_ode, semi)
+    du = Trixi.wrap_array(du_ode, semi)
+    @test abs(Trixi.analyze(Trixi.entropy_timederivative, du, u, t, semi)) < 1e-12
+end
+
 @testitem "CGSEM 2D (P4estMesh): solver errors" setup=[
     Setup,
     P4estMesh2DCGSEM
