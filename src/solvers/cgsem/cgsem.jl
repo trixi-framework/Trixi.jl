@@ -46,7 +46,9 @@ Supported are
 
 Everything else, e.g., nonconforming meshes and AMR, MPI-parallel meshes, GPU
 backends, parabolic terms, restart files, and the stage limiters of DGSEM, is not
-supported and fails with an error instead of silently running the DGSEM code.
+supported and fails with an error instead of silently running the DGSEM code. The
+volume integral is not checked; volume integrals other than the ones listed above are
+untested.
 
 Since no interface dissipation is present, CGSEM is a central scheme in the interior
 of the domain; [`VolumeIntegralFluxDifferencing`](@ref) with an entropy-conservative
@@ -76,14 +78,6 @@ struct CGSEM{DGType <: DGSEM}
             throw(ArgumentError("CGSEM requires a `SurfaceIntegralWeakForm`, " *
                                 "got `$(nameof(typeof(dg.surface_integral)))`"))
         end
-        if !is_admissible_volume_integral_cgsem(dg.volume_integral)
-            throw(ArgumentError("CGSEM does not support " *
-                                "`$(nameof(typeof(dg.volume_integral)))`; supported are " *
-                                "`VolumeIntegralWeakForm`, " *
-                                "`VolumeIntegralFluxDifferencing`, " *
-                                "`VolumeIntegralPureLGLFiniteVolume`, and " *
-                                "`VolumeIntegralShockCapturingHG` blending them"))
-        end
         return new{typeof(dg)}(dg)
     end
 end
@@ -93,7 +87,7 @@ end
 
 # Generic code reads `solver.volume_integral`, e.g., to check the performance settings
 # of the DGSEM kernels in `adapt_tuning`. Thus, this property is forwarded to the DGSEM
-# solver `dg`. The basis and the surface integral are not forwarded; CGSEM code reads 
+# solver `dg`. The basis and the surface integral are not forwarded; CGSEM code reads
 # them explicitly from `solver.dg`.
 @inline function Base.getproperty(solver::CGSEM, field::Symbol)
     if field === :volume_integral
@@ -114,18 +108,6 @@ function CGSEM(; RealT = Float64, polydeg::Integer,
     dg = DGSEM(; RealT, polydeg, surface_flux, volume_integral)
     return CGSEM(dg)
 end
-
-# CGSEM currently supports weak form, flux differencing, and subcell finite volume
-# integrals, as well as convex blends of these volume integrals (e.g, shock capturing).
-# Other volume integrals may work but are not yet tested. For these volume integrals,
-# summing the element-local residuals yields the continuous Galerkin scheme.
-is_admissible_volume_integral_cgsem(::VolumeIntegralWeakForm) = true
-is_admissible_volume_integral_cgsem(::VolumeIntegralFluxDifferencing) = true
-is_admissible_volume_integral_cgsem(::VolumeIntegralPureLGLFiniteVolume) = true
-function is_admissible_volume_integral_cgsem(integral::VolumeIntegralShockCapturingHGType)
-    return all(is_admissible_volume_integral_cgsem, volume_integral_children(integral))
-end
-is_admissible_volume_integral_cgsem(::AbstractVolumeIntegral) = false
 
 function Base.show(io::IO, solver::CGSEM)
     @nospecialize solver # reduce precompilation time
