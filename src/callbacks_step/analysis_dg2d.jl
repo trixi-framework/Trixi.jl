@@ -181,7 +181,7 @@ function calc_error_norms(func, u, t, analyzer,
     return l2_error, linf_error
 end
 
-function calc_error_norms(func::Func, u, t, analyzer,
+function calc_error_norms(func, u, t, analyzer,
                           mesh::Union{StructuredMesh{2}, StructuredMeshView{2},
                                       UnstructuredMesh2D,
                                       P4estMesh{2}, P4estMeshView{2},
@@ -192,7 +192,7 @@ function calc_error_norms(func::Func, u, t, analyzer,
                             initial_condition, dg, cache, cache_analysis)
 end
 
-function calc_error_norms(func, ::Nothing, u, t, analyzer,
+function calc_error_norms(func::Func, ::Nothing, u, t, analyzer,
                           mesh::Union{StructuredMesh{2}, StructuredMeshView{2},
                                       UnstructuredMesh2D,
                                       P4estMesh{2}, P4estMeshView{2},
@@ -273,19 +273,11 @@ function calc_error_norms(func, backend::Backend, u, t, analyzer,
     x0 = zero(SVector{ndims(equations), eltype(node_coordinates)})
     error0 = zero_return_type(func, u_node_type, typeof(equations))
     volume0 = zero(eltype(weights)) * zero(eltype(inverse_jacobian))
-    init = neutral = (error0, error0, volume0)
+    init = neutral = pack_error_norms(error0, error0, volume0)
 
-    function local_reduce((l2_error, linf_error, total_volume),
-                          (l2_error_element, linf_error_element, volume_element))
-        return (l2_error + l2_error_element, max.(linf_error, linf_error_element),
-                total_volume + volume_element)
-    end
-
-    l2_error, linf_error, total_volume = mapreduce_accelerated(local_reduce,
-                                                               1:n_elements,
-                                                               backend; init,
-                                                               neutral) do element
-        l2_error_element, linf_error_element, volume_element = neutral
+    reduced = mapreduce_accelerated(reduce_error_norms, 1:n_elements, backend;
+                                    init, neutral) do element
+        l2_error_element, linf_error_element, volume_element = error0, error0, volume0
 
         # Naive versions of multiply_(scalar_)dimensionwise
         for j in 1:n_nodes_analysis, i in 1:n_nodes_analysis
@@ -313,8 +305,10 @@ function calc_error_norms(func, backend::Backend, u, t, analyzer,
             volume_element += weights[i] * weights[j] * abs_jacobian_local
         end
 
-        return (l2_error_element, linf_error_element, volume_element)
+        return pack_error_norms(l2_error_element, linf_error_element, volume_element)
     end
+
+    l2_error, linf_error, total_volume = unpack_error_norms(reduced)
 
     # For L2 error, divide by total volume
     l2_error = @. sqrt(l2_error / total_volume)
