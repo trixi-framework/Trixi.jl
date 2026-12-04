@@ -22,9 +22,8 @@ function mapping(xi, eta)
     return SVector(x, y)
 end
 
-trees_per_dimension = (4, 4)
-
 # Create a conforming, curved P4estMesh with 4 x 4 trees and 8 x 8 elements
+trees_per_dimension = (4, 4)
 mesh = P4estMesh(trees_per_dimension, polydeg = 3, mapping = mapping,
                  initial_refinement_level = 1, periodicity = false)
 

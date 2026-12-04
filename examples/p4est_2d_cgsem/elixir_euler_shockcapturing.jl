@@ -36,9 +36,8 @@ solver = CGSEM(polydeg = polydeg, surface_flux = surface_flux,
 coordinates_min = (-1.0, -1.0)
 coordinates_max = (1.0, 1.0)
 
-trees_per_dimension = (4, 4)
-
 # Create a conforming, periodic P4estMesh with 4 x 4 trees and 16 x 16 elements
+trees_per_dimension = (4, 4)
 mesh = P4estMesh(trees_per_dimension,
                  polydeg = 3, initial_refinement_level = 2,
                  coordinates_min = coordinates_min, coordinates_max = coordinates_max,
