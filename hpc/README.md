@@ -71,17 +71,17 @@ The setup provides three short validation jobs.
 
 [benchmark/scaling](../benchmark/scaling) holds the scaling benchmarks.
 Its `run.jl` measures the [performance index (PID)](../docs/src/performance.md) of a case, a file that names an existing elixir and its `trixi_include` overrides.
-Each scaling point runs as its own job, `combine.jl` then writes `benchmark.json` with the PIDs and `efficiency.json` with the parallel efficiency relative to the baseline.
-The scaling job publishes both as benchmark suites by copying them to `hpc-benchmarks/<suite name>.json`, for example `Threads 1.10 PID`.
+Each scaling point runs as its own job and writes its PID as a part `hpc-benchmarks/<suite name>/<part>.json`, for example `hpc-benchmarks/Threads 1.10 PID/threads=8.json`.
+The GitHub workflow joins the parts of all jobs into one benchmark suite per series and Julia version.
 Benchmarks run with `--check-bounds=auto` instead of the `yes` of the checks.
 
-| Series | Points | Baseline | Allocation |
-|---|---|---|---|
-| Threads | [euler_source_terms.jl](../benchmark/scaling/euler_source_terms.jl) with about 2.1 million degrees of freedom on 1, 8, 24, 48, 96 and 192 threads. | 8 threads | A whole node. |
-| MPI | The same case on 8, 24, 48, 96 and 192 ranks of one node and 384 ranks on two nodes. | 8 ranks | Whole nodes. |
-| GPU | [taylor_green_vortex_cuda.jl](../benchmark/scaling/taylor_green_vortex_cuda.jl) on one and two H100 GPUs. | 1 GPU | Two GPUs with 24 cores each. |
+| Series | Points | Allocation |
+|---|---|---|
+| Threads | [euler_source_terms.jl](../benchmark/scaling/euler_source_terms.jl) with about 2.1 million degrees of freedom on 1, 8, 24, 48, 96 and 192 threads. | A whole node. |
+| MPI | The same case on 8, 24, 48, 96 and 192 ranks of one node and 384 ranks on two nodes. | Whole nodes. |
+| GPU | [taylor_green_vortex_cuda.jl](../benchmark/scaling/taylor_green_vortex_cuda.jl) on one and two H100 GPUs. | Two GPUs with 24 cores each. |
 
-Because the benchmarks are memory bound, the baseline is one CCD of eight cores with one L3 cache domain.
+Because the benchmarks are memory bound, the smallest parallel point is one CCD of eight cores with one L3 cache domain.
 The single thread measures the serial performance without saturated memory bandwidth, a single rank would repeat it.
 
 The threads and ranks are pinned densely into the CCDs, they fill the first socket of 96 cores before the second.
@@ -91,7 +91,8 @@ The number of time steps is proportional to the count, to get a similar runtime 
 
 The fastest of three iterations is the measured result.
 
-The published metrics are the PID for every core count and an efficiency based on the 8-core run.
+The published metric is the PID for every count.
+Ideal scaling keeps the PID constant across all counts.
 The problem size is fixed, so at high counts the working set fits into the combined L3 caches and the PID can drop below the one of eight cores.
 These PIDs show the cache capacity rather than the parallel efficiency.
 

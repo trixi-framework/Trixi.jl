@@ -1,4 +1,4 @@
-# Thresholds of the benchmark suites that the scaling jobs of .gitlab-ci.yml write to hpc-benchmarks/.
+# Thresholds of the benchmark suites that the bench jobs of .gitlab-ci.yml write as parts to hpc-benchmarks/<suite name>/.
 # The first rule that fits a suite name applies, the suite names are the keys of the recorded history on the branch.
 mode: history
 branch: hpc-results
@@ -9,7 +9,3 @@ suites:
   - match: "* PID"
     alert_threshold: 130%
     fail_threshold: 200%
-  - match: "* efficiency"
-    tool: customBiggerIsBetter
-    alert_threshold: 125%
-    fail_threshold: 150%
