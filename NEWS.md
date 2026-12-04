@@ -43,6 +43,9 @@ for human readability.
 - `trixi_adapt` now also adapts the boundary value functions of a
   `BoundaryConditionDirichlet` and a `BoundaryConditionNeumann`, e.g., to `Float32` for
   a callable struct with its own `Adapt.adapt_structure` method ([#3509]).
+- `ParabolicFormulationLocalDG` is now supported for `DGMulti` solvers, i.e., the
+  alternating one-sided LDG fluxes for the gradient and the divergence are available
+  on `DGMultiMesh` ([#3324]).
 
 #### Changed
 - Fixes non-periodic boundary conditions for `FDSBP` solvers on `TreeMesh{1}` and
@@ -53,6 +56,11 @@ for human readability.
 - Upwind SBP methods (`FDSBP` with upwind operators, `VolumeIntegralUpwind`,
   `SurfaceIntegralUpwind`, `FluxUpwind`, and the flux splittings) are no longer marked as
   experimental ([#3503]).
+- The default reference length of `HyperbolicDiffusionEquations1D`,
+  `HyperbolicDiffusionEquations2D`, and `HyperbolicDiffusionEquations3D` now uses
+  the floating-point type of `nu`, avoiding promotion of `Float32` diffusion
+  coefficients to `Float64` when `Lr` is omitted. The default `nu` is now
+  the integer `1`, so specifying only `Lr` also preserves its real type ([#3484]).
 - `DGMultiMesh` is now a subtype of `AbstractMesh`. The new abstract type
   `AbstractTensorProductMesh <: AbstractMesh` is the supertype of all other mesh types
   (`TreeMesh`, `StructuredMesh`, `UnstructuredMesh2D`, `P4estMesh`, `T8codeMesh`, ...)
