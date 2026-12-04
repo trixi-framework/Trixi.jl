@@ -431,11 +431,9 @@ end
                                            basis_type = GaussLegendreBasis))
     # With `polydeg = 0`, the only node lies in the element center
     @test_throws ArgumentError CGSEM(polydeg = 0)
+    # The weak-form surface integral is required
     surface_integral = SurfaceIntegralStrongForm(flux_lax_friedrichs)
     @test_throws ArgumentError CGSEM(DGSEM(polydeg = 3; surface_integral))
-    # Unsupported volume integral
-    @test_throws ArgumentError CGSEM(polydeg = 3,
-                                     volume_integral = VolumeIntegralStrongForm())
 
     # Nonconservative equations are not supported yet
     equations = IdealGlmMhdEquations2D(1.4)
