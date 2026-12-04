@@ -312,6 +312,18 @@ end
 
     # The solution stays continuous
     @test max_interface_jump(sol.u[end], semi) == 0.0
+
+    # Surface integrals of the pressure: the boundaries `x_neg` (x = 0) and `y_neg`
+    # (y = 0) of the mapping are straight segments of length 3 with outward normals
+    # (-1, 0) and (0, -1), and the pressure of the free stream is 3.99
+    u = Trixi.wrap_array(sol.u[end], semi)
+    du = zero(u)
+    drag = AnalysisSurfaceIntegral((:x_neg,),
+                                   DragCoefficientPressure2D(0.0, 1.0, 1.0, 1.0))
+    lift = AnalysisSurfaceIntegral((:y_neg,),
+                                   LiftCoefficientPressure2D(0.0, 1.0, 1.0, 1.0))
+    @test Trixi.analyze(drag, du, u, sol.t[end], semi) ≈ -3.99 * 3 / 0.5
+    @test Trixi.analyze(lift, du, u, sol.t[end], semi) ≈ -3.99 * 3 / 0.5
 end
 
 @testitem "CGSEM 2D (P4estMesh): elixir_euler_source_terms.jl" setup=[
