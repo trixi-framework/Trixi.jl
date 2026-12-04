@@ -326,8 +326,8 @@ function assemble_and_apply_jacobian_parabolic!(du, assembly::AssemblyCGSEM,
 end
 
 # Kernel of the gather-scatter steps above: every copy of a global node is replaced by
-# `jacobian_sign` times the sum of all copies divided by the summed Jacobian
-function assemble_and_scale!(du, assembly::AssemblyCGSEM, jacobian_sign, equations,
+# `du_sign` times the sum of all copies divided by the summed Jacobian
+function assemble_and_scale!(du, assembly::AssemblyCGSEM, du_sign, equations,
                              solver::CGSEM)
     (; dg) = solver
     (; inverse_sum_jacobian) = assembly
@@ -351,7 +351,10 @@ function assemble_and_scale!(du, assembly::AssemblyCGSEM, jacobian_sign, equatio
             for local_index in local_nodes
                 du_sum = du_sum + get_node_vars(du_nodes, equations, dg, local_index)
             end
-            du_assembled = (jacobian_sign * inverse_sum_jacobian[global_index]) * du_sum
+            # `du_sign = -1` turns the hyperbolic residual of `du/dt + div(f) = 0` into
+            # the time derivative (cf. `apply_jacobian!`); the parabolic terms are
+            # already computed as a right-hand side (`du_sign = 1`)
+            du_assembled = (du_sign * inverse_sum_jacobian[global_index]) * du_sum
 
             # Scatter: all copies receive the same value
             for local_index in local_nodes
