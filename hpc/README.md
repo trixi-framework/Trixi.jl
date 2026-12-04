@@ -44,6 +44,19 @@ The job publishes the environment files as an artifact, the depots are shared at
 
 Compute jobs then restore the artifacts and are working with an offline depot.
 
+### Native libraries
+
+The locally built p4est and t8code must match the JLL versions that P4est.jl and T8code.jl resolve, because their bindings are generated for one release.
+The [preferences project](Project.toml) pins `P4est_jll` and `t8code_jll` to these versions, so the prepare job fails to resolve when a newer Trixi.jl requires another release.
+To update a library, follow these steps.
+
+1. Find the source of the new JLL version in its build recipe in [Yggdrasil](https://github.com/JuliaPackaging/Yggdrasil), `P/P4est/build_tarballs.jl` or `T/t8code/build_tarballs.jl`.
+2. Pin this source in the [CMake recipe](libraries/CMakeLists.txt), for t8code together with the libsc, p4est and googletest commits of its `cmake/thirdparty.json`.
+3. Update the JLL version in the comment of the CMake recipe and in the compat entry of the preferences project.
+4. Replace the date in the installation path in [install_libraries.sh](install_libraries.sh) and in the library paths of the preferences project with the current date.
+
+The installer refuses to reuse an existing installation of another recipe, because running jobs may still use it.
+
 ## Validation
 
 The setup provides three short validation jobs.

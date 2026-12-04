@@ -4,6 +4,7 @@ project(TrixiLibraries LANGUAGES NONE)
 include(ExternalProject)
 find_program(MAKE_EXECUTABLE NAMES gmake make REQUIRED)
 
+# p4est 2.8 is the source of P4est_jll 2.8.1.
 # The Autotools build gives p4est 2.8 and its libsc distinct library versions.
 ExternalProject_Add(p4est
     URL https://p4est.github.io/release/p4est-2.8.tar.gz
@@ -38,16 +39,18 @@ function(t8code_dependency name repository revision)
     )
 endfunction()
 
+# The release v4.0.0-26.11 of t8code and its pins in cmake/thirdparty.json are the source of
+# t8code_jll 4.0.11.
 t8code_dependency(sc https://github.com/cburstedde/libsc.git
     692841759d9628f15c8eb9b65036aa6a837f1d26)
 t8code_dependency(p4est_t8 https://github.com/cburstedde/p4est.git
     2296a990d8b6b54731a63be0ba5bc17b08cd1f3d)
 t8code_dependency(googletest https://github.com/DLR-SC/googletest_mpi.git
-    98bfff426b057400268a00f97677d749a9e25096)
+    fd961ee4e57c0c58588a978d490cc43ba909dea9)
 
 ExternalProject_Add(t8code
     GIT_REPOSITORY https://github.com/DLR-AMR/t8code.git
-    GIT_TAG bfc4e39f2286248ce0bfbe719b0a2d2c9dcac112
+    GIT_TAG fb60a9b09b1322999a77954b14ef1cd364a479b3
     GIT_SUBMODULES ""
     GIT_PROGRESS TRUE
     UPDATE_COMMAND ""
