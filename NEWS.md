@@ -37,6 +37,9 @@ for human readability.
 - `trixi_adapt` now also adapts the boundary value functions of a
   `BoundaryConditionDirichlet` and a `BoundaryConditionNeumann`, e.g., to `Float32` for
   a callable struct with its own `Adapt.adapt_structure` method ([#3509]).
+- `ParabolicFormulationLocalDG` is now supported for `DGMulti` solvers, i.e., the
+  alternating one-sided LDG fluxes for the gradient and the divergence are available
+  on `DGMultiMesh` ([#3324]).
 
 #### Changed
 - Fixes non-periodic boundary conditions for `FDSBP` solvers on `TreeMesh{1}` and
