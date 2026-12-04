@@ -1,6 +1,6 @@
 # Thresholds of the benchmark suites that the scaling jobs of .gitlab-ci.yml write to hpc-benchmarks/.
 # The first rule that fits a suite name applies, the suite names are the keys of the recorded history on the branch.
-mode: pages
+mode: history
 branch: hpc-results
 suites:
   - match: "GPU * PID"
