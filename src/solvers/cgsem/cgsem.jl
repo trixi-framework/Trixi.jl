@@ -67,6 +67,11 @@ struct CGSEM{DGType <: DGSEM}
                                 "nodes must lie on the element faces, " *
                                 "got `$(nameof(typeof(dg.basis)))`"))
         end
+        # With `polydeg = 0`, the only node lies in the element center (finite volume)
+        if !(nnodes(dg) > 1)
+            throw(ArgumentError("CGSEM requires `polydeg > 0` since the nodes must lie " *
+                                "on the element faces, got `polydeg = $(polydeg(dg))`"))
+        end
         if !(dg.surface_integral isa SurfaceIntegralWeakForm)
             throw(ArgumentError("CGSEM requires a `SurfaceIntegralWeakForm`, " *
                                 "got `$(nameof(typeof(dg.surface_integral)))`"))
