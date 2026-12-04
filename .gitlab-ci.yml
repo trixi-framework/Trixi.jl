@@ -115,7 +115,7 @@ default:
       julia "${julia_args[@]}" --threads=1 hpc/ci/mpi.jl cuda_mpi 2>&1 | tee "$RESULTS/cuda-mpi.log"
 
 # Each scaling point runs as its own matrix job, the job names end with the count of threads, ranks or GPUs.
-# CPU points reserve whole nodes, so no other job shares the memory bandwidth, and fill the cores of the first socket in order.
+# CPU points reserve whole nodes, so no other job shares the memory bandwidth, and fill the cores in order, the first socket before the second.
 .bench:
   extends: .compute
   stage: benchmark
@@ -130,7 +130,7 @@ default:
     SCHEDULER_PARAMETERS: "-A $HPC_ACCOUNT -p $CPU_PARTITION -N 1 -n 1 -c 192 --exclusive --mem=0 -t 00:15:00"
   parallel:
     matrix:
-      - COUNT: ["1", "8", "24", "48", "96"]
+      - COUNT: ["1", "8", "24", "48", "96", "192"]
   script:
     - lscpu | grep -E '^(Model name|Socket|Core|NUMA)'
     - julia "${bench_args[@]}" --threads=$COUNT -e 'using ThreadPinning; pinthreads(:cores); threadinfo(); include("benchmark/scaling/run.jl")' "$CPU_CASE" "$RESULTS/pid-$COUNT.txt" 2>&1 | tee "$RESULTS/pid-$COUNT.log"
@@ -139,12 +139,12 @@ default:
   extends: .bench
   variables:
     CHECK: bench-mpi
-    SCHEDULER_PARAMETERS: "-A $HPC_ACCOUNT -p $CPU_PARTITION -N $NODES --ntasks-per-node=96 -c 1 --exclusive --mem=0 -t 00:15:00"
+    SCHEDULER_PARAMETERS: "-A $HPC_ACCOUNT -p $CPU_PARTITION -N $NODES --ntasks-per-node=192 -c 1 --exclusive --mem=0 -t 00:15:00"
   parallel:
     matrix:
-      - COUNT: ["1", "8", "24", "96"]
+      - COUNT: ["8", "24", "48", "96", "192"]
         NODES: "1"
-      - COUNT: "192"
+      - COUNT: "384"
         NODES: "2"
   script:
     - lscpu | grep -E '^(Model name|Socket|Core|NUMA)'
