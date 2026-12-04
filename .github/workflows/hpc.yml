@@ -2,9 +2,12 @@ name: HPC
 run-name: >-
   ${{ inputs.context_run_id && format('HPC resume {0}', inputs.context_run_id)
   || inputs.pull_request && format('HPC PR {0} {1} checks={2} benchmarks={3} julia={4}', inputs.pull_request, inputs.source_sha, inputs.checks, inputs.benchmarks, inputs.julia)
-  || format('HPC checks={0} benchmarks={1} julia={2}', inputs.checks || 'all', inputs.benchmarks || 'none', inputs.julia || 'all') }}
+  || format('HPC checks={0} benchmarks={1} julia={2}', inputs.checks || 'all', inputs.benchmarks || github.event_name == 'schedule' && 'all' || 'none', inputs.julia || 'all') }}
 
 on:
+  # The weekly run records all benchmarks of the default branch.
+  schedule:
+    - cron: '0 17 * * 5'
   workflow_dispatch:
     inputs:
       checks:
@@ -52,7 +55,7 @@ jobs:
       gitlab_project_id: ${{ vars.GITLAB_PROJECT_ID }}
       pipeline_variables: |
         HPC_CHECKS=${{ inputs.checks || 'all' }}
-        HPC_BENCHMARKS=${{ inputs.benchmarks || 'none' }}
+        HPC_BENCHMARKS=${{ inputs.benchmarks || github.event_name == 'schedule' && 'all' || 'none' }}
         HPC_JULIA=${{ inputs.julia || 'all' }}
       variable_patterns: |
         HPC_CHECKS=none|(all|cpu|mpi|gpu)(\+(all|cpu|mpi|gpu))*
