@@ -125,6 +125,9 @@ function AnalysisCallback(mesh, equations::AbstractEquations, solver, cache;
     cache_analysis = create_cache_analysis(analyzer, mesh, equations, solver, cache,
                                            RealT, uEltype)
 
+    # Move analyzer to GPU, used in calc_error_norms
+    analyzer = trixi_adapt(storage_type(mesh, cache), RealT, analyzer)
+
     analysis_callback = AnalysisCallback(0.0, 0.0, 0, 0.0,
                                          interval, save_analysis, output_directory,
                                          analysis_filename,
@@ -701,6 +704,28 @@ function zero_return_type(func::Func, argtypes...) where {Func}
         error("The inferred return type `$T` of `$func` is not concrete.")
     end
     return zero(T)
+end
+
+# Pack the L2 and Linf errors and the volume into one flat `SVector` for the parallel
+# reduction in `calc_error_norms` on GPUs. A nested tuple
+# `(l2::SVector, linf::SVector, volume)` produced wrong results with AMDGPU on Julia 1.10.
+@inline function pack_error_norms(l2::SVector{N}, linf::SVector{N}, volume) where {N}
+    return SVector(l2..., linf..., volume)
+end
+
+@inline function unpack_error_norms(q::SVector{M}) where {M}
+    N = div((M - 1), 2)
+    l2 = q[SVector{N}(1:N)]
+    linf = q[SVector{N}((N + 1):(2 * N))]
+    return l2, linf, q[M]
+end
+
+# Reduction operator for packed error norms: sum of L2 errors and volumes, maximum of
+# Linf errors
+@inline function reduce_error_norms(a, b)
+    l2_a, linf_a, volume_a = unpack_error_norms(a)
+    l2_b, linf_b, volume_b = unpack_error_norms(b)
+    return pack_error_norms(l2_a + l2_b, max.(linf_a, linf_b), volume_a + volume_b)
 end
 end # @muladd
 
