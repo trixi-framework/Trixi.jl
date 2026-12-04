@@ -4,9 +4,10 @@ using TOML, UUIDs
     error("The Julia executable does not match the requested version.")
 project = TOML.parsefile(joinpath(@__DIR__, "Project.toml"))
 preferences = project["preferences"]
-for (name, uuid) in project["extras"]
-    effective = Base.get_preferences(UUID(uuid))
-    for (key, value) in preferences[name]
+packages = merge(project["deps"], project["extras"])
+for (name, values) in preferences
+    effective = Base.get_preferences(UUID(packages[name]))
+    for (key, value) in values
         @assert get(effective, key, nothing)==value "Unexpected preference for $name.$key."
     end
 end

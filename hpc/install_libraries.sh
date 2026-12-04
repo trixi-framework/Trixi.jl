@@ -6,7 +6,8 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 
 # Both Julia versions share this installation because they use the same native toolchain.
-native_prefix=/scratch/hpc-prf-cobentx/depot/native/otus-foss-2025a-v2
+# The date names the version of the build recipe.
+native_prefix=/scratch/hpc-prf-cobentx/depot/native/otus-foss-2025a-2026-12-04
 
 # CMake uses its embedded library paths because its module overrides Julia's libcurl.
 cmake=/opt/software/pc2/EB-SW/software/CMake/3.31.3-GCCcore-14.2.0/bin/cmake
@@ -36,7 +37,7 @@ if [[ -e "$native_prefix" ]]; then
     if [[ ! -f "$native_prefix/VERSION" ||
           $(cat "$native_prefix/VERSION") != "$fingerprint" ]]; then
         echo "Native installation at $native_prefix does not match the build recipe and toolchain." >&2
-        echo 'Select a new versioned path in the installer and preferences.' >&2
+        echo 'Select a new dated path in the installer and preferences.' >&2
         exit 1
     fi
     # A matching marker and nonempty library files allow reuse without invoking CMake.
