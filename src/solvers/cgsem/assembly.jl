@@ -69,7 +69,7 @@ by [`local_nodes_of`](@ref), e.g., `3` and `4` (i.e., `(3,1)` and `(1,2)`) for `
 Within each row, the copies are sorted by their linear index, i.e., by element id. In
 this 1D example, `copies` coincides with the memory order of the local nodes because the
 two copies of the shared node are adjacent in memory; in 2D, where a vertex node is
-shared by up to four elements, and with periodic boundaries, the copies of a global node
+shared by an arbitrary number of elements, and with periodic boundaries, the copies of a global node
 are scattered in memory. Since the rows partition the element-local nodes, a loop over
 the global nodes that reads and writes only the copies of its own row is free of write
 conflicts and can be parallelized without atomic operations. The kernels access the
