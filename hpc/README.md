@@ -77,7 +77,7 @@ The fastest of three iterations is the measured result.
 
 The published metrics are the PID for every core count and an efficiency based on the 8-core run.
 
-The history of the default branch is recorded on the `hpc-results` branch and the dashboard is deployed to GitHub Pages under `/bench/`.
+The history of the default branch is recorded on the `hpc-results` branch, a dashboard is not deployed yet.
 
 The [benchmark configuration](../.github/hpc-benchmark.yml) assigns the alert and failure thresholds to the suites by their names, PR runs compare with the history without recording.
 
