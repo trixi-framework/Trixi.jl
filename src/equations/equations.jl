@@ -332,10 +332,12 @@ end
 # Some solvers pass `u_inner = nothing` in the `Divergence` stage.
 # TODO: revisit if we want more general boundary treatments.
 #
-# This version can be called by parabolic solvers passing a normal direction. It has the
-# same number of arguments as the versions with auxiliary variables above but a more
-# specific `operator_type`.
+# `gradients_inner` are the gradients at the boundary node if the solver provides them
+# and `nothing` otherwise.
+#
+# This version can be called by parabolic solvers passing a normal direction.
 @inline function (::BoundaryConditionDoNothing)(inner_flux_or_state, u_inner,
+                                                gradients_inner,
                                                 normal_direction::AbstractVector,
                                                 x, t,
                                                 operator_type::Union{Gradient,
@@ -346,7 +348,8 @@ end
 
 # Version for equations with auxiliary variables called by parabolic solvers passing a
 # normal direction
-@inline function (::BoundaryConditionDoNothing)(inner_flux_or_state, u_inner, aux_inner,
+@inline function (::BoundaryConditionDoNothing)(inner_flux_or_state, u_inner,
+                                                gradients_inner, aux_inner,
                                                 normal_direction::AbstractVector,
                                                 x, t,
                                                 operator_type::Union{Gradient,
@@ -357,6 +360,7 @@ end
 
 # This version can be called by parabolic solvers passing an orientation and a direction
 @inline function (::BoundaryConditionDoNothing)(inner_flux_or_state, u_inner,
+                                                gradients_inner,
                                                 orientation_or_normal_direction,
                                                 direction::Integer, x, t,
                                                 operator_type::Union{Gradient,

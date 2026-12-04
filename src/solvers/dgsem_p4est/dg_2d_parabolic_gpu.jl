@@ -764,7 +764,7 @@ Base.@propagate_inbounds function calc_boundary_flux_per_node!(surface_flux_valu
     # on the outside of the boundary.
     aux_inner = get_aux_node_vars(aux, equations_parabolic, dg, i_node, j_node, element)
 
-    flux_ = boundary_condition(flux_inner, u_inner, aux_inner...,
+    flux_ = boundary_condition(flux_inner, u_inner, nothing, aux_inner...,
                                normal_direction, x, t,
                                operator_type, equations_parabolic)
 
