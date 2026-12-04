@@ -478,7 +478,7 @@ end
                             0.03552095496641278,
                             0.023401723025363266,
                             0.1119109229451638
-                            ],
+                            ])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
