@@ -69,7 +69,7 @@ Benchmarks run with `--check-bounds=auto` instead of the `yes` of the checks.
 
 Because the benchmarks are memory bound, the baseline is one CCD of eight cores with one L3 cache domain.
 
-The runs are done on exclusive nodes and the threads/ranks are pinned densely into the CCDs and onto the firstsocket.
+The runs are done on exclusive nodes and the threads/ranks are pinned densely into the CCDs and onto the first socket.
 
 The number of time steps is proportional to the count, to get a similar runtime for every core count.
 
