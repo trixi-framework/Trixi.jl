@@ -306,7 +306,7 @@ function calc_gradient_strong!(gradients, u_transformed, mesh::P4estMesh{2},
                 end
             end
 
-            # Transform them node by node to physical gradients (times the Jacobian)
+            # Transform them node by node to physical gradients (times the metric terms)
             # using the contravariant vectors, as in `calc_volume_integral_gradient!`
             for j in eachnode(dg), i in eachnode(dg)
                 Ja11, Ja12 = get_contravariant_vector(1, contravariant_vectors,
