@@ -1,10 +1,12 @@
-# Measures the performance index (PID) of a scaling case and writes it in seconds to a file.
+# Measures the performance index (PID) of a scaling case and writes it as a benchmark part.
 #
-#   julia --threads=4 benchmark/scaling/run.jl <case> <output>
-#   mpiexec -n 4 julia benchmark/scaling/run.jl <case> <output>
+#   julia --threads=4 benchmark/scaling/run.jl <case> <name> <output>
+#   mpiexec -n 4 julia benchmark/scaling/run.jl <case> <name> <output>
 #
 # A case is a Julia file that defines the `elixir` and its `trixi_include` `overrides`,
 # for example `euler_source_terms.jl`.
+# The output holds the PID in seconds as the measurement `name` in the custom JSON format of
+# github-action-benchmark, smaller is better.
 # The overrides must disable the analysis callback, since it resets the call counter.
 #
 # The PID is the wall time per right-hand side evaluation and global degree of freedom,
@@ -16,7 +18,7 @@
 
 using Trixi
 
-case, output = ARGS
+case, name, output = ARGS
 include(abspath(case))
 
 function run_elixir(elixir, overrides)
@@ -43,7 +45,8 @@ seconds, calls, ndofs = minimum(_ -> run_elixir(elixir, overrides), 1:repetition
 pid = (seconds - setup_seconds) * Trixi.mpi_nranks() * Threads.nthreads() /
       (ndofs * (calls - setup_calls))
 if Trixi.mpi_isroot()
-    write(output, string(pid))
+    mkpath(dirname(abspath(output)))
+    write(output, """[{"name": "$name", "unit": "s", "value": $pid}]\n""")
     println("PID $pid s with $(Trixi.mpi_nranks()) ranks, $(Threads.nthreads()) threads, ",
             "$ndofs degrees of freedom and ",
             "$(calls - setup_calls) right-hand side evaluations.")

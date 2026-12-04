@@ -49,7 +49,7 @@ permissions:
 
 jobs:
   hpc:
-    uses: pc2/hpc-cb-workflow/.github/workflows/hpc-pipeline.yml@901b80ed0809ed51b13386234c71c2ed6db736f5
+    uses: pc2/hpc-cb-workflow/.github/workflows/hpc-pipeline.yml@d6757f1ff2aa14595dd35115fc1de735e6606f83
     with:
       gitlab_hostname: git.uni-paderborn.de
       gitlab_project_id: ${{ vars.GITLAB_PROJECT_ID }}
