@@ -453,6 +453,12 @@ end
     # a `MethodError` instead of silently running the DGSEM code
     @test_throws MethodError Trixi.AdaptorAMR(mesh, solver)
 
+    # Only the volume integral is forwarded to the DGSEM solver as a property
+    @test solver.volume_integral === solver.dg.volume_integral
+    @test hasproperty(solver, :volume_integral)
+    @test !hasproperty(solver, :basis)
+    @test !hasproperty(solver, :surface_integral)
+
     @test occursin("CGSEM{Float64}", repr(solver))
     @test occursin("CGSEM(polydeg=3)", summary(solver))
     @test occursin("volume integral", repr(MIME"text/plain"(), solver))
