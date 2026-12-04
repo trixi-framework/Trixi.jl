@@ -484,6 +484,7 @@ end
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
     @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
 end
+
 @testitem "Parabolic2D: DGMulti: elixir_navierstokes_convergence.jl (LDG)" setup=[
     Setup,
     Parabolic2D
