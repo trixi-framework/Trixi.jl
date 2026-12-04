@@ -47,6 +47,11 @@ for human readability.
 - Upwind SBP methods (`FDSBP` with upwind operators, `VolumeIntegralUpwind`,
   `SurfaceIntegralUpwind`, `FluxUpwind`, and the flux splittings) are no longer marked as
   experimental ([#3503]).
+- The default reference length of `HyperbolicDiffusionEquations1D`,
+  `HyperbolicDiffusionEquations2D`, and `HyperbolicDiffusionEquations3D` now uses
+  the floating-point type of `nu`, avoiding promotion of `Float32` diffusion
+  coefficients to `Float64` when `Lr` is omitted. The default `nu` is now
+  the integer `1`, so specifying only `Lr` also preserves its real type ([#3484]).
 - `DGMultiMesh` is now a subtype of `AbstractMesh`. The new abstract type
   `AbstractTensorProductMesh <: AbstractMesh` is the supertype of all other mesh types
   (`TreeMesh`, `StructuredMesh`, `UnstructuredMesh2D`, `P4estMesh`, `T8codeMesh`, ...)
