@@ -127,7 +127,7 @@ end
 """
     rotate_to_x(u, normal, equations)
 
-Apply the rotation that maps `normal` onto the x-axis to the convservative variables `u`.
+Apply the rotation that maps `normal` onto the x-axis to the conservative variables `u`.
 This is used by [`FluxRotated`](@ref) to calculate the numerical flux of rotationally
 invariant equations in arbitrary normal directions.
 
@@ -138,7 +138,7 @@ function rotate_to_x end
 """
     rotate_from_x(u, normal, equations)
 
-Apply the rotation that maps the x-axis onto `normal` to the convservative variables `u`.
+Apply the rotation that maps the x-axis onto `normal` to the conservative variables `u`.
 This is used by [`FluxRotated`](@ref) to calculate the numerical flux of rotationally
 invariant equations in arbitrary normal directions.
 
@@ -167,6 +167,9 @@ julia> BoundaryConditionDirichlet(initial_condition_convergence_test)
 struct BoundaryConditionDirichlet{B}
     boundary_value_function::B
 end
+
+# @eval due to @muladd
+@eval Adapt.@adapt_structure(BoundaryConditionDirichlet)
 
 # Dirichlet-type boundary condition for use with TreeMesh or StructuredMesh
 @inline function (boundary_condition::BoundaryConditionDirichlet)(u_inner,
@@ -341,6 +344,17 @@ end
     return inner_flux_or_state
 end
 
+# Version for equations with auxiliary variables called by parabolic solvers passing a
+# normal direction
+@inline function (::BoundaryConditionDoNothing)(inner_flux_or_state, u_inner, aux_inner,
+                                                normal_direction::AbstractVector,
+                                                x, t,
+                                                operator_type::Union{Gradient,
+                                                                     Divergence},
+                                                equations)
+    return inner_flux_or_state
+end
+
 # This version can be called by parabolic solvers passing an orientation and a direction
 @inline function (::BoundaryConditionDoNothing)(inner_flux_or_state, u_inner,
                                                 orientation_or_normal_direction,
@@ -366,6 +380,9 @@ where `x` specifies the coordinates, `t` is the current time, and `equation` is 
 struct BoundaryConditionNeumann{B}
     boundary_normal_flux_function::B
 end
+
+# @eval due to @muladd
+@eval Adapt.@adapt_structure(BoundaryConditionNeumann)
 
 """
     NonConservativeLocal()
@@ -503,17 +520,31 @@ and the [`SaveSolutionCallback`](@ref) requires `cons2prim` with this signature.
 
 The number of auxiliary variables is a fixed property of the equations: equations with
 `nauxvariables(equations) > 0` always use auxiliary variables, and their values have to
-be given by the `aux_field` function passed to [`SemidiscretizationHyperbolic`](@ref).
+be given by the `aux_field` function passed to [`SemidiscretizationHyperbolic`](@ref)
+or [`SemidiscretizationHyperbolicParabolic`](@ref).
 For equations without auxiliary variables, no `aux_field` must be passed.
 
-Currently, auxiliary variables are only supported for
-[`SemidiscretizationHyperbolic`](@ref) with [`DGSEM`](@ref) on a [`P4estMesh`](@ref) in 3D
-(also with MPI), without AMR. On GPUs, only conforming meshes (also with MPI) are
-supported, and only equations without nonconservative terms, e.g.,
-[`ConservativeLinearScalarAdvectionEquation3D`](@ref)
-but not [`NonconservativeLinearScalarAdvectionEquation3D`](@ref).
+In a [`SemidiscretizationHyperbolicParabolic`](@ref), the parabolic equations receive
+the same auxiliary variables as the hyperbolic equations right after the solution `u`,
+so they must have the same number of auxiliary variables, e.g.,
+```julia
+nauxvariables(::MyParabolicEquations) = 2
+
+flux(u, aux, gradients, orientation, equations_parabolic::MyParabolicEquations) = ...
+```
+
+Currently, auxiliary variables are only supported with [`DGSEM`](@ref) on a
+[`P4estMesh`](@ref) without AMR: for [`SemidiscretizationHyperbolic`](@ref) in 2D
+(serial) and 3D (also with MPI), and for [`SemidiscretizationHyperbolicParabolic`](@ref)
+in 3D (also with MPI).
+On GPUs, only conforming meshes are supported in 3D, and nonconservative terms are only
+supported with fluxes combining the conservative and nonconservative parts, see
+[`Trixi.combine_conservative_and_nonconservative_fluxes`](@ref).
 The boundary conditions [`BoundaryConditionDirichlet`](@ref) and
-[`boundary_condition_do_nothing`](@ref) support auxiliary variables.
+[`boundary_condition_do_nothing`](@ref) support auxiliary variables, the latter also in
+the parabolic terms. In the parabolic terms of [`LaplaceDiffusion3D`](@ref),
+[`BoundaryConditionDirichlet`](@ref) and [`BoundaryConditionNeumann`](@ref) support
+them as well.
 The progress is tracked in https://github.com/trixi-framework/Trixi.jl/issues/3392.
 """
 @inline nauxvariables(::AbstractEquations) = 0
@@ -722,7 +753,7 @@ function pressure end
 Return the product of the [`density`](@ref) and the [`pressure`](@ref)
 associated to the conserved variables `u` for a given set of
 `equations`, e.g., the [`CompressibleEulerEquations2D`](@ref).
-This can be useful, e.g., as a variable for (shock-cappturing or AMR)
+This can be useful, e.g., as a variable for (shock-capturing or AMR)
 indicators as it combines two variables which must stay positive into one.
 
 Furthermore, this implementation is for media which are described by an
@@ -801,7 +832,9 @@ abstract type AbstractLinearScalarAdvectionEquation{NDIMS} <:
 include("linear_scalar_advection_1d.jl")
 include("linear_scalar_advection_2d.jl")
 include("linear_scalar_advection_3d.jl")
+include("conservative_linear_scalar_advection_2d.jl")
 include("conservative_linear_scalar_advection_3d.jl")
+include("nonconservative_linear_scalar_advection_2d.jl")
 include("nonconservative_linear_scalar_advection_3d.jl")
 
 # Inviscid Burgers
@@ -953,7 +986,7 @@ include("linearized_euler_3d.jl")
 abstract type AbstractEquationsParabolic{NDIMS, NVARS, GradientVariables} <:
               AbstractEquations{NDIMS, NVARS} end
 
-# Lighthill-Witham-Richards (LWR) traffic flow model
+# Lighthill-Whitham-Richards (LWR) traffic flow model
 abstract type AbstractTrafficFlowLWREquations{NDIMS, NVARS} <:
               AbstractEquations{NDIMS, NVARS} end
 include("traffic_flow_lwr_1d.jl")

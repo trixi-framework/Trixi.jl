@@ -1,12 +1,16 @@
 """
-    T8codeMesh{NDIMS} <: AbstractMesh{NDIMS}
+    T8codeMesh{NDIMS} <: AbstractTensorProductMesh{NDIMS}
 
 An unstructured curved mesh based on trees that uses the C library
 ['t8code'](https://github.com/DLR-AMR/t8code)
 to manage trees and mesh refinement.
+
+!!! note
+    Trixi.jl supports for now only the tensor-product elements of t8code, i.e. quadrilaterals and hexahedra.
+    As a standalone package, t8code supports also other element types.
 """
 mutable struct T8codeMesh{NDIMS, RealT <: Real, IsParallel, NDIMSP2, NNODES} <:
-               AbstractMesh{NDIMS}
+               AbstractTensorProductMesh{NDIMS}
     forest::T8code.ForestWrapper
     const is_parallel::IsParallel
 
@@ -87,10 +91,8 @@ end
 
 const T8codeMeshSerial{NDIMS} = T8codeMesh{NDIMS, <:Real, <:False}
 const T8codeMeshParallel{NDIMS} = T8codeMesh{NDIMS, <:Real, <:True}
-@inline mpi_parallel(mesh::T8codeMeshSerial) = False()
 @inline mpi_parallel(mesh::T8codeMeshParallel) = True()
 
-@inline Base.ndims(::T8codeMesh{NDIMS}) where {NDIMS} = NDIMS
 @inline Base.real(::T8codeMesh{NDIMS, RealT}) where {NDIMS, RealT} = RealT
 
 @inline ntrees(mesh::T8codeMesh) = size(mesh.tree_node_coordinates)[end]
@@ -494,9 +496,10 @@ function T8codeMesh(trees_per_dimension; polydeg = 1,
     forest = t8_forest_new_uniform(cmesh, scheme, initial_refinement_level, do_face_ghost,
                                    mpi_comm())
 
-    # Non-periodic boundaries.
+    # Initialize boundary information matrix with symbol for no boundary / internal connection
     boundary_names = fill(Symbol("---"), 2 * NDIMS, prod(trees_per_dimension))
 
+    # Non-periodic boundaries
     for itree in 1:t8_forest_get_num_global_trees(forest)
         if !periodicity[1]
             boundary_names[1, itree] = :x_neg
@@ -911,6 +914,8 @@ function T8codeMeshCubedSphere(trees_per_face_dimension, layers, inner_radius,
                                    mpi_comm())
 
     num_trees = t8_cmesh_get_num_trees(cmesh)
+
+    # Initialize boundary information matrix with symbol for no boundary / internal connection
     boundary_names = fill(Symbol("---"), 2 * NDIMS, num_trees)
     for itree in 1:num_trees
         boundary_names[5, itree] = :inside
@@ -1232,7 +1237,7 @@ function count_interfaces(forest, ndims)
                     neighbor_level = t8_element_get_level(scheme, neighbor_eclass,
                                                           neighbor_leaves[1])
 
-                    # neighbor indices are < num_local_elements for for local leaves
+                    # neighbor indices are < num_local_elements for local leaves
                     # and >= for ghosts
                     if all(neighbor_ielements .< num_local_elements)
                         # Conforming interface: The second condition ensures we
@@ -1303,7 +1308,10 @@ function fill_mesh_info!(mesh::T8codeMesh, interfaces, mortars, boundaries,
 
     if !isnothing(mpi_mesh_info)
         #! format: off
-        remotes = t8_forest_ghost_get_remotes(mesh.forest)
+        num_remotes_ref = Ref{Cint}()
+        remotes_ptr = t8_forest_ghost_get_remotes(mesh.forest, num_remotes_ref)
+        remotes = unsafe_wrap(Array, remotes_ptr, num_remotes_ref[])
+
         ghost_num_trees = t8_forest_ghost_num_trees(mesh.forest)
 
         ghost_remote_first_elem = [num_local_elements +
