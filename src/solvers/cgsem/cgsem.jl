@@ -251,6 +251,11 @@ function analyze(quantity, du, u, t, mesh::P4estMesh{2}, equations, solver::CGSE
                  cache)
     return analyze(quantity, du, u, t, mesh, equations, solver.dg, cache)
 end
+# Analysis quantities that need `semi`, e.g., `AnalysisSurfaceIntegral`
+function analyze(quantity, du, u, t, mesh::P4estMesh{2}, equations, solver::CGSEM,
+                 cache, semi)
+    return analyze(quantity, du, u, t, mesh, equations, solver.dg, cache, semi)
+end
 
 # StepsizeCallback: the DGSEM estimate is used. CGSEM admits a somewhat larger time
 # step since the assembled lumped mass matrix at a shared node is the sum of the
