@@ -8,6 +8,7 @@ See the [system MPI documentation](../docs/src/parallelization.md) for library r
 
 The [GitLab pipeline](../.gitlab-ci.yml) runs validation checks and scaling benchmarks on Otus.
 It starts from the [GitHub workflow](../.github/workflows/hpc.yml), a PR command or the GitLab UI.
+A weekly run on the default branch runs all checks and benchmarks and records the results.
 
 Start a run on GitHub under Actions with `Run workflow` of the `HPC` workflow.
 The inputs take `all` or the listed values joined by `+`, `checks` and `benchmarks` also take `none`.
