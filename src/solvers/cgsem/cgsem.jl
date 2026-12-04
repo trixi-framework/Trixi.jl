@@ -36,7 +36,11 @@ Supported are
   [`VolumeIntegralFluxDifferencing`](@ref) (e.g., with an entropy-conservative
   two-point flux), [`VolumeIntegralPureLGLFiniteVolume`](@ref), and
   [`VolumeIntegralShockCapturingHG`](@ref) blending them; a shared node acts as a
-  merged finite volume subcell in the latter two,
+  merged finite volume subcell in the latter two. The volume integral is expected to
+  be compatible with the weak-form surface integral [`SurfaceIntegralWeakForm`](@ref)
+  required by CGSEM, i.e., to contain the element-boundary term of the weak form
+  (unlike, e.g., [`VolumeIntegralStrongForm`](@ref)). This is not checked, and other
+  volume integrals are untested,
 - weakly imposed boundary conditions as in DGSEM, which are the only place where
   `surface_flux` enters,
 - source terms, which are added before the assembly,
@@ -46,9 +50,7 @@ Supported are
 
 Everything else, e.g., nonconforming meshes and AMR, MPI-parallel meshes, GPU
 backends, parabolic terms, restart files, and the stage limiters of DGSEM, is not
-supported and fails with an error instead of silently running the DGSEM code. The
-volume integral is not checked; volume integrals other than the ones listed above are
-untested.
+supported and fails with an error instead of silently running the DGSEM code.
 
 Since no interface dissipation is present, CGSEM is a central scheme in the interior
 of the domain; [`VolumeIntegralFluxDifferencing`](@ref) with an entropy-conservative
