@@ -55,44 +55,59 @@ flux is recommended for nonlinear problems.
 !!! warning "Experimental code"
     This code is experimental and may change in any future release.
 """
-struct CGSEM{Basis, SurfaceIntegral, VolumeIntegral, DGType <: DGSEM}
-    basis::Basis
-    surface_integral::SurfaceIntegral
-    volume_integral::VolumeIntegral
-    # The DGSEM solver providing the element-local kernels and containers. All
-    # element-local work is delegated to it; the fields above are its components so
-    # that code reading `solver.basis` etc. keeps working.
+struct CGSEM{DGType <: DGSEM}
+    # The DGSEM solver providing the basis, the surface and volume integrals, and the
+    # element-local kernels and containers. All element-local work is delegated to it.
     dg::DGType
+
+    # Inner constructor so that the checks cannot be bypassed
+    function CGSEM(dg::DGSEM)
+        if !(dg.basis isa LobattoLegendreBasis)
+            throw(ArgumentError("CGSEM requires a `LobattoLegendreBasis` since the " *
+                                "nodes must lie on the element faces, " *
+                                "got `$(nameof(typeof(dg.basis)))`"))
+        end
+        if !(dg.surface_integral isa SurfaceIntegralWeakForm)
+            throw(ArgumentError("CGSEM requires a `SurfaceIntegralWeakForm`, " *
+                                "got `$(nameof(typeof(dg.surface_integral)))`"))
+        end
+        if !is_admissible_volume_integral_cgsem(dg.volume_integral)
+            throw(ArgumentError("CGSEM does not support " *
+                                "`$(nameof(typeof(dg.volume_integral)))`; supported are " *
+                                "`VolumeIntegralWeakForm`, " *
+                                "`VolumeIntegralFluxDifferencing`, " *
+                                "`VolumeIntegralPureLGLFiniteVolume`, and " *
+                                "`VolumeIntegralShockCapturingHG` blending them"))
+        end
+        return new{typeof(dg)}(dg)
+    end
 end
 
 # @eval due to @muladd
 @eval Adapt.@adapt_structure(CGSEM)
+
+# Generic code reads `solver.volume_integral`, e.g., to check the performance settings
+# of the DGSEM kernels in `adapt_tuning`. Thus, this property is forwarded to the DGSEM
+# solver `dg`. The basis and the surface integral are not forwarded; CGSEM code reads 
+# them explicitly from `solver.dg`.
+@inline function Base.getproperty(solver::CGSEM, field::Symbol)
+    if field === :volume_integral
+        return getproperty(getfield(solver, :dg), field)
+    else
+        return getfield(solver, field)
+    end
+end
+
+# `hasproperty` uses `propertynames`
+@inline function Base.propertynames(solver::CGSEM, private::Bool = false)
+    return (fieldnames(typeof(solver))..., :volume_integral)
+end
 
 function CGSEM(; RealT = Float64, polydeg::Integer,
                surface_flux = flux_lax_friedrichs,
                volume_integral = VolumeIntegralWeakForm())
     dg = DGSEM(; RealT, polydeg, surface_flux, volume_integral)
     return CGSEM(dg)
-end
-
-function CGSEM(dg::DGSEM)
-    if !(dg.basis isa LobattoLegendreBasis)
-        throw(ArgumentError("CGSEM requires a `LobattoLegendreBasis` since the nodes " *
-                            "must lie on the element faces, " *
-                            "got `$(nameof(typeof(dg.basis)))`"))
-    end
-    if !(dg.surface_integral isa SurfaceIntegralWeakForm)
-        throw(ArgumentError("CGSEM requires a `SurfaceIntegralWeakForm`, " *
-                            "got `$(nameof(typeof(dg.surface_integral)))`"))
-    end
-    if !is_admissible_volume_integral_cgsem(dg.volume_integral)
-        throw(ArgumentError("CGSEM does not support " *
-                            "`$(nameof(typeof(dg.volume_integral)))`; supported are " *
-                            "`VolumeIntegralWeakForm`, `VolumeIntegralFluxDifferencing`, " *
-                            "`VolumeIntegralPureLGLFiniteVolume`, and " *
-                            "`VolumeIntegralShockCapturingHG` blending them"))
-    end
-    return CGSEM(dg.basis, dg.surface_integral, dg.volume_integral, dg)
 end
 
 # CGSEM currently supports weak form, flux differencing, and subcell finite volume
@@ -110,10 +125,12 @@ is_admissible_volume_integral_cgsem(::AbstractVolumeIntegral) = false
 function Base.show(io::IO, solver::CGSEM)
     @nospecialize solver # reduce precompilation time
 
+    (; basis, surface_integral, volume_integral) = solver.dg
+
     print(io, "CGSEM{", real(solver), "}(")
-    print(io, solver.basis)
-    print(io, ", ", solver.surface_integral)
-    print(io, ", ", solver.volume_integral)
+    print(io, basis)
+    print(io, ", ", surface_integral)
+    print(io, ", ", volume_integral)
     print(io, ")")
     return nothing
 end
@@ -124,14 +141,14 @@ function Base.show(io::IO, mime::MIME"text/plain", solver::CGSEM)
     if get(io, :compact, false)
         show(io, solver)
     else
+        (; basis, surface_integral, volume_integral) = solver.dg
         summary_header(io, "CGSEM{" * string(real(solver)) * "}")
-        summary_line(io, "basis", solver.basis)
-        summary_line(io, "surface integral",
-                     solver.surface_integral |> typeof |> nameof)
-        show(increment_indent(io), mime, solver.surface_integral)
-        summary_line(io, "volume integral", solver.volume_integral |> typeof |> nameof)
-        if !(solver.volume_integral isa VolumeIntegralWeakForm)
-            show(increment_indent(io), mime, solver.volume_integral)
+        summary_line(io, "basis", basis)
+        summary_line(io, "surface integral", surface_integral |> typeof |> nameof)
+        show(increment_indent(io), mime, surface_integral)
+        summary_line(io, "volume integral", volume_integral |> typeof |> nameof)
+        if !(volume_integral isa VolumeIntegralWeakForm)
+            show(increment_indent(io), mime, volume_integral)
         end
         summary_footer(io)
     end
