@@ -213,10 +213,32 @@ function calc_volume_integral!(backend::Nothing, du, u, mesh,
     return nothing
 end
 
+# Not all `rhs_hyperbolic!` methods pass the time `t` and the `boundary_conditions`
+# (e.g., for the 1D `TreeMesh`, the parallel 2D `TreeMesh`, and `P4estMeshView`).
+# They are only required to compute the bar states of a `VolumeIntegralSubcellLimiting`
+# used as `volume_integral_stabilized`. Thus, all other stabilized volume integrals
+# are supported without them.
 function calc_volume_integral!(backend::Nothing, du, u, mesh,
                                have_nonconservative_terms, equations,
                                volume_integral::VolumeIntegralAdaptive{<:IndicatorHennemannGassner},
                                dg::DGSEM, cache)
+    if volume_integral.volume_integral_stabilized isa VolumeIntegralSubcellLimiting
+        throw(ArgumentError("`VolumeIntegralSubcellLimiting` as " *
+                            "`volume_integral_stabilized` of `VolumeIntegralAdaptive` " *
+                            "is not supported for $(nameof(typeof(mesh))) in " *
+                            "$(ndims(mesh))D."))
+    end
+
+    return calc_volume_integral!(backend, du, u, mesh,
+                                 have_nonconservative_terms, equations,
+                                 volume_integral, dg, cache,
+                                 nothing, nothing)
+end
+
+function calc_volume_integral!(backend::Nothing, du, u, mesh,
+                               have_nonconservative_terms, equations,
+                               volume_integral::VolumeIntegralAdaptive{<:IndicatorHennemannGassner},
+                               dg::DGSEM, cache, t, boundary_conditions)
     @unpack volume_integral_default, volume_integral_stabilized, indicator = volume_integral
 
     # Calculate a-priori stabilization indicator
@@ -232,6 +254,25 @@ function calc_volume_integral!(backend::Nothing, du, u, mesh,
         check_axes_volume_integrals(mesh, equations, volume_integral, dg, cache)
         check_axes(alpha, (eachelement(dg, cache),))
         check_axes_aux(get_aux_vars(cache), equations, dg, cache)
+    end
+
+    if volume_integral_stabilized isa VolumeIntegralSubcellLimiting
+        limiter = volume_integral_stabilized.limiter
+        # Calculate lambdas and bar states
+        @trixi_timeit timer() "calc_lambdas_bar_states!" calc_lambdas_bar_states!(u, t,
+                                                                                  mesh,
+                                                                                  have_nonconservative_terms,
+                                                                                  equations,
+                                                                                  limiter,
+                                                                                  dg,
+                                                                                  cache,
+                                                                                  boundary_conditions)
+        # Calculate boundaries
+        @trixi_timeit timer() "calc_variable_bounds!" calc_variable_bounds!(u, mesh,
+                                                                            have_nonconservative_terms,
+                                                                            equations,
+                                                                            limiter, dg,
+                                                                            cache)
     end
 
     # These tolerances for "active" shock capturing alpha values are copied
