@@ -74,7 +74,7 @@ for human readability.
   now respect the threading backend selected via `Trixi.set_threading_backend!`. They
   previously always used Polyester.jl, even with the `:serial` or `:static` backends.
   With the `:static` and `:kernelabstractions` backends and multiple threads, results
-  of sums may change at round-off level.
+  of sums may change at round-off level ([#3517]).
 
 #### Deprecated
 
