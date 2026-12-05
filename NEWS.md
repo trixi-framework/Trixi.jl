@@ -69,6 +69,12 @@ for human readability.
   it previously only checked whether the time step is `NaN`. Results of error-based
   adaptive time stepping without MPI change at round-off level and should be faster
   with multiple threads and default settings ([#3510]).
+- Multi-threaded reductions, e.g., for the time step of the `StepsizeCallback`, the
+  `AnalysisCallback`, the `GlmSpeedCallback`, and the bounds checks of subcell limiters,
+  now respect the threading backend selected via `Trixi.set_threading_backend!`. They
+  previously always used Polyester.jl, even with the `:serial` or `:static` backends.
+  With the `:static` and `:kernelabstractions` backends and multiple threads, results
+  of sums may change at round-off level.
 
 #### Deprecated
 

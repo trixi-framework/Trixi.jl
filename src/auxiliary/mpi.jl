@@ -149,12 +149,13 @@ function ode_sum(f::F, ::Nothing, u::AbstractArray) where {F}
     # 2048 entries, so each chunk gets at least that many.
     nchunks = clamp(div(n, 2048), 1, Threads.nthreads())
     s = ode_sum_zero(f, u)
-    # Polyester.jl supports only `isbits` reduction variables (e.g., not `BigFloat`)
+    # The Polyester.jl backend of `@threaded` supports only `isbits` reduction variables
+    # (e.g., not `BigFloat`)
     if !isbits(s)
         return ode_sum_entry(f, u)
     end
     # Reduce over contiguous chunks so that the inner loop can use SIMD instructions.
-    @batch reduction=(+, s) for chunk in 1:nchunks
+    @threaded reduction=(+, s) for chunk in 1:nchunks
         first_index = first(inds) + div((chunk - 1) * n, nchunks)
         last_index = first(inds) + div(chunk * n, nchunks) - 1
         s_chunk = zero(s)

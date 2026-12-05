@@ -206,7 +206,7 @@ function calc_max_scaled_speed(backend::Nothing, u, mesh, constant_speed, equati
     aux = get_aux_vars(cache)
 
     max_scaled_speed = zero(eltype(u))
-    @batch reduction=(max, max_scaled_speed) for element in eachelement(dg, cache)
+    @threaded reduction=(max, max_scaled_speed) for element in eachelement(dg, cache)
         max_lambda = max_scaled_speed_per_element(u, typeof(mesh), constant_speed,
                                                   equations, dg,
                                                   contravariant_vectors,
@@ -251,7 +251,8 @@ function calc_max_scaled_diffusivity(backend::Nothing, u, mesh, constant_diffusi
     aux = get_aux_vars(cache)
 
     max_scaled_diffusivity = zero(eltype(u))
-    @batch reduction=(max, max_scaled_diffusivity) for element in eachelement(dg, cache)
+    @threaded reduction=(max, max_scaled_diffusivity) for element in eachelement(dg,
+                                                                                 cache)
         max_diffusivity_ = max_scaled_diffusivity_per_element(u, typeof(mesh),
                                                               constant_diffusivity,
                                                               equations,
