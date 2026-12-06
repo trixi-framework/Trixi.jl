@@ -71,7 +71,7 @@ for human readability.
   with multiple threads and default settings ([#3510]).
 - `trixi_adapt` now converts the floating point elements of `SVector`s and other
   `SArray`s to the requested real type. Previously, they kept their type, e.g., in
-  user-defined structs adapted to `Float32`.
+  user-defined structs adapted to `Float32` ([#3518]).
 
 #### Deprecated
 
