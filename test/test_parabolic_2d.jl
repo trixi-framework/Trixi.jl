@@ -1528,27 +1528,25 @@ end
     wall_right = radiative_wall(temperature_x((0, 0)), 0.3 * kappa)
     wall_noslip = wall(NoSlip((x, t, equations) -> (0.0, 0.0)), 0.0)
 
-    for gradient_variables in (GradientVariablesPrimitive(), GradientVariablesEntropy())
-        equations_parabolic_radiative = CompressibleNavierStokesDiffusion2D(equations,
-                                                                            mu = 0.01,
-                                                                            Prandtl = 0.72;
-                                                                            gradient_variables)
-        boundary_conditions_parabolic = (; x_neg = wall_left, x_pos = wall_right,
-                                         y_neg = wall_noslip, y_pos = wall_noslip)
-        @test max_abs_rhs_parabolic(mesh_p4est, solver_p4est, equations,
-                                    equations_parabolic_radiative,
-                                    initial_condition_rest_x,
-                                    boundary_conditions_parabolic,
-                                    boundary_condition_slip_wall) < 1.0e-9
+    # Only with the primitive gradient variables (default), the gradients of a linear
+    # temperature are computed exactly. The entropy variables are nonlinear in the
+    # temperature, i.e., the parabolic terms do not vanish exactly for them. Both
+    # gradient variables are tested in "Unit: RadiativeAdiabatic wall boundary condition".
+    boundary_conditions_parabolic = (; x_neg = wall_left, x_pos = wall_right,
+                                     y_neg = wall_noslip, y_pos = wall_noslip)
+    @test max_abs_rhs_parabolic(mesh_p4est, solver_p4est, equations,
+                                equations_parabolic,
+                                initial_condition_rest_x,
+                                boundary_conditions_parabolic,
+                                boundary_condition_slip_wall) < 1.0e-9
 
-        boundary_conditions_parabolic = (; left = wall_left, right = wall_right,
-                                         bottom = wall_noslip, top = wall_noslip)
-        @test max_abs_rhs_parabolic(mesh_dgmulti, solver_dgmulti, equations,
-                                    equations_parabolic_radiative,
-                                    initial_condition_rest_x,
-                                    boundary_conditions_parabolic,
-                                    boundary_condition_slip_wall) < 1.0e-9
-    end
+    boundary_conditions_parabolic = (; left = wall_left, right = wall_right,
+                                     bottom = wall_noslip, top = wall_noslip)
+    @test max_abs_rhs_parabolic(mesh_dgmulti, solver_dgmulti, equations,
+                                equations_parabolic,
+                                initial_condition_rest_x,
+                                boundary_conditions_parabolic,
+                                boundary_condition_slip_wall) < 1.0e-9
 end
 
 @testitem "Parabolic2D: P4estMesh2D: elixir_advection_diffusion_nonperiodic_curved.jl" setup=[
@@ -2058,8 +2056,18 @@ end
     @test_trixi_include(joinpath(EXAMPLES_DIR, "p4est_2d_dgsem",
                                  "elixir_navierstokes_cylinder_bowshock_radiation.jl"),
                         tspan=(0.0, 1e-6),
-                        l2=[0.0, 0.0, 0.0, 0.0],
-                        linf=[0.0, 0.0, 0.0, 0.0])
+                        l2=[
+                            0.0002753458706882528,
+                            0.13342396363566944,
+                            0.20412474750428664,
+                            527.4393543732542
+                        ],
+                        linf=[
+                            0.021520726519656405,
+                            7.728903597831726,
+                            14.40704657986526,
+                            34901.52996153049
+                        ])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)

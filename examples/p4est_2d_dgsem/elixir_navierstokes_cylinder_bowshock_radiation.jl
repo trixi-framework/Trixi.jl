@@ -183,8 +183,7 @@ bc_symmetry_plane = BoundaryConditionNavierStokesWall(Slip(), heat_bc_symmetry_p
 
 # The cylinder wall is modeled as a no-slip wall in radiative equilibrium, i.e.,
 # the heat conducted from the fluid into the wall is radiated away by the wall.
-# The far-field temperature is chosen equal to the freestream temperature such that
-# the wall does not radiate initially.
+# The far-field temperature is chosen equal to the freestream temperature.
 velocity_bc_cylinder = NoSlip((x, t, equations) -> SVector(0.0, 0.0))
 heat_bc_cylinder = RadiativeAdiabatic(emissivity = 0.85, T_far_field = T_inf())
 bc_cylinder = BoundaryConditionNavierStokesWall(velocity_bc_cylinder, heat_bc_cylinder)
