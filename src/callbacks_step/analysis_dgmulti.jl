@@ -103,7 +103,7 @@ function analyze(::Val{:l2_divb}, du, u, t,
     uEltype = eltype(B1)
     l2norm_divB = zero(uEltype)
     local_divB_threaded = [zeros(uEltype, size(B1, 1)) for _ in 1:Threads.maxthreadid()]
-    @batch reduction=(+, l2norm_divB) for e in eachelement(mesh, dg, cache)
+    @threaded reduction=(+, l2norm_divB) for e in eachelement(mesh, dg, cache)
         local_divB = local_divB_threaded[Threads.threadid()]
         compute_local_divergence!(local_divB, e, view.(B, :, e), mesh, dg, cache)
 
@@ -128,7 +128,7 @@ function analyze(::Val{:linf_divb}, du, u, t,
     uEltype = eltype(B1)
     linf_divB = zero(uEltype)
     local_divB_threaded = [zeros(uEltype, size(B1, 1)) for _ in 1:Threads.maxthreadid()]
-    @batch reduction=(max, linf_divB) for e in eachelement(mesh, dg, cache)
+    @threaded reduction=(max, linf_divB) for e in eachelement(mesh, dg, cache)
         local_divB = local_divB_threaded[Threads.threadid()]
         compute_local_divergence!(local_divB, e, view.(B, :, e), mesh, dg, cache)
 

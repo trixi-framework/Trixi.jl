@@ -8430,3 +8430,77 @@ end
         end
     end
 end
+
+@testitem "Unit: @threaded reduction" setup=[Setup, UnitTests] tags=[
+    :misc_part1,
+    :threaded,
+    :kernelabstractions
+] begin
+    function sum_max_threaded(x, s, m)
+        Trixi.@threaded reduction=((+, s), (max, m)) for i in eachindex(x)
+            s += x[i]
+            m = max(m, x[i])
+        end
+        return s, m
+    end
+
+    function min_prod_threaded(x, m, p)
+        Trixi.@threaded reduction=((min, m), (*, p)) for i in eachindex(x)
+            m = min(m, x[i])
+            p *= x[i]
+        end
+        return m, p
+    end
+
+    function max_odd_threaded(x, m)
+        Trixi.@threaded reduction=(max, m) for i in eachindex(x)
+            isodd(i) || continue
+            m = max(m, x[i])
+        end
+        return m
+    end
+
+    # The implementation based on `Threads.@threads` is used by the `:static` and
+    # `:kernelabstractions` backends. Test it also when another backend is selected.
+    let loop = :(for i in eachindex(x)
+                     s += x[i]
+                     m = max(m, x[i])
+                 end)
+        @eval function sum_max_static(x, s, m)
+            $(Trixi._threaded_reduction_static([:+, :max], [:s, :m], loop))
+            return s, m
+        end
+    end
+
+    # Fewer and more iterations than threads, including an empty loop
+    for n in (0, 1, 3, 1_001)
+        x = [1 + 0.5 * sin(i) for i in 1:n]
+        @test all(sum_max_threaded(x, 1.0, 0.5) .≈ (1.0 + sum(x), max(0.5, x...)))
+        @test all(sum_max_static(x, 1.0, 0.5) .≈ (1.0 + sum(x), max(0.5, x...)))
+        @test all(min_prod_threaded(x, 2.0, 3.0) .≈ (min(2.0, x...), 3.0 * prod(x)))
+        @test max_odd_threaded(x, 0.5) == max(0.5, x[1:2:end]...)
+    end
+    @test sum_max_threaded(1:100, 0, 0) === (5050, 100)
+    @test sum_max_static(1:100, 0, 0) === (5050, 100)
+
+    @test Trixi._threaded_reduction_neutral(+, 2.0f0) === 0.0f0
+    @test Trixi._threaded_reduction_neutral(*, 2.0f0) === 1.0f0
+    @test Trixi._threaded_reduction_neutral(max, 2.0) === -Inf
+    @test Trixi._threaded_reduction_neutral(min, 2) === typemax(Int)
+    @test Trixi._threaded_reduction_neutral(Trixi.max, 2.0) === -Inf
+    @test Trixi._threaded_reduction_neutral(Trixi.min, 2.0) === Inf
+
+    @test Trixi._threaded_parse_reduction(:(reduction = (+, s))) == ([:+], [:s])
+    @test Trixi._threaded_parse_reduction(:(reduction = ((max, a), (min, b)))) ==
+          ([:max, :min], [:a, :b])
+    @test_throws ArgumentError Trixi._threaded_parse_reduction(:(foo = (+, s)))
+    @test_throws ArgumentError Trixi._threaded_parse_reduction(:(reduction = s))
+    @test_throws ArgumentError Trixi._threaded_parse_reduction(:(reduction = (-, s)))
+    @test_throws ArgumentError Trixi._threaded_parse_reduction(:(reduction = (+, s[1])))
+    @test_throws ArgumentError Trixi._threaded_reduction_static([:+], [:s],
+                                                                :(for i in 1:2, j in 1:2
+                                                                      s += i * j
+                                                                  end))
+    @test_throws ArgumentError macroexpand(@__MODULE__,
+                                           :(Trixi.@threaded reduction=(+, s) s+=1))
+end
