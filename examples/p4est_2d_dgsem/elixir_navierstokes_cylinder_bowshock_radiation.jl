@@ -120,7 +120,10 @@ end
 
 equations = CompressibleEulerEquations2D(gamma())
 
-prandtl_number() = 0.72
+# temperature-dependence of heat conduction and viscosity is ignored here
+# => Prandtl number is kept constant
+prandtl_number() = 0.72 # [1]
+
 # Pass the specific gas constant of air such that the temperature is given in Kelvin,
 # which is required for the radiative-adiabatic wall below
 equations_parabolic = CompressibleNavierStokesDiffusion2D(equations, mu = mu(),
