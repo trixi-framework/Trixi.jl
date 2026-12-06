@@ -515,10 +515,12 @@ end
 # The radiative heat flux is prescribed as a (nonlinear) heat flux boundary condition.
 # This requires the transformed variables `u_inner` at the boundary node in the
 # `Divergence` stage, which are not yet available for all solvers - in that case, `u_inner = nothing`.
-# Note that computing the wall temperature from the conductive heat flux of the previous
-# stage and imposing it like an `Isothermal` wall is unstable on well-resolved meshes.
+# 
+# Note that the other way, i.e., computing the wall temperature in the `Gradient` stage from the
+# conductive heat flux of the previous stage and imposing it like an `Isothermal` wall is unstable.
 #
 # The BC imposition is the same for both `GradientVariablesPrimitive` and `GradientVariablesEntropy`.
+# The correct variables are coming from `convert_transformed_to_velocity_temperature` for both cases.
 @inline function (boundary_condition::BoundaryConditionNavierStokesWall{<:NoSlip,
                                                                         <:RadiativeAdiabatic})(flux_inner,
                                                                                                u_inner,

@@ -1187,8 +1187,9 @@ function calc_boundary_flux!(cache, u_transformed, t,
                 # parabolic flux dotted with the outward normal direction, see
                 # `prolong2boundaries!`.
                 # TODO: revisit if we want more general boundary treatments.
-                # This assumes the gradient numerical flux at the boundary is the gradient variable,
-                # which is consistent with BR1, LDG.
+                # This interior trace is used directly as the inner value of the
+                # boundary numerical flux, which is consistent with BR1 and LDG.
+                # In the `Gradient` stage, it thus equals `u_inner` below.
                 flux_inner = get_node_vars(boundaries.u, equations_parabolic, dg,
                                            node_index, boundary_index)
 

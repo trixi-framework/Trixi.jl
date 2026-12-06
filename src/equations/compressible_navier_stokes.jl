@@ -165,7 +165,8 @@ function RadiativeAdiabatic(; emissivity = 1, T_far_field = 0,
 end
 
 # Normal heat flux `kappa * dT/dn` for the outward unit normal `n` of the fluid domain.
-# The heat flux radiated away by the wall leaves the fluid and enters with a negative sign.
+# The heat flux radiated away by the wall leaves the fluid (this is the adiabatic assumption)
+# and thus a negative sign is required to get the correct sign of the heat flux into the wall.
 @inline function normal_heat_flux_radiative(T_wall, heat_bc::RadiativeAdiabatic)
     (; eps_times_sigma, T_far_field4) = heat_bc
     return -eps_times_sigma * (T_wall^4 - T_far_field4)
