@@ -48,6 +48,10 @@ for human readability.
   on `DGMultiMesh` ([#3324]).
 
 #### Changed
+- Creating a semidiscretization on a `P4estMeshView` of a nonconforming parent mesh
+  throws an `ArgumentError` instead of using the mortars of the parent mesh with the
+  element indices of the view, which could lead to wrong results or out-of-bounds
+  accesses ([#3513]).
 - Fixes non-periodic boundary conditions for `FDSBP` solvers on `TreeMesh{1}` and
   `TreeMesh{2}`, which failed with a `MethodError` since v0.15.7 ([#3490]).
 - `SurfaceIntegralUpwind(splitting)` now returns the equivalent
