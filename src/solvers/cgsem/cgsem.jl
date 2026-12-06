@@ -41,6 +41,9 @@ Supported are
 - weakly imposed boundary conditions as in DGSEM, which are the only place where
   `surface_flux` enters,
 - source terms, which are added before the assembly,
+- auxiliary variables (see [`nauxvariables`](@ref)) of the hyperbolic terms, passed as
+  `aux_field` to the [`SemidiscretizationHyperbolic`](@ref) and evaluated at the nodes of
+  each element,
 - parabolic terms of a [`SemidiscretizationHyperbolicParabolic`](@ref) with
   [`ParabolicFormulationBassiRebay1`](@ref) and parabolic source terms (see below),
 - the [`AnalysisCallback`](@ref), the [`StepsizeCallback`](@ref) (hyperbolic time step
@@ -184,6 +187,12 @@ function create_cache_parabolic(mesh::P4estMesh{2},
                                 solver::CGSEM, n_elements, uEltype)
     return create_cache_parabolic(mesh, equations_hyperbolic, solver.dg, n_elements,
                                   uEltype)
+end
+
+# The auxiliary variables are stored element-locally as for DGSEM. The interface values
+# are filled as well but not used, since CGSEM does not compute interface fluxes.
+function init_aux_vars(mesh::P4estMesh{2}, equations, solver::CGSEM, cache, aux_field)
+    return init_aux_vars(mesh, equations, solver.dg, cache, aux_field)
 end
 
 function compute_coefficients!(backend::Nothing, u, func, t, mesh::P4estMesh{2},

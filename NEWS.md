@@ -49,6 +49,9 @@ for human readability.
   `examples/p4est_2d_cgsem/` ([#3469], [#3470]).
 - The experimental solver `CGSEM` now supports equations with nonconservative terms,
   e.g., the ideal GLM-MHD equations together with the `GlmSpeedCallback` ([#3514]).
+- The experimental solver `CGSEM` now supports auxiliary variables of the hyperbolic
+  terms, passed via the keyword argument `aux_field` of `SemidiscretizationHyperbolic`
+  ([#3515]).
 
 #### Changed
 - Creating a semidiscretization on a `P4estMeshView` of a nonconforming parent mesh
