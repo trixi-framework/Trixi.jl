@@ -201,7 +201,7 @@ semi = SemidiscretizationHyperbolicParabolic(mesh, (equations, equations_parabol
 ###############################################################################
 # Semidiscretization & callbacks
 
-tspan = (0.0, 2e-2) # [s]
+tspan = (0.0, 1e-2) # [s]
 ode = semidiscretize(semi, tspan)
 
 summary_callback = SummaryCallback()
@@ -262,5 +262,5 @@ callbacks = CallbackSet(summary_callback,
 # Run the simulation
 
 sol = solve(ode, SSPRK43(; thread = Trixi.Threaded());
-            dt = 1e-8, abstol = 1e-4, reltol = 1e-4,
+            dt = 5e-9, abstol = 1e-3, reltol = 1e-4,
             ode_default_options()..., callback = callbacks);
