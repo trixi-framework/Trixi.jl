@@ -173,6 +173,39 @@ end
                                          RealT = typeof(parent_mesh).parameters[3])
 end
 
+@testitem "P4estMeshView: nonconforming parent mesh" setup=[Setup, P4estMesh2D] tags=[:p4est_part1] begin
+    mesh = P4estMesh((2, 2), polydeg = 3,
+                     coordinates_min = (-1.0, -1.0), coordinates_max = (1.0, 1.0),
+                     periodicity = true, initial_refinement_level = 1)
+    equations = LinearScalarAdvectionEquation2D(1.0, 1.0)
+    solver = DGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs)
+
+    # A view of a conforming parent mesh is fine
+    mesh_view = P4estMeshView(mesh, [1, 2])
+    cache_view = Trixi.create_cache_hyperbolic(mesh_view, equations, solver,
+                                               nothing, Float64)
+    @test Trixi.nmortars(cache_view.mortars) == 0
+
+    # Refine the quadrant at the origin of each tree once
+    function refine_fn(p4est, which_tree, quadrant)
+        quadrant_obj = unsafe_load(quadrant)
+        if quadrant_obj.x == 0 && quadrant_obj.y == 0 && quadrant_obj.level < 2
+            return Cint(1)
+        else
+            return Cint(0)
+        end
+    end
+    refine_fn_c = @cfunction(refine_fn, Cint,
+                             (Ptr{Trixi.p4est_t}, Ptr{Trixi.p4est_topidx_t},
+                              Ptr{Trixi.p4est_quadrant_t}))
+    Trixi.refine_p4est!(mesh.p4est, false, refine_fn_c, C_NULL)
+
+    mesh_view = P4estMeshView(mesh, [1, 2])
+    message = "`P4estMeshView` requires a conforming parent mesh"
+    @test_throws message Trixi.create_cache_hyperbolic(mesh_view, equations, solver,
+                                                       nothing, Float64)
+end
+
 @testitem "P4estMesh2D: elixir_advection_basic.jl (initial_refinement_level=0)" setup=[
     Setup,
     P4estMesh2D
