@@ -358,6 +358,16 @@ function Adapt.adapt_storage(::TrixiAdaptor{<:Any, RealT},
     return StaticArrays.similar_type(x, RealT)(x)
 end
 
+# Adapt.jl defines `adapt_structure` for `SArray`s, which adapts each element
+# separately and never reaches the `adapt_storage` method above. Thus, floating
+# point elements would keep their type, see
+# https://github.com/trixi-framework/Trixi.jl/issues/3508
+function Adapt.adapt_structure(::TrixiAdaptor{<:Any, RealT},
+                               x::StaticArrays.SArray{S, T}) where {RealT, S,
+                                                                    T <: AbstractFloat}
+    return StaticArrays.similar_type(x, RealT)(x)
+end
+
 # 2. Handling of Arrays
 function Adapt.adapt_storage(::TrixiAdaptor{Storage, RealT},
                              x::AbstractArray{T}) where {Storage, RealT,

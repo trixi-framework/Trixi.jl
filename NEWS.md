@@ -69,6 +69,9 @@ for human readability.
   it previously only checked whether the time step is `NaN`. Results of error-based
   adaptive time stepping without MPI change at round-off level and should be faster
   with multiple threads and default settings ([#3510]).
+- `trixi_adapt` now converts the floating point elements of `SVector`s and other
+  `SArray`s to the requested real type. Previously, they kept their type, e.g., in
+  user-defined structs adapted to `Float32`.
 
 #### Deprecated
 

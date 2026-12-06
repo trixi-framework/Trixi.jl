@@ -6436,6 +6436,37 @@ end
                                                       coupling_converter)
 end
 
+@testitem "Unit: trixi_adapt of StaticArrays" setup=[Setup, UnitTests] tags=[:misc_part1] begin
+    # https://github.com/trixi-framework/Trixi.jl/issues/3508
+    using Adapt: Adapt
+    using Trixi: SMatrix, MVector
+    v = SVector(1.0, 2.0)
+    v32 = @inferred trixi_adapt(Array, Float32, v)
+    @test v32 isa SVector{2, Float32}
+    @test v32 == v
+    @test (@inferred trixi_adapt(Array, Float64, SVector(1.0f0))) isa SVector{1, Float64}
+    @test trixi_adapt(Array, Float32, SMatrix{2, 2}(1.0, 2.0, 3.0, 4.0)) isa
+          SMatrix{2, 2, Float32}
+    @test trixi_adapt(Array, Float32, MVector(1.0, 2.0)) isa MVector{2, Float32}
+
+    # Non-floating point elements are not converted
+    @test trixi_adapt(Array, Float32, SVector(1, 2)) === SVector(1, 2)
+
+    # Arrays of `SVector`s and `SVector`s in user-defined structs
+    @test eltype(trixi_adapt(Array, Float32, [v, v])) == SVector{2, Float32}
+    struct SetupWithSVector{V, RealT}
+        center::V
+        radius::RealT
+    end
+    function Adapt.adapt_structure(to::Trixi.TrixiAdaptor{<:Any, RealT},
+                                   setup::SetupWithSVector) where {RealT}
+        return SetupWithSVector(Adapt.adapt(to, setup.center),
+                                convert(RealT, setup.radius))
+    end
+    setup32 = trixi_adapt(Array, Float32, SetupWithSVector(SVector(0.0, 2000.0), 2000.0))
+    @test setup32 isa SetupWithSVector{SVector{2, Float32}, Float32}
+end
+
 @testitem "Unit: trixi_adapt and semidiscretize" setup=[Setup, UnitTests] tags=[:misc_part1] begin
     # Backend to check the defaults of GPU backends without a GPU.
     # `KernelAbstractions.GPU` is deprecated in KernelAbstractions.jl v0.10.
