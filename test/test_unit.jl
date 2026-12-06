@@ -1496,11 +1496,13 @@ end
         equations_parabolic = LaplaceDiffusion2D(0.1, equations)
         flux_inner = SVector(1.0, 2.0, 3.0, 4.0)
         for operator_type in (Trixi.Gradient(), Trixi.Divergence())
-            @test boundary_condition_do_nothing(flux_inner, u, outward_direction, x, t,
+            @test boundary_condition_do_nothing(flux_inner, u, nothing,
+                                                outward_direction, x, t,
                                                 operator_type, equations_parabolic) ==
                   flux_inner
-            @test boundary_condition_do_nothing(flux_inner, nothing, orientation,
-                                                direction, x, t, operator_type,
+            @test boundary_condition_do_nothing(flux_inner, nothing, nothing,
+                                                orientation, direction, x, t,
+                                                operator_type,
                                                 equations_parabolic) == flux_inner
         end
 
@@ -7110,17 +7112,17 @@ end
 
         boundary_value(x, t, equations) = SVector(x[1] + t)
         boundary_condition = BoundaryConditionDirichlet(boundary_value)
-        @test boundary_condition(flux_inner, u, aux, normal_direction, x, t,
+        @test boundary_condition(flux_inner, u, nothing, aux, normal_direction, x, t,
                                  Trixi.Gradient(), equations_parabolic) ≈ SVector(0.6)
-        @test boundary_condition(flux_inner, u, aux, normal_direction, x, t,
+        @test boundary_condition(flux_inner, u, nothing, aux, normal_direction, x, t,
                                  Trixi.Divergence(), equations_parabolic) == flux_inner
 
         # The prescribed normal flux is scaled by `norm(normal_direction)`
         boundary_normal_flux(x, t, equations) = SVector(x[2] - t)
         boundary_condition = BoundaryConditionNeumann(boundary_normal_flux)
-        @test boundary_condition(flux_inner, u, aux, normal_direction, x, t,
+        @test boundary_condition(flux_inner, u, nothing, aux, normal_direction, x, t,
                                  Trixi.Gradient(), equations_parabolic) == flux_inner
-        @test boundary_condition(flux_inner, u, aux, normal_direction, x, t,
+        @test boundary_condition(flux_inner, u, nothing, aux, normal_direction, x, t,
                                  Trixi.Divergence(), equations_parabolic) ≈ SVector(-0.6)
     end
 end
@@ -7242,17 +7244,17 @@ end
     # gradients or fluxes
     equations_parabolic = LaplaceDiffusion3D(0.1, equations)
     flux_inner = SVector(5.0)
-    @test boundary_condition_do_nothing(flux_inner, u, outward_direction, x, t,
+    @test boundary_condition_do_nothing(flux_inner, u, nothing, outward_direction, x, t,
                                         Trixi.Gradient(), equations_parabolic) ==
           flux_inner
-    @test boundary_condition_do_nothing(flux_inner, nothing, outward_direction, x, t,
-                                        Trixi.Divergence(), equations_parabolic) ==
+    @test boundary_condition_do_nothing(flux_inner, nothing, nothing, outward_direction,
+                                        x, t, Trixi.Divergence(), equations_parabolic) ==
           flux_inner
-    @test boundary_condition_do_nothing(flux_inner, u, aux, outward_direction, x, t,
-                                        Trixi.Gradient(), equations_parabolic) ==
+    @test boundary_condition_do_nothing(flux_inner, u, nothing, aux, outward_direction,
+                                        x, t, Trixi.Gradient(), equations_parabolic) ==
           flux_inner
-    @test boundary_condition_do_nothing(flux_inner, u, aux, outward_direction, x, t,
-                                        Trixi.Divergence(), equations_parabolic) ==
+    @test boundary_condition_do_nothing(flux_inner, u, nothing, aux, outward_direction,
+                                        x, t, Trixi.Divergence(), equations_parabolic) ==
           flux_inner
 
     # A constant state is preserved for a constant velocity

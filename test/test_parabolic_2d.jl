@@ -36,8 +36,8 @@ end
 
     # test "do nothing" BC just returns first argument
     for operator_type in (Trixi.Gradient(), Trixi.Divergence())
-        @test boundary_condition_do_nothing(u0, u0, SVector(1.0, 0.0), SVector(0.0, 0.0),
-                                            0.0, operator_type,
+        @test boundary_condition_do_nothing(u0, u0, nothing, SVector(1.0, 0.0),
+                                            SVector(0.0, 0.0), 0.0, operator_type,
                                             semi.equations_parabolic) == u0
     end
 

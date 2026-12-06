@@ -494,13 +494,13 @@ end
 
     # Same as `BoundaryConditionDirichlet(initial_condition)` but as a plain function,
     # which `calc_boundary_flux!` must specialize on (see the type parameter `BC`)
-    function boundary_condition_function(flux_inner, u_inner,
+    function boundary_condition_function(flux_inner, u_inner, gradients_inner,
                                          normal_direction::AbstractVector, x, t,
                                          operator_type::Trixi.Gradient,
                                          equations_parabolic)
         return initial_condition_eriksson_johnson(x, t, equations_parabolic)
     end
-    function boundary_condition_function(flux_inner, u_inner,
+    function boundary_condition_function(flux_inner, u_inner, gradients_inner,
                                          normal_direction::AbstractVector, x, t,
                                          operator_type::Trixi.Divergence,
                                          equations_parabolic)
