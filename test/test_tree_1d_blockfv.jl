@@ -91,6 +91,78 @@ end
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
 end
 
+@testitem "BlockFV 1D: elixir_euler_fvO2.jl" setup=[Setup, TreeMesh1DBlockFV] tags=[:tree_part1] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_euler_fvO2.jl"),
+                        l2=[
+                            0.00011202747933756509,
+                            0.0001544525768409134,
+                            0.00030499224382692265
+                        ],
+                        linf=[
+                            0.00027341716469075905,
+                            0.0002796241338514083,
+                            0.0004802617931396469
+                        ])
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+end
+
+@testitem "BlockFV 1D: elixir_euler_fvO2.jl with n_nodes=1" setup=[
+    Setup,
+    TreeMesh1DBlockFV
+] tags=[:tree_part1] begin
+    #covers the single-cell surface reconstruction n_nodes=1 case
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_euler_fvO2.jl"),
+                        n_nodes=1,
+                        tspan=(0.0, 0.1))
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+end
+
+@testitem "BlockFV 1D: elixir_euler_fvO2.jl with reconstruction_O2_inner" setup=[
+    Setup,
+    TreeMesh1DBlockFV
+] tags=[:tree_part1] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_euler_fvO2.jl"),
+                        reconstruction_mode=reconstruction_O2_inner,
+                        tspan=(0.0, 0.5))
+    @test solver.volume_integral isa VolumeIntegralFiniteVolumeO2
+    @test solver.volume_integral.reconstruction_mode === reconstruction_O2_inner
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+end
+
+@testitem "BlockFV 1D: elixir_euler_fvO2.jl multi-block equivalence" setup=[
+    Setup,
+    TreeMesh1DBlockFV
+] tags=[:tree_part1] begin
+    # BlockFV with O2 reconstruction must make 2 blocks of 4 cells identical to a block of 8 cells.
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_euler_fvO2.jl"),
+                        n_nodes=8,
+                        initial_refinement_level=3,
+                        tspan=(0.0, 0.5))
+    res1 = analysis_callback(sol)
+
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_euler_fvO2.jl"),
+                        n_nodes=4,
+                        initial_refinement_level=4,
+                        tspan=(0.0, 0.5))
+    res2 = analysis_callback(sol)
+
+    @test res1.l2 ≈ res2.l2
+    @test res1.linf ≈ res2.linf
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+end
+
+@testitem "BlockFV 1D: elixir_euler_fvO2.jl (convergence)" setup=[
+    Setup,
+    TreeMesh1DBlockFV
+] tags=[:tree_part1] begin
+    using Trixi: convergence_test
+    eocs, _ = convergence_test(@__MODULE__, joinpath(EXAMPLES_DIR, "elixir_euler_fvO2.jl"),
+                               3)
+    mean_convergence = Trixi.calc_mean_convergence(eocs)
+    @test isapprox(mean_convergence[:l2], [2.0, 2.0, 2.0], rtol = 0.05)
+    @test isapprox(mean_convergence[:linf], [2.0, 2.0, 2.0], rtol = 0.05)
+end
+
 @testitem "BlockFV 1D: UniformFiniteVolumeBasis and VolumeIntegralFiniteVolume" setup=[Setup] tags=[:tree_part1] begin
     basis = UniformFiniteVolumeBasis(4)
     @test Trixi.polydeg(basis) == 0
@@ -100,4 +172,12 @@ end
                       integral)
     @test_nowarn show(IOContext(IOBuffer(), :compact => false), MIME"text/plain"(),
                       integral)
+
+    integral_o2 = VolumeIntegralFiniteVolumeO2(4, flux_lax_friedrichs;
+                                               reconstruction_mode = reconstruction_O2_full)
+    @test integral_o2.reconstruction_mode === reconstruction_O2_full
+    @test_nowarn show(IOContext(IOBuffer(), :compact => true), MIME"text/plain"(),
+                      integral_o2)
+    @test_nowarn show(IOContext(IOBuffer(), :compact => false), MIME"text/plain"(),
+                      integral_o2)
 end
