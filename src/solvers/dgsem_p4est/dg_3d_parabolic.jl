@@ -1083,7 +1083,7 @@ end
 # The type parameter `BC` forces Julia to specialize on `boundary_condition_parabolic`.
 # Otherwise, Julia v1.10 and v1.11 cannot infer the call of `boundary_condition_parabolic`
 # with the splatted auxiliary variables below, which allocates (see JuliaLang/julia#58070).
-function calc_boundary_flux!(cache, t,
+function calc_boundary_flux!(cache, u_transformed, t,
                              boundary_condition_parabolic::BC, # works with Dict types
                              boundary_condition_indices,
                              operator_type, mesh::P4estMesh{3},
@@ -1101,6 +1101,7 @@ function calc_boundary_flux!(cache, t,
     @boundscheck begin
         check_axes(boundaries, equations_parabolic, dg, cache)
         check_axes(cache.elements, equations_parabolic, dg, cache)
+        check_axes(u_transformed, mesh, equations_parabolic, dg, cache)
         check_axes_surface_flux_values(surface_flux_values, mesh,
                                        equations_parabolic, dg, cache)
         check_axes_aux(aux, equations_parabolic, dg, cache)
@@ -1131,20 +1132,27 @@ function calc_boundary_flux!(cache, t,
 
             for j in eachnode(dg)
                 for i in eachnode(dg)
-                    # Extract solution data from boundary container
-                    u_inner = get_node_vars(boundaries.u, equations_parabolic, dg,
-                                            i, j, boundary_index)
+                    # Extract data from the boundary container. In the `Gradient` stage,
+                    # this is the transformed solution. In the `Divergence` stage, this is
+                    # the parabolic flux dotted with the outward normal direction, see
+                    # `prolong2boundaries!`.
+                    # TODO: revisit if we want more general boundary treatments.
+                    # This assumes the gradient numerical flux at the boundary is the gradient variable,
+                    # which is consistent with BR1, LDG.
+                    flux_inner = get_node_vars(boundaries.u, equations_parabolic, dg,
+                                               i, j, boundary_index)
+
+                    # The transformed solution at the boundary node is passed in both
+                    # stages, e.g., for boundary conditions prescribing a state-dependent
+                    # normal flux in the `Divergence` stage.
+                    u_inner = get_node_vars(u_transformed, equations_parabolic, dg,
+                                            i_node, j_node, k_node, element)
 
                     # Outward-pointing normal direction (not normalized)
                     normal_direction = get_normal_direction(direction_index,
                                                             contravariant_vectors,
                                                             i_node, j_node, k_node,
                                                             element)
-
-                    # TODO: revisit if we want more general boundary treatments.
-                    # This assumes the gradient numerical flux at the boundary is the gradient variable,
-                    # which is consistent with BR1, LDG.
-                    flux_inner = u_inner
 
                     # Coordinates at boundary node
                     x = get_node_coords(node_coordinates, equations_parabolic, dg,

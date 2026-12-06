@@ -40,8 +40,17 @@ for human readability.
 - `ParabolicFormulationLocalDG` is now supported for `DGMulti` solvers, i.e., the
   alternating one-sided LDG fluxes for the gradient and the divergence are available
   on `DGMultiMesh` ([#3324]).
+- The new thermal boundary condition `RadiativeAdiabatic` for
+  `BoundaryConditionNavierStokesWall` models no-slip walls in radiative equilibrium,
+  i.e., walls radiating away all the heat conducted into them as for objects in
+  hypersonic flows, for `CompressibleNavierStokesDiffusion2D` on two-dimensional
+  `P4estMesh`es (CPU only) and `DGMultiMesh`es.
 
 #### Changed
+- Parabolic boundary conditions on `P4estMesh`es (CPU) now receive the transformed
+  solution at the boundary node as `u_inner` also in the `Divergence` stage, as on
+  `DGMultiMesh`es, instead of the normal parabolic flux, which is still passed as
+  `flux_inner`. On GPUs, `u_inner` is `nothing` in the `Divergence` stage.
 - Creating a semidiscretization on a `P4estMeshView` of a nonconforming parent mesh
   throws an `ArgumentError` instead of using the mortars of the parent mesh with the
   element indices of the view, which could lead to wrong results or out-of-bounds
