@@ -40,6 +40,11 @@ for human readability.
 - `ParabolicFormulationLocalDG` is now supported for `DGMulti` solvers, i.e., the
   alternating one-sided LDG fluxes for the gradient and the divergence are available
   on `DGMultiMesh` ([#3324]).
+- The new thermal boundary condition `RadiativeAdiabatic` for
+  `BoundaryConditionNavierStokesWall` models no-slip walls in radiative equilibrium,
+  i.e., walls radiating away all the heat conducted into them as for objects in
+  hypersonic flows, for `CompressibleNavierStokesDiffusion2D` on `P4estMesh{2}` and
+  `DGMultiMesh`.
 
 #### Changed
 - Fixes non-periodic boundary conditions for `FDSBP` solvers on `TreeMesh{1}` and

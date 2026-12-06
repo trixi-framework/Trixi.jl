@@ -102,6 +102,74 @@ struct Adiabatic{F}
     boundary_value_normal_flux_function::F # normal heat flux kappa * dT/dn
 end
 
+@doc raw"""
+    RadiativeAdiabatic(; emissivity = 1, T_far_field = 0,
+                       stefan_boltzmann = 5.670374419e-8)
+
+Radiative-adiabatic ("radiation-adiabatic") thermal boundary condition for use with
+[`BoundaryConditionNavierStokesWall`](@ref) and the [`NoSlip`](@ref) velocity boundary
+condition. It models a wall which radiates away all the heat conducted from the fluid
+into the wall, i.e., no heat is conducted into the interior of the wall.
+This is the main mechanism of heat removal from the surfaces of objects in hypersonic
+flows, e.g., reentry vehicles.
+The wall is in radiative equilibrium if the conductive heat flux ``q_w`` from the fluid
+into the wall equals the heat flux radiated away by the wall, i.e.,
+```math
+q_w = -\kappa \frac{\partial T}{\partial n}\bigg|_w = \epsilon \sigma (T_w^4 - T_\infty^4),
+```
+where ``\kappa`` is the thermal conductivity of the fluid, ``n`` is the outward unit normal
+of the fluid domain, ``T_w`` is the wall temperature, ``\epsilon`` is the emissivity of the
+gray body wall, ``\sigma`` is the Stefan-Boltzmann constant, and ``T_\infty`` is the
+far-field temperature of the surroundings to which the wall radiates.
+In steady state, the wall temperature is the radiation-adiabatic temperature.
+
+The boundary condition is imposed weakly as a (nonlinear) heat flux boundary condition:
+As for [`Adiabatic`](@ref), the temperature at the wall is taken from the interior
+for the computation of the gradients. In the divergence of the parabolic fluxes,
+the normal heat flux ``\kappa \partial T / \partial n = -\epsilon \sigma (T_w^4 - T_\infty^4)``
+is prescribed, where the wall temperature ``T_w`` is the temperature of the fluid at the
+boundary node. Thus, temperature jumps at the wall as for rarefied gases are not considered.
+The radiation is assumed to leave the domain, which is only correct for convex surfaces,
+i.e., surfaces that do not see themselves (no view factors).
+
+The parameters `emissivity`, `T_far_field`, and `stefan_boltzmann` must be given in units
+consistent with the temperature ``T = p / (R \rho)`` of the equations. For the default
+value of the Stefan-Boltzmann constant in SI units (W m⁻² K⁻⁴), the temperature must be
+in Kelvin, i.e., the specific gas constant `R` of the equations must be given in J kg⁻¹ K⁻¹.
+
+!!! note
+    The wall temperature is required in the divergence of the parabolic fluxes. Currently,
+    this boundary condition is only implemented for [`P4estMesh{2}`](@ref) on CPUs.
+
+## References
+See Chapter 3 and in particular equations (3.12) to (3.14) in
+
+- Hirschel (2015).
+  Basics of Aerothermodynamics, 2nd Edition.
+  [DOI: 10.1007/978-3-319-14373-6](https://doi.org/10.1007/978-3-319-14373-6)
+"""
+struct RadiativeAdiabatic{RealT <: Real}
+    eps_times_sigma::RealT # emissivity times the Stefan-Boltzmann constant
+    T_far_field4::RealT # fourth power of the far-field temperature
+end
+
+function RadiativeAdiabatic(; emissivity = 1, T_far_field = 0,
+                            stefan_boltzmann = 5.670374419e-8)
+    RealT = float(promote_type(typeof(emissivity), typeof(T_far_field),
+                               typeof(stefan_boltzmann)))
+    eps_times_sigma = convert(RealT, emissivity) * convert(RealT, stefan_boltzmann)
+    T_far_field4 = convert(RealT, T_far_field)^4
+
+    return RadiativeAdiabatic{RealT}(eps_times_sigma, T_far_field4)
+end
+
+# Normal heat flux `kappa * dT/dn` for the outward unit normal `n` of the fluid domain.
+# The heat flux radiated away by the wall leaves the fluid and enters with a negative sign.
+@inline function normal_heat_flux_radiative(T_wall, heat_bc::RadiativeAdiabatic)
+    (; eps_times_sigma, T_far_field4) = heat_bc
+    return -eps_times_sigma * (T_wall^4 - T_far_field4)
+end
+
 """
 `GradientVariablesPrimitive` is a gradient variable type parameter for the [`CompressibleNavierStokesDiffusion1D`](@ref),
 [`CompressibleNavierStokesDiffusion2D`](@ref), and [`CompressibleNavierStokesDiffusion3D`](@ref).

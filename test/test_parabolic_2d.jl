@@ -1402,7 +1402,7 @@ end
     @test max_abs_rhs_parabolic(semi) < 1.0e-9
 end
 
-@testitem "Parabolic2D: P4estMesh2D/DGMulti: Neumann and adiabatic wall BCs (linear solution)" setup=[
+@testitem "Parabolic2D: P4estMesh2D/DGMulti: Neumann, adiabatic, and radiative wall BCs (linear solution)" setup=[
     Setup,
     Parabolic2D
 ] tags=[:parabolic_part1] begin
@@ -1503,6 +1503,49 @@ end
                                          top = wall(velocity_bc, -0.2 * kappa))
         @test max_abs_rhs_parabolic(mesh_dgmulti, solver_dgmulti, equations,
                                     equations_parabolic, initial_condition_rest,
+                                    boundary_conditions_parabolic,
+                                    boundary_condition_slip_wall) < 1.0e-9
+    end
+
+    # Fluid at rest with a linear temperature in x-direction and radiative-adiabatic
+    # walls at x = -1 and x = 0. The far-field temperatures are chosen such that the
+    # radiated heat fluxes balance the conductive heat fluxes `kappa * dT/dn` of the
+    # linear solution, i.e., `kappa * dT/dn = -eps_times_sigma * (T_w^4 - T_far^4)`.
+    temperature_x(x) = 2 + 0.3 * x[1]
+    function initial_condition_rest_x(x, t, equations)
+        return prim2cons(SVector(1, 0, 0, R * temperature_x(x)), equations)
+    end
+    emissivity = 0.5
+    stefan_boltzmann = 1.0
+    eps_times_sigma = emissivity * stefan_boltzmann
+    function radiative_wall(T_wall, normal_heat_flux)
+        T_far_field = (T_wall^4 + normal_heat_flux / eps_times_sigma)^(1 / 4)
+        heat_bc = RadiativeAdiabatic(; emissivity, T_far_field, stefan_boltzmann)
+        return BoundaryConditionNavierStokesWall(NoSlip((x, t, equations) -> (0.0, 0.0)),
+                                                 heat_bc)
+    end
+    wall_left = radiative_wall(temperature_x((-1, 0)), -0.3 * kappa)
+    wall_right = radiative_wall(temperature_x((0, 0)), 0.3 * kappa)
+    wall_noslip = wall(NoSlip((x, t, equations) -> (0.0, 0.0)), 0.0)
+
+    for gradient_variables in (GradientVariablesPrimitive(), GradientVariablesEntropy())
+        equations_parabolic_radiative = CompressibleNavierStokesDiffusion2D(equations,
+                                                                            mu = 0.01,
+                                                                            Prandtl = 0.72;
+                                                                            gradient_variables)
+        boundary_conditions_parabolic = (; x_neg = wall_left, x_pos = wall_right,
+                                         y_neg = wall_noslip, y_pos = wall_noslip)
+        @test max_abs_rhs_parabolic(mesh_p4est, solver_p4est, equations,
+                                    equations_parabolic_radiative,
+                                    initial_condition_rest_x,
+                                    boundary_conditions_parabolic,
+                                    boundary_condition_slip_wall) < 1.0e-9
+
+        boundary_conditions_parabolic = (; left = wall_left, right = wall_right,
+                                         bottom = wall_noslip, top = wall_noslip)
+        @test max_abs_rhs_parabolic(mesh_dgmulti, solver_dgmulti, equations,
+                                    equations_parabolic_radiative,
+                                    initial_condition_rest_x,
                                     boundary_conditions_parabolic,
                                     boundary_condition_slip_wall) < 1.0e-9
     end
@@ -2002,6 +2045,21 @@ end
                         # errors are pure roundoff noise that is not reproduced bitwise.
                         # Thus, relax the error tolerances.
                         atol=1e-10)
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
+end
+
+@testitem "Parabolic2D: P4estMesh2D: elixir_navierstokes_cylinder_bowshock_radiation.jl" setup=[
+    Setup,
+    Parabolic2D
+] tags=[:parabolic_part2] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "p4est_2d_dgsem",
+                                 "elixir_navierstokes_cylinder_bowshock_radiation.jl"),
+                        tspan=(0.0, 1e-6),
+                        l2=[0.0, 0.0, 0.0, 0.0],
+                        linf=[0.0, 0.0, 0.0, 0.0])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
