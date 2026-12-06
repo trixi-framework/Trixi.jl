@@ -514,7 +514,7 @@ end
 
 # The radiative heat flux is prescribed as a (nonlinear) heat flux boundary condition.
 # This requires the transformed variables `u_inner` at the boundary node in the
-# `Divergence` stage, which are not available for all solvers (e.g., `u_inner = nothing`).
+# `Divergence` stage, which are not yet available for all solvers - in that case, `u_inner = nothing`.
 # Note that computing the wall temperature from the conductive heat flux of the previous
 # stage and imposing it like an `Isothermal` wall is unstable on well-resolved meshes.
 #
@@ -531,8 +531,8 @@ end
     _, _, T_wall = convert_transformed_to_velocity_temperature(u_inner, equations)
 
     # `flux_inner` is the parabolic flux dotted with `normal`, which need not be a
-    # unit vector (it includes the surface scaling on curvilinear meshes). Thus, the
-    # prescribed normal heat flux must be scaled by `norm(normal)` as well.
+    # unit vector (it includes the surface scaling on curvilinear meshes).
+    # Thus, the prescribed normal heat flux must be scaled by `norm(normal)` as well.
     normal_heat_flux = normal_heat_flux_radiative(T_wall,
                                                   boundary_condition.boundary_condition_heat_flux) *
                        norm(normal)
