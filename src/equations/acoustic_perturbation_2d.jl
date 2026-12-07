@@ -68,6 +68,17 @@ function AcousticPerturbationEquations2D(; v_mean_global::NTuple{2, <:Real},
                                            rho_mean_global)
 end
 
+# Together with our specialization of `Adapt.adapt_structure`,
+# this allows to move semidiscretizations and their components including
+# the equations to GPUs and adapt the floating point type, e.g.,
+# to `Float32` to improve performance on GPUs.
+function Base.similar(equations::AcousticPerturbationEquations2D,
+                      ::Type{NewRealT}) where {NewRealT}
+    return AcousticPerturbationEquations2D(SVector{2, NewRealT}(equations.v_mean_global),
+                                           convert(NewRealT, equations.c_mean_global),
+                                           convert(NewRealT, equations.rho_mean_global))
+end
+
 function varnames(::typeof(cons2cons), ::AcousticPerturbationEquations2D)
     return ("v1_prime", "v2_prime", "p_prime_scaled",
             "v1_mean", "v2_mean", "c_mean", "rho_mean")
@@ -399,6 +410,68 @@ end
     return SVector(diss[1], diss[2], diss[3], z, z, z, z)
 end
 
+# Specialized `DissipationGlobalLaxFriedrichs` and `SplittingGlobalLaxFriedrichs` to avoid
+# spurious dissipation in the mean values
+@inline function (dissipation::DissipationGlobalLaxFriedrichs)(u_ll, u_rr,
+                                                               orientation::Integer,
+                                                               equations::AcousticPerturbationEquations2D)
+    @unpack λ = dissipation
+    diss = -0.5f0 * λ * (u_rr - u_ll)
+    z = zero(eltype(diss))
+
+    return SVector(diss[1], diss[2], diss[3], z, z, z, z)
+end
+
+@inline function (dissipation::DissipationGlobalLaxFriedrichs)(u_ll, u_rr,
+                                                               normal_direction::AbstractVector,
+                                                               equations::AcousticPerturbationEquations2D)
+    @unpack λ = dissipation
+    diss = -0.5f0 * λ * norm(normal_direction) * (u_rr - u_ll)
+    z = zero(eltype(diss))
+
+    return SVector(diss[1], diss[2], diss[3], z, z, z, z)
+end
+
+@inline function (splitting::SplittingGlobalLaxFriedrichs)(u, ::Val{:plus},
+                                                           orientation::Integer,
+                                                           equations::AcousticPerturbationEquations2D)
+    @unpack λ = splitting
+    f = 0.5f0 * (flux(u, orientation, equations) + λ * u)
+    z = zero(eltype(f))
+
+    return SVector(f[1], f[2], f[3], z, z, z, z)
+end
+
+@inline function (splitting::SplittingGlobalLaxFriedrichs)(u, ::Val{:minus},
+                                                           orientation::Integer,
+                                                           equations::AcousticPerturbationEquations2D)
+    @unpack λ = splitting
+    f = 0.5f0 * (flux(u, orientation, equations) - λ * u)
+    z = zero(eltype(f))
+
+    return SVector(f[1], f[2], f[3], z, z, z, z)
+end
+
+@inline function (splitting::SplittingGlobalLaxFriedrichs)(u, ::Val{:plus},
+                                                           normal_direction::AbstractVector,
+                                                           equations::AcousticPerturbationEquations2D)
+    @unpack λ = splitting
+    f = 0.5f0 * (flux(u, normal_direction, equations) + λ * norm(normal_direction) * u)
+    z = zero(eltype(f))
+
+    return SVector(f[1], f[2], f[3], z, z, z, z)
+end
+
+@inline function (splitting::SplittingGlobalLaxFriedrichs)(u, ::Val{:minus},
+                                                           normal_direction::AbstractVector,
+                                                           equations::AcousticPerturbationEquations2D)
+    @unpack λ = splitting
+    f = 0.5f0 * (flux(u, normal_direction, equations) - λ * norm(normal_direction) * u)
+    z = zero(eltype(f))
+
+    return SVector(f[1], f[2], f[3], z, z, z, z)
+end
+
 """
     have_constant_speed(::AcousticPerturbationEquations2D)
 
@@ -410,7 +483,7 @@ However, the mean flow variables are part of the solution vector in
 [`AcousticPerturbationEquations2D`](@ref) and only the **global** mean flow variables are constant,
 similar to the [`LinearizedEulerEquations2D`](@ref).
 
-Moreover, when coupling to the [`CompressibleEulerEquations2D`](@ref) equations via 
+Moreover, when coupling to the [`CompressibleEulerEquations2D`](@ref) equations via
 [`SemidiscretizationEulerAcoustics`](@ref), the mean field variables are updated
 on the fly, see [`EulerAcousticsCouplingCallback`](@ref).
 

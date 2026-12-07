@@ -15,12 +15,34 @@ function LaplaceDiffusion3D(diffusivity, equations_hyperbolic)
                               typeof(diffusivity)}(diffusivity, equations_hyperbolic)
 end
 
+# Together with our specialization of `Adapt.adapt_structure`,
+# this allows to move semidiscretizations and their components including
+# the equations to GPUs and adapt the floating point type, e.g.,
+# to `Float32` to improve performance on GPUs.
+function Base.similar(equations::LaplaceDiffusion3D, ::Type{NewRealT}) where {NewRealT}
+    diffusivity = equations.diffusivity isa AbstractFloat ?
+                  convert(NewRealT, equations.diffusivity) : equations.diffusivity
+    return LaplaceDiffusion3D(diffusivity,
+                              similar(equations.equations_hyperbolic, NewRealT))
+end
+
 function varnames(variable_mapping, equations_parabolic::LaplaceDiffusion3D)
     return varnames(variable_mapping, equations_parabolic.equations_hyperbolic)
 end
 
+function auxvarnames(equations_parabolic::LaplaceDiffusion3D)
+    return auxvarnames(equations_parabolic.equations_hyperbolic)
+end
+
+# The diffusion receives the auxiliary variables of the hyperbolic equations but does not
+# depend on them
+@inline function nauxvariables(equations_parabolic::LaplaceDiffusion3D)
+    return nauxvariables(equations_parabolic.equations_hyperbolic)
+end
+
 # no orientation specified since the flux is vector-valued
-function flux(u, gradients, orientation::Integer, equations_parabolic::LaplaceDiffusion3D)
+@inline function flux(u, gradients, orientation::Integer,
+                      equations_parabolic::LaplaceDiffusion3D)
     dudx, dudy, dudz = gradients
     if orientation == 1
         return SVector(equations_parabolic.diffusivity * dudx)
@@ -29,6 +51,12 @@ function flux(u, gradients, orientation::Integer, equations_parabolic::LaplaceDi
     else  # if orientation == 3
         return SVector(equations_parabolic.diffusivity * dudz)
     end
+end
+
+# Version for equations with auxiliary variables
+@inline function flux(u, aux, gradients, orientation::Integer,
+                      equations_parabolic::LaplaceDiffusion3D)
+    return flux(u, gradients, orientation, equations_parabolic)
 end
 
 # TODO: parabolic; should this remain in the equations file, be moved to solvers, or live in the elixir?

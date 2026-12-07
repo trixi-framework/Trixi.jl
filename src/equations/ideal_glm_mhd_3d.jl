@@ -68,6 +68,16 @@ function IdealGlmMhdEquations3D(gamma, inv_gamma_minus_one, c_h)
     return IdealGlmMhdEquations3D(gamma, c_h)
 end
 
+# Together with our specialization of `Adapt.adapt_structure`,
+# this allows to move semidiscretizations and their components including
+# the equations to GPUs and adapt the floating point type, e.g.,
+# to `Float32` to improve performance on GPUs.
+function Base.similar(equations::IdealGlmMhdEquations3D,
+                      ::Type{NewRealT}) where {NewRealT}
+    return IdealGlmMhdEquations3D(convert(NewRealT, equations.gamma),
+                                  convert(NewRealT, equations.c_h))
+end
+
 have_nonconservative_terms(::IdealGlmMhdEquations3D) = True()
 function varnames(::typeof(cons2cons), ::IdealGlmMhdEquations3D)
     return ("rho", "rho_v1", "rho_v2", "rho_v3", "rho_e_total", "B1", "B2", "B3", "psi")
@@ -109,7 +119,7 @@ An Alfvén wave as smooth initial condition used for convergence tests.
 See for reference section 5.1 in
  - Christoph Altmann (2012)
    Explicit Discontinuous Galerkin Methods for Magnetohydrodynamics
-   [DOI: 10.18419/opus-3895](http://dx.doi.org/10.18419/opus-3895)
+   [DOI: 10.18419/opus-3895](https://doi.org/10.18419/opus-3895)
 """
 function initial_condition_convergence_test(x, t, equations::IdealGlmMhdEquations3D)
     # Alfvén wave in three space dimensions
@@ -143,12 +153,15 @@ end
     initial_condition_weak_blast_wave(x, t, equations::IdealGlmMhdEquations3D)
 
 A weak blast wave adapted from
-- Sebastian Hennemann, Gregor J. Gassner (2020)
+- Sebastian Hennemann, Andrés M. Rueda-Ramírez, Florian J. Hindenlang,
+  Gregor J. Gassner (2021)
   A provably entropy stable subcell shock capturing approach for high order split form DG
+  for the compressible Euler equations
   [arXiv: 2008.12044](https://arxiv.org/abs/2008.12044)
+  [DOI: 10.1016/j.jcp.2020.109935](https://doi.org/10.1016/j.jcp.2020.109935)
 """
 function initial_condition_weak_blast_wave(x, t, equations::IdealGlmMhdEquations3D)
-    # Adapted MHD version of the weak blast wave from Hennemann & Gassner JCP paper 2020 (Sec. 6.3)
+    # Adapted MHD version of the weak blast wave from Hennemann et al. JCP paper 2021 (Sec. 6.3)
     # Same discontinuity in the velocities but with magnetic fields
     # Set up polar coordinates
     RealT = eltype(x)
@@ -280,6 +293,7 @@ normal direction for the metrics dealiasing.
   Florian Hindenlang, Joachim Saur
   An entropy stable nodal discontinuous Galerkin method for the resistive MHD
   equations. Part I: Theory and numerical verification
+  [arXiv: 1802.07341](https://arxiv.org/abs/1802.07341)
   [DOI: 10.1016/j.jcp.2018.06.027](https://doi.org/10.1016/j.jcp.2018.06.027)
 """
 @inline function flux_nonconservative_powell(u_ll, u_rr, orientation::Integer,
@@ -384,10 +398,10 @@ nonconservative_type argument, employing multiple dispatch. They are used to
 compute the subcell fluxes in dg_3d_subcell_limiters.jl.
 
 ## References
-- Rueda-Ramírez, Gassner (2023). A Flux-Differencing Formula for Split-Form Summation By Parts
+- Rueda-Ramírez, Gassner (2024). A Flux-Differencing Formula for Split-Form Summation By Parts
   Discretizations of Non-Conservative Systems.
-  [DOI: 10.1016/j.jcp.2023.112607](https://doi.org/10.1016/j.jcp.2023.112607).
-  [arXiv: 2211.14009](https://doi.org/10.48550/arXiv.2211.14009).
+  [arXiv: 2211.14009](https://arxiv.org/abs/2211.14009)
+  [DOI: 10.1016/j.jcp.2023.112607](https://doi.org/10.1016/j.jcp.2023.112607)
 """
 @inline function (noncons_flux::FluxNonConservativePowellLocalSymmetric)(u_ll, u_rr,
                                                                          normal_direction::AbstractVector,
@@ -435,10 +449,10 @@ end
 
 Local part of the Powell and GLM non-conservative terms. Needed for the calculation of
 the non-conservative staggered "fluxes" for subcell limiting. See, e.g.,
-- Rueda-Ramírez, Gassner (2023). A Flux-Differencing Formula for Split-Form Summation By Parts
+- Rueda-Ramírez, Gassner (2024). A Flux-Differencing Formula for Split-Form Summation By Parts
   Discretizations of Non-Conservative Systems.
-  [DOI: 10.1016/j.jcp.2023.112607](https://doi.org/10.1016/j.jcp.2023.112607).
-  [arXiv: 2211.14009](https://doi.org/10.48550/arXiv.2211.14009).
+  [arXiv: 2211.14009](https://arxiv.org/abs/2211.14009)
+  [DOI: 10.1016/j.jcp.2023.112607](https://doi.org/10.1016/j.jcp.2023.112607)
 
 This function is used to compute the subcell fluxes in dg_3d_subcell_limiters.jl.
 """
@@ -494,10 +508,10 @@ end
 
 Symmetric part of the Powell and GLM non-conservative terms. Needed for the calculation of
 the non-conservative staggered "fluxes" for subcell limiting. See, e.g.,
-- Rueda-Ramírez, Gassner (2023). A Flux-Differencing Formula for Split-Form Summation By Parts
+- Rueda-Ramírez, Gassner (2024). A Flux-Differencing Formula for Split-Form Summation By Parts
   Discretizations of Non-Conservative Systems.
-  [DOI: 10.1016/j.jcp.2023.112607](https://doi.org/10.1016/j.jcp.2023.112607).
-  [arXiv: 2211.14009](https://doi.org/10.48550/arXiv.2211.14009).
+  [arXiv: 2211.14009](https://arxiv.org/abs/2211.14009)
+  [DOI: 10.1016/j.jcp.2023.112607](https://doi.org/10.1016/j.jcp.2023.112607)
 
 This function is used to compute the subcell fluxes in dg_3d_subcell_limiters.jl.
 """
@@ -551,10 +565,11 @@ Entropy conserving two-point flux by
 - Derigs et al. (2018)
   Ideal GLM-MHD: About the entropy consistent nine-wave magnetic field
   divergence diminishing ideal magnetohydrodynamics equations
+  [arXiv: 1711.06269](https://arxiv.org/abs/1711.06269)
   [DOI: 10.1016/j.jcp.2018.03.002](https://doi.org/10.1016/j.jcp.2018.03.002)
 """
-function flux_derigs_etal(u_ll, u_rr, orientation::Integer,
-                          equations::IdealGlmMhdEquations3D)
+@inline function flux_derigs_etal(u_ll, u_rr, orientation::Integer,
+                                  equations::IdealGlmMhdEquations3D)
     # Unpack left and right states to get velocities, pressure, and inverse temperature (called beta)
     rho_ll, v1_ll, v2_ll, v3_ll, p_ll, B1_ll, B2_ll, B3_ll, psi_ll = cons2prim(u_ll,
                                                                                equations)
@@ -1451,7 +1466,7 @@ Compute the fast magnetoacoustic wave speed using Roe averages as given by
     X = 0.5f0 * ((B1_ll - B1_rr)^2 + (B2_ll - B2_rr)^2 + (B3_ll - B3_rr)^2) *
         inv_sqrt_rho_add^2
     # averaged components needed to compute c_f, the fast magnetoacoustic wave speed
-    b_square_roe = (B1_roe^2 + B2_roe^2 + B3_roe^2) * inv_sqrt_rho_prod # scaled magnectic sum
+    b_square_roe = (B1_roe^2 + B2_roe^2 + B3_roe^2) * inv_sqrt_rho_prod # scaled magnetic sum
     a_square_roe = ((2 - equations.gamma) * X +
                     (equations.gamma - 1) *
                     (H_roe - 0.5f0 * (v1_roe^2 + v2_roe^2 + v3_roe^2) -
@@ -1529,7 +1544,7 @@ end
     X = 0.5f0 * ((B1_ll - B1_rr)^2 + (B2_ll - B2_rr)^2 + (B3_ll - B3_rr)^2) *
         inv_sqrt_rho_add^2
     # averaged components needed to compute c_f, the fast magnetoacoustic wave speed
-    b_square_roe = (B1_roe^2 + B2_roe^2 + B3_roe^2) * inv_sqrt_rho_prod # scaled magnectic sum
+    b_square_roe = (B1_roe^2 + B2_roe^2 + B3_roe^2) * inv_sqrt_rho_prod # scaled magnetic sum
     a_square_roe = ((2 - equations.gamma) * X +
                     (equations.gamma - 1) *
                     (H_roe - 0.5f0 * (v1_roe^2 + v2_roe^2 + v3_roe^2) -
@@ -1589,7 +1604,7 @@ end
 end
 
 # Calculate the magnetic energy for a conservative state `cons`.
-#  OBS! For non-dinmensional form of the ideal MHD magnetic pressure ≡ magnetic energy
+#  Note: For non-dimensional form of the ideal MHD magnetic pressure ≡ magnetic energy
 @inline function energy_magnetic(cons, ::IdealGlmMhdEquations3D)
     return 0.5f0 * (cons[6]^2 + cons[7]^2 + cons[8]^2)
 end

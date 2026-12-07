@@ -17,7 +17,7 @@ coordinates_max = (1.0, 1.0)
 
 mesh = TreeMesh(coordinates_min, coordinates_max,
                 initial_refinement_level = 4,
-                n_cells_max = 30_000, periodicity = true)
+                periodicity = true)
 
 ###############################################################################
 ### semidiscretization for sparsity detection ###
@@ -44,9 +44,11 @@ du_ode = similar(u0_ode)
 ###############################################################################
 ### Compute the Jacobian sparsity pattern ###
 
-# Wrap the `Trixi.rhs!` function to match the signature `f!(du, u)`, see
-# https://adrianhill.de/SparseConnectivityTracer.jl/stable/user/api/#ADTypes.jacobian_sparsity
-rhs_wrapped! = (du_ode, u0_ode) -> Trixi.rhs!(du_ode, u0_ode, semi_jac_type, tspan[1])
+# Wrap the `Trixi.rhs_hyperbolic!` function to match the signature `f!(du, u)`, see
+# https://juliadiff.org/SparseConnectivityTracer.jl/stable/user/api/#ADTypes.jacobian_sparsity
+rhs_wrapped! = function (du_ode, u0_ode)
+    Trixi.rhs_hyperbolic!(du_ode, u0_ode, semi_jac_type, tspan[1])
+end
 
 jac_prototype = jacobian_sparsity(rhs_wrapped!, du_ode, u0_ode, jac_detector)
 
@@ -60,7 +62,7 @@ coloring_vec = column_colors(coloring_result)
 ###############################################################################
 ### sparsity-aware semidiscretization and ode ###
 
-# Semidiscretization for actual simulation. `eEltype` is here retrieved from `solver`
+# Semidiscretization for actual simulation. `uEltype` is here retrieved from `solver`
 semi_float_type = SemidiscretizationHyperbolic(mesh, equation,
                                                initial_condition_convergence_test,
                                                solver;

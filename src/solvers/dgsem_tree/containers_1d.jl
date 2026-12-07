@@ -68,6 +68,20 @@ function TreeElementContainer1D{RealT, uEltype}(capacity::Integer, n_variables,
                                                   _surface_flux_values)
 end
 
+# Check whether the arrays in `elements` have the axes we assume it must have in the inner loops
+# of Trixi.jl.
+function check_axes(elements::TreeElementContainer1D, equations, solver::DG, cache)
+    check_axes(elements.node_coordinates,
+               (Base.OneTo(1),
+                eachnode(solver),
+                eachelement(solver, cache)))
+    check_axes(elements.inverse_jacobian, (eachelement(solver, cache),))
+    check_axes(elements.cell_ids, (eachelement(solver, cache),))
+    check_axes_surface_flux_values(elements.surface_flux_values, Val(1), equations,
+                                   solver, cache)
+    return nothing
+end
+
 # Create element container and initialize element data
 function init_elements(cell_ids, mesh::TreeMesh1D,
                        equations::AbstractEquations{1},
@@ -84,10 +98,8 @@ end
 
 function init_elements!(elements, cell_ids, mesh::TreeMesh1D, basis)
     nodes = get_nodes(basis)
-    # Compute the length of the 1D reference interval by integrating
-    # the function with constant value unity on the corresponding
-    # element data type (using \circ)
-    reference_length = integrate(one ∘ eltype, nodes, basis)
+    # Compute the length of the 1D reference interval
+    reference_length_ = reference_length(basis)
     # Compute the offset of the midpoint of the 1D reference interval
     # (its difference from zero)
     reference_offset = (first(nodes) + last(nodes)) / 2
@@ -104,7 +116,7 @@ function init_elements!(elements, cell_ids, mesh::TreeMesh1D, basis)
         dx = length_at_cell(mesh.tree, cell_id)
 
         # Calculate inverse Jacobian
-        jacobian = dx / reference_length
+        jacobian = dx / reference_length_
         elements.inverse_jacobian[element] = inv(jacobian)
 
         # Calculate node coordinates
@@ -171,6 +183,17 @@ function TreeInterfaceContainer1D{uEltype}(capacity::Integer,
 
     return TreeInterfaceContainer1D{uEltype}(u, neighbor_ids, orientations,
                                              _u, _neighbor_ids)
+end
+
+# Check whether the arrays in `interfaces` have the axes we assume it must have in the inner loops
+# of Trixi.jl.
+function check_axes(interfaces::TreeInterfaceContainer1D, equations, solver::DG, cache)
+    check_axes(interfaces.u,
+               (Base.OneTo(2), eachvariable(equations),
+                eachinterface(solver, cache)))
+    check_axes(interfaces.neighbor_ids, (Base.OneTo(2), eachinterface(solver, cache)))
+    check_axes(interfaces.orientations, (eachinterface(solver, cache),))
+    return nothing
 end
 
 # Create interface container and initialize interface data in `elements`.
@@ -335,6 +358,21 @@ function TreeBoundaryContainer1D{RealT, uEltype}(capacity::Integer,
                                                    _u, _node_coordinates)
 end
 
+# Check whether the arrays in `boundaries` have the axes we assume it must have in the inner loops
+# of Trixi.jl.
+function check_axes(boundaries::TreeBoundaryContainer1D, equations, solver::DG, cache)
+    check_axes(boundaries.u,
+               (Base.OneTo(2), eachvariable(equations),
+                eachboundary(solver, cache)))
+    check_axes(boundaries.node_coordinates,
+               (Base.OneTo(1),
+                eachboundary(solver, cache)))
+    check_axes(boundaries.neighbor_ids, (eachboundary(solver, cache),))
+    check_axes(boundaries.orientations, (eachboundary(solver, cache),))
+    check_axes(boundaries.neighbor_sides, (eachboundary(solver, cache),))
+    return nothing
+end
+
 # Create boundaries container and initialize boundary data in `elements`.
 function init_boundaries(cell_ids, mesh::TreeMesh1D,
                          elements::TreeElementContainer1D, basis)
@@ -373,10 +411,13 @@ function count_required_boundaries(mesh::TreeMesh1D, cell_ids)
     return count
 end
 
-# For Lobtto points, we can simply use the outer nodes of the elements as boundary nodes.
+# For Lobatto points, we can simply use the outer nodes of the elements as boundary nodes.
+# The same holds for the SBP operators from SummationByPartsOperators.jl used by `FDSBP`,
+# whose first and last nodes are the boundary nodes of the element.
 function calc_boundary_node_coordinates!(boundaries, element, count, direction,
                                          elements, mesh::TreeMesh1D,
-                                         basis::LobattoLegendreBasis)
+                                         basis::Union{LobattoLegendreBasis,
+                                                      AbstractDerivativeOperator})
     el_node_coords = elements.node_coordinates
     bnd_node_coords = boundaries.node_coordinates
 
@@ -428,7 +469,7 @@ function init_boundaries!(boundaries, elements, mesh::TreeMesh1D, basis)
     # Initialize boundary counts
     counts_per_direction = MVector(0, 0)
 
-    # OBS! Iterate over directions first, then over elements, and count boundaries in each direction
+    # Note: Iterate over directions first, then over elements, and count boundaries in each direction
     # Rationale: This way the boundaries are internally sorted by the directions -x, +x, -y etc.,
     #            obviating the need to store the boundary condition to be applied explicitly.
     # Loop over directions
@@ -480,7 +521,7 @@ function init_boundaries!(boundaries, elements, mesh::TreeMesh1D, basis)
     return boundaries.n_boundaries_per_direction
 end
 
-function reinitialize_containers!(mesh::TreeMesh{1}, equations, dg::DGSEM, cache)
+function reinit_containers!(mesh::TreeMesh{1}, equations, dg::DGSEM, cache)
     # Get new list of leaf cells
     leaf_cell_ids = local_leaf_cells(mesh.tree)
     n_cells = length(leaf_cell_ids)
@@ -491,9 +532,7 @@ function reinitialize_containers!(mesh::TreeMesh{1}, equations, dg::DGSEM, cache
     init_elements!(elements, leaf_cell_ids, mesh, dg.basis)
 
     # Resize volume integral and related datastructures
-    @unpack volume_integral = dg
-    resize_volume_integral_cache!(cache, mesh, volume_integral, n_cells)
-    reinit_volume_integral_cache!(cache, mesh, dg, volume_integral, n_cells)
+    reinit_cache_all_volume_integrals!(cache, mesh, dg, n_cells)
 
     # re-initialize interfaces container
     @unpack interfaces = cache

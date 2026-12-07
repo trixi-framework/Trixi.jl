@@ -19,7 +19,7 @@ equations_hyperbolic = LinearScalarAdvectionEquation2D(advection_velocity);
 # functions defined for hyperbolic equations (such as `varnames`).
 #
 # The abstract type `Trixi.AbstractEquationsParabolic` has three parameters: `NDIMS` (the spatial dimension,
-# e.g., 1D, 2D, or 3D), `NVARS` (the number of variables), and `GradientVariable`, which we set as
+# e.g., 1D, 2D, or 3D), `NVARS` (the number of variables), and `GradientVariables`, which we set as
 # `GradientVariablesConservative`. This indicates that the gradient should be taken with respect to the
 # conservative variables (e.g., the same variables used in `equations_hyperbolic`). Users can also take
 # the gradient with respect to a different set of variables; see, for example, the implementation of
@@ -154,7 +154,7 @@ coordinates_min = (-1.0, -1.0) # minimum coordinates (min(x), min(y))
 coordinates_max = (1.0, 1.0) # maximum coordinates (max(x), max(y))
 mesh = TreeMesh(coordinates_min, coordinates_max,
                 initial_refinement_level = 4,
-                periodicity = false, n_cells_max = 30_000) # set maximum capacity of tree data structure
+                periodicity = false)
 
 initial_condition = (x, t, equations) -> SVector(0.0)
 

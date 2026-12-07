@@ -356,7 +356,7 @@ plot(vec(x), vec(sol.u[end]), label = "solution at t=$(tspan[2])", legend = :top
 
 using Trixi, OrdinaryDiffEqLowStorageRK, Plots
 
-# First, define the equation with a advection_velocity of `1`.
+# First, define the equation with an advection_velocity of `1`.
 advection_velocity = 1.0
 equations = LinearScalarAdvectionEquation1D(advection_velocity)
 
@@ -366,13 +366,11 @@ solver = DGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs)
 
 # We will now create a mesh with 16 elements for the physical domain `[-1, 1]` with periodic boundaries.
 # We use Trixi.jl's standard mesh [`TreeMesh`](@ref). Since it's limited to hypercube domains, we
-# choose `2^4=16` elements. The mesh type supports Adaptive Mesh Refinement (AMR), that is why `n_cells_max` has to be set, even
-# if we don't need AMR here.
+# choose `2^4=16` elements. The mesh type supports Adaptive Mesh Refinement (AMR).
 coordinates_min = -1.0 # minimum coordinate
 coordinates_max = 1.0  # maximum coordinate
 mesh = TreeMesh(coordinates_min, coordinates_max,
                 initial_refinement_level = 4, # number of elements = 2^4
-                n_cells_max = 30_000, # set maximum capacity of tree data structure (only needed for AMR)
                 periodicity = true)
 
 # A semidiscretization collects data structures and functions for the spatial discretization.
@@ -492,19 +490,18 @@ plot(vec(x), vec(sol.u[end]), label = "solution at t=$(tspan[2])", legend = :top
 # ### Alternative Implementation based on Trixi.jl
 using Trixi, OrdinaryDiffEqLowStorageRK, Plots
 
-## equation with a advection_velocity of `1`.
+## equation with an advection_velocity of `1`.
 advection_velocity = 1.0
 equations = LinearScalarAdvectionEquation1D(advection_velocity)
 
 ## create DG solver with flux lax friedrichs and LGL basis
 solver = DGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs)
 
-## distretize domain with `TreeMesh`
+## discretize domain with `TreeMesh`
 coordinates_min = -1.0 # minimum coordinate
 coordinates_max = 1.0 # maximum coordinate
 mesh = TreeMesh(coordinates_min, coordinates_max,
                 initial_refinement_level = 4, # number of elements = 2^4
-                n_cells_max = 30_000,
                 periodicity = true)
 
 ## create initial condition and semidiscretization
