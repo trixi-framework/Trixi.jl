@@ -114,7 +114,7 @@ end
     v3 = rho_v3 / rho
     p = (equations.gamma - 1) * (rho_e -
          0.5 * (rho_v1 * v1 + rho_v2 * v2 + rho_v3 * v3
-                  + B1^2 + B2^2 + B3^2 + psi^2))
+                + B1^2 + B2^2 + B3^2 + psi^2))
     T = p / rho # assumes R_specific = 1
 
     return SVector(rho, v1, v2, v3, T, B1, B2, B3, psi)
