@@ -185,7 +185,7 @@ end
 # The parabolic cache is the one of DGSEM (element-local gradient variables, gradients,
 # and parabolic fluxes). The parabolic right-hand side shares `surface_flux_values` and
 # the boundary container with the hyperbolic one in `cache`, whose interior interface
-# entries stay zero (see `create_cache`).
+# entries stay zero (see `create_cache_hyperbolic`).
 function create_cache_parabolic(mesh::P4estMesh{2},
                                 equations_hyperbolic::AbstractEquations,
                                 solver::CGSEM, n_elements, uEltype)
