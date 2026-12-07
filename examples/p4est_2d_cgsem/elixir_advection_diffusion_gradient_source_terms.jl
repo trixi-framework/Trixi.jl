@@ -39,8 +39,7 @@ function initial_condition(x, t, equations::LinearScalarAdvectionEquation2D)
 end
 
 @inline function source_terms(u, x, t, equations::LinearScalarAdvectionEquation2D)
-    a1 = 0.1
-    a2 = 0.1
+    a1, a2 = equations.advection_velocity
     beta = 0.3
     nu = 0.1
     sinx, cosx = sincos(x[1])
