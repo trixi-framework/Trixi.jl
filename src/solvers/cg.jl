@@ -18,7 +18,7 @@ include("cgsem/assembly.jl")
 #   `create_cache_hyperbolic`), so the surface integral adds only the weakly imposed
 #   boundary fluxes.
 # - The source terms are added before the assembly, see `calc_sources!` below.
-# - `assemble_and_apply_jacobian!` replaces `apply_jacobian!`.
+# - `assemble_and_apply_jacobian_hyperbolic!` replaces `apply_jacobian!`.
 function rhs_hyperbolic!(backend::Nothing, du, u, t, mesh::P4estMesh{2}, equations,
                          boundary_conditions, source_terms::Source, solver::CGSEM,
                          cache) where {Source}
@@ -69,7 +69,8 @@ function rhs_hyperbolic!(backend::Nothing, du, u, t, mesh::P4estMesh{2}, equatio
     # Sum the residuals of all copies of each node and apply the inverse of the
     # assembled lumped mass matrix
     @trixi_timeit timer() "assembly" begin
-        assemble_and_apply_jacobian!(du, cache.assembly, mesh, equations, solver, cache)
+        assemble_and_apply_jacobian_hyperbolic!(du, cache.assembly, mesh, equations,
+                                                solver, cache)
     end
 
     return nothing
@@ -77,8 +78,9 @@ end
 
 # Source terms of CGSEM. DGSEM adds them after `apply_jacobian!`, i.e., to the final
 # time derivative. CGSEM adds them to the element-local residuals before the assembly,
-# which scales the residuals by `-1 / sum_k J_k` (see `assemble_and_apply_jacobian!`),
-# so the source terms are multiplied by `-J` here. The assembled time derivative then
+# which scales the residuals by `-1 / sum_k J_k` (see
+# `assemble_and_apply_jacobian_hyperbolic!`), so the source terms are multiplied by `-J`
+# here. The assembled time derivative then
 # contains the Jacobian-weighted average of the source terms of all copies of a node,
 # which is the same for all copies even though their node coordinates (and thus the
 # source terms) differ by roundoff.
