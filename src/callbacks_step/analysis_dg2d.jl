@@ -260,6 +260,26 @@ function calc_error_norms(func, backend::Backend, u, t, analyzer,
                                       T8codeMesh{2}},
                           equations,
                           initial_condition, dg::DGSEM, cache, cache_analysis)
+    l2_error, linf_error, total_volume = calc_error_norms_local(func, backend, u, t,
+                                                                analyzer, mesh,
+                                                                equations,
+                                                                initial_condition, dg,
+                                                                cache)
+
+    # For L2 error, divide by total volume
+    l2_error = @. sqrt(l2_error / total_volume)
+
+    return l2_error, linf_error
+end
+
+# Compute the error norms of all elements of this MPI rank in parallel.
+# Used by the serial version above and reduced over all MPI ranks in the parallel version.
+function calc_error_norms_local(func, backend::Backend, u, t, analyzer,
+                                mesh::Union{StructuredMesh{2}, StructuredMeshView{2},
+                                            UnstructuredMesh2D,
+                                            P4estMesh{2}, P4estMeshView{2},
+                                            T8codeMesh{2}},
+                                equations, initial_condition, dg::DGSEM, cache)
     @unpack vandermonde, weights = analyzer
     @unpack node_coordinates, inverse_jacobian = cache.elements
 
@@ -308,12 +328,7 @@ function calc_error_norms(func, backend::Backend, u, t, analyzer,
         return pack_error_norms(l2_error_element, linf_error_element, volume_element)
     end
 
-    l2_error, linf_error, total_volume = unpack_error_norms(reduced)
-
-    # For L2 error, divide by total volume
-    l2_error = @. sqrt(l2_error / total_volume)
-
-    return l2_error, linf_error
+    return unpack_error_norms(reduced)
 end
 
 # Use quadrature to numerically integrate a single element.
