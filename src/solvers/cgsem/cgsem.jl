@@ -21,10 +21,10 @@ integrals already contain the element-boundary term ``-M^{-1} B f(u)`` of the we
 form, so summing the element-local residuals of all copies of a shared node yields the
 continuous Galerkin scheme without interface fluxes. The right-hand side therefore
 consists of the volume integral, the weakly imposed boundary fluxes, the source terms,
-and the gather-scatter step [`assemble_and_apply_jacobian!`](@ref), which replaces the
-DGSEM `apply_jacobian!`: at every node, the residuals of all copies are summed and
-divided by the summed Jacobian (the assembled lumped mass matrix), and all copies
-receive the identical value. The initial condition is evaluated as in DGSEM and then
+and the gather-scatter step [`assemble_and_apply_jacobian_hyperbolic!`](@ref), which
+replaces the DGSEM `apply_jacobian!`: at every node, the residuals of all copies are
+summed and divided by the summed Jacobian (the assembled lumped mass matrix), and all
+copies receive the identical value. The initial condition is evaluated as in DGSEM and then
 projected onto the continuous space with [`l2_projection!`](@ref); see
 [`AssemblyCGSEM`](@ref) for the data structure behind both kernels.
 

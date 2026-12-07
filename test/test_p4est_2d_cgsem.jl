@@ -1,5 +1,5 @@
 @testsnippet P4estMesh2DCGSEM begin
-    using Trixi: AssemblyCGSEM, assemble_and_apply_jacobian!,
+    using Trixi: AssemblyCGSEM, assemble_and_apply_jacobian_hyperbolic!,
                  assemble_and_apply_jacobian_parabolic!, l2_projection!,
                  nnodes_unique, local_nodes_of, eachinterface, index_to_start_step_2d
 
@@ -184,7 +184,7 @@ end
     du = Trixi.wrap_array(du_ode, semi)
     du_raw = Trixi.wrap_array(du_ode_raw, semi)
 
-    assemble_and_apply_jacobian!(du, assembly, mesh, equations, cgsem, cache)
+    assemble_and_apply_jacobian_hyperbolic!(du, assembly, mesh, equations, cgsem, cache)
     @test max_interface_jump(du, mesh, equations, solver, cache) == 0.0
 
     # The assembled values satisfy sum_n (sum_k w J_k) du_n = -sum_k w du_k for every
@@ -213,9 +213,8 @@ end
 
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities); the threading macro may allocate a few bytes
-    @test (@allocated assemble_and_apply_jacobian!(du, assembly, mesh, equations, cgsem,
-                                                   cache)) <
-          1000
+    @test (@allocated assemble_and_apply_jacobian_hyperbolic!(du, assembly, mesh, equations,
+                                                              cgsem, cache)) < 1000
 end
 
 @testitem "CGSEM 2D (P4estMesh): assembly errors" setup=[
