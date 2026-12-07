@@ -38,11 +38,22 @@ A prepare job per selected Julia version builds the environment that all compute
 | [env.sh](env.sh) | Loads the modules and sets the Julia depot, load path, CPU target and the MPI settings. |
 | [install_libraries.sh](install_libraries.sh) | Builds p4est and t8code from the pinned [CMake recipe](libraries/CMakeLists.txt) into the shared depot. |
 | [prepare.jl](ci/prepare.jl) | Resolves the test environment under `run_hpc/<version>/test`. |
+| [precompile_dependencies.jl](ci/precompile_dependencies.jl) | Precompiles all packages except Trixi and its extensions into the shared depot. |
 | [check_environment.jl](check_environment.jl) | Verifies preferences, loaded native libraries, parallel HDF5 and driverless CUDA precompilation. |
+| [check_compiled.jl](ci/check_compiled.jl) | Fails a compute job on Julia 1.10 before its run if a package would be compiled. |
 
-The job publishes the environment files as an artifact, the depots are shared at a fixed location.
+The job publishes the environment files as an artifact.
+The shared depot at a fixed location holds the packages, artifacts and caches of the dependencies.
 
-Compute jobs then restore the artifacts and are working with an offline depot.
+Julia only reuses a cache that was compiled from the same source path, and it keeps only ten caches per package.
+Each pipeline therefore develops a copy of Trixi in its own depot under `pipelines/<pipeline id>` and compiles Trixi and its extensions there, which takes about 50 MB per Julia version.
+The prepare job makes this depot read only and removes the depots that are older than eight days, longer than the timeout of the compute jobs.
+
+Compute jobs restore the artifacts and work offline.
+An empty job depot comes first in their depot path, because Julia writes caches, packages and artifacts only into the first depot.
+With Julia 1.13 the compute jobs run with `--compiled-modules=strict`, which fails on loading a package without a valid cache.
+Julia 1.10 has no strict mode, so its jobs run the check script first.
+A job also fails if it wrote any of these into its job depot, so it never changes the shared or the pipeline depot.
 
 ### Native libraries
 
