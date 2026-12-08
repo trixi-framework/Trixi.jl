@@ -192,14 +192,16 @@ function create_cache_parabolic(mesh::P4estMesh{2},
                                   uEltype)
 end
 
-# The auxiliary variables are stored element-locally as for DGSEM. The pointwise values
-# of `aux_field` at the copies of a shared node can differ, e.g., if `aux_field` is
-# discontinuous there or not periodic on a periodic mesh, where the copies have different
-# node coordinates. The projection makes them single-valued, which is required for
-# entropy conservation with flux differencing: the element-boundary terms of the entropy
-# flux potential, which may depend on the auxiliary variables, only cancel at shared
-# nodes if all copies agree. The interface values are copied from the projected values
-# but not used, since CGSEM does not compute interface fluxes.
+# CGSEM assumes continuous (C0) auxiliary variables, i.e., all copies of a shared node
+# have identical values. This allows reusing the element-local storage and the kernels
+# of DGSEM for the auxiliary variables while retaining consistency and entropy
+# conservation with flux differencing, since CGSEM has no interface terms that could
+# account for jumps of the auxiliary variables. The pointwise values of `aux_field` at
+# the copies of a shared node can differ, e.g., if `aux_field` is discontinuous there or
+# not periodic on a periodic mesh, where the copies have different node coordinates.
+# The projection onto the continuous space makes them identical. The interface values
+# are copied from the projected values but not used, since CGSEM does not compute
+# interface fluxes.
 function init_aux_vars(mesh::P4estMesh{2}, equations, solver::CGSEM, cache, aux_field)
     (; dg) = solver
     aux_vars = init_aux_vars(mesh, equations, dg, cache, aux_field)
