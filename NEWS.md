@@ -51,7 +51,7 @@ for human readability.
   e.g., the ideal GLM-MHD equations together with the `GlmSpeedCallback` ([#3514]).
 - The experimental solver `CGSEM` now supports auxiliary variables of the hyperbolic
   terms, passed via the keyword argument `aux_field` of `SemidiscretizationHyperbolic`
-  ([#3515]).
+  ([#3516 ]).
 
 #### Changed
 - Creating a semidiscretization on a `P4estMeshView` of a nonconforming parent mesh
