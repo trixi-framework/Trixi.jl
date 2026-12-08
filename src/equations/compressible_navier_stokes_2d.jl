@@ -579,11 +579,11 @@ end
     return SVector(w_inner[1], -v1 * w4, -v2 * w4, w4)
 end
 
-# Velocity at a `Slip` wall in the `Gradient` stage: the interior velocity without its
-# component in the direction of `normal_direction`. This is the average of the interior
-# velocity and the velocity mirrored at the wall, i.e., the trace of the BR1 scheme with the
-# mirrored state as exterior state. Note that the boundary conditions return the trace
-# itself, which is used without averaging in the `Gradient` stage.
+# Velocity at a `Slip` wall in the `Gradient` stage: The interior velocity without its
+# component in the direction of `normal_direction`.
+# This is the average (!) of the interior velocity and the velocity mirrored at the wall, i.e.,
+# the trace of the BR1 scheme with the mirrored state as exterior state.
+# Note that the boundary conditions return the trace itself, which is used without averaging in the `Gradient` stage.
 # See also `boundary_condition_slip_wall` and `rotate_to_x`.
 @inline function velocity_tangential(normal_direction::AbstractVector, v1, v2)
     normal = normal_direction / norm(normal_direction)
@@ -633,13 +633,15 @@ end
     normal_heat_flux = boundary_value_normal_flux_function(x, t, equations) *
                        norm(normal)
 
-    # The tangential viscous stress vanishes (Neumann condition for the tangential
-    # velocity). The normal viscous stress is taken from the interior, since the normal
-    # velocity vanishes (Dirichlet condition for the normal velocity, see the `Gradient`
-    # stage). Thus, the viscous stresses do no work at the wall and the normal energy flux
-    # is the normal heat flux. Prescribing a vanishing normal stress as well is unstable
+    # The tangential viscous stresses vanish (Neumann condition for the tangential velocity).
+    # The normal viscous stress is taken from the interior, since the normal velocity vanishes
+    # (Dirichlet condition for the normal velocity, see the `Gradient` stage).
+    # Thus, the viscous stresses do no work at the wall and the normal energy flux
+    # is the normal heat flux.
+    # Prescribing a vanishing (0, 0) normal stress as well is unstable
     # (with a growth rate proportional to the viscosity), since the normal velocity would
-    # then be constrained twice. With this pairing, the boundary terms of the entropy
+    # then be constrained twice.
+    # With this pairing, the boundary terms of the entropy
     # balance reduce to the entropy flux of the prescribed heat flux, cf. Section 4.2 of
     # "Entropy stable modal discontinuous Galerkin schemes and wall boundary conditions
     #  for the compressible Navier-Stokes equations" by Chan, Lin, Warburton 2022.
