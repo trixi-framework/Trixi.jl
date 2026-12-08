@@ -8,7 +8,8 @@
     EXAMPLES_DIR_DGSEM = joinpath(examples_dir(), "p4est_2d_dgsem")
 
     # Maximum absolute difference between the values of `u` on the two sides of an
-    # interface, over all variables, nodes, and interfaces in `cache.interfaces`. It is
+    # interface, over all variables (the first index of `u`, e.g., also the auxiliary
+    # variables), nodes, and interfaces in `cache.interfaces`. It is
     # zero if and only if `u` is continuous across all element interfaces; on a conforming
     # mesh, this implies continuity at all shared nodes, including those shared only
     # through a vertex. It does not use `AssemblyCGSEM` and thus also checks the numbering.
@@ -34,7 +35,7 @@
                                                                    index_range)
 
             for i in index_range
-                for v in eachvariable(equations)
+                for v in axes(u, 1)
                     jump = max(jump,
                                abs(u[v, i_primary, j_primary, primary_element] -
                                    u[v, i_secondary, j_secondary, secondary_element]))
@@ -664,6 +665,92 @@ end
     # The element-boundary terms of the nonconservative flux cancel at the shared nodes,
     # so flux differencing with an entropy-conservative flux is entropy conservative on
     # this periodic mesh, as for the compressible Euler equations
+    t = sol.t[end]
+    u_ode = sol.u[end]
+    du_ode = similar(u_ode)
+    Trixi.rhs_hyperbolic!(du_ode, u_ode, semi, t)
+    u = Trixi.wrap_array(u_ode, semi)
+    du = Trixi.wrap_array(du_ode, semi)
+    @test abs(Trixi.analyze(Trixi.entropy_timederivative, du, u, t, semi)) < 1e-12
+end
+
+@testitem "CGSEM 2D (P4estMesh): elixir_advectionnonconservative_source_terms.jl" setup=[
+    Setup,
+    P4estMesh2DCGSEM
+] tags=[:p4est_part1] begin
+    # Auxiliary variables enter the nonconservative volume flux, the weakly imposed
+    # boundary conditions, the source terms, and the time step estimate
+    @test_trixi_include(joinpath(EXAMPLES_DIR,
+                                 "elixir_advectionnonconservative_source_terms.jl"),
+                        l2=[0.0011845187817003066],
+                        linf=[0.008709607811409281])
+
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+
+    # The solution stays continuous
+    @test max_interface_jump(sol.u[end], semi) == 0.0
+
+    # The auxiliary variables are single-valued at shared nodes
+    mesh, equations, solver, cache = Trixi.mesh_equations_solver_cache(semi)
+    @test max_interface_jump(cache.aux_vars.aux, mesh, equations, solver.dg, cache) ==
+          0.0
+
+    summary_semi = repr(MIME"text/plain"(), semi)
+    @test occursin(r"auxiliary variables:\W+aux_field\W", summary_semi)
+    @test PlotData2D(sol) isa Trixi.PlotData2DTriangulated
+
+    # Observed order of convergence on the curved mesh
+    eocs, _ = convergence_test(@__MODULE__,
+                               joinpath(EXAMPLES_DIR,
+                                        "elixir_advectionnonconservative_source_terms.jl"),
+                               3; initial_refinement_level = 1)
+    mean_convergence = Trixi.calc_mean_convergence(eocs)
+    @test isapprox(mean_convergence[:l2], [3.8507504858187245], rtol = 0.05)
+    @test isapprox(mean_convergence[:linf], [3.592949778217111], rtol = 0.05)
+end
+
+@testitem "CGSEM 2D (P4estMesh): elixir_advectionconservative_shear_flow.jl" setup=[
+    Setup,
+    P4estMesh2DCGSEM
+] tags=[:p4est_part1] begin
+    # The DGSEM elixir with CGSEM: the advection velocity is stored as auxiliary
+    # variables
+    @test_trixi_include(joinpath(EXAMPLES_DIR_DGSEM,
+                                 "elixir_advectionconservative_shear_flow.jl"),
+                        solver=CGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs),
+                        l2=[0.006499980870541825], linf=[0.02992173806805165])
+
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+
+    # The solution and the auxiliary variables are continuous
+    @test max_interface_jump(sol.u[end], semi) == 0.0
+    mesh, equations, solver, cache = Trixi.mesh_equations_solver_cache(semi)
+    @test max_interface_jump(cache.aux_vars.aux, mesh, equations, solver.dg, cache) == 0.0
+
+    # An `aux_field` that is not periodic in y jumps from -1 to 1 across the periodic
+    # boundary. The copies of the shared nodes there receive the average.
+    aux_field_jump(x, equations) = SVector(x[2], zero(x[2]))
+    semi_jump = SemidiscretizationHyperbolic(mesh, equations, initial_condition, solver;
+                                             boundary_conditions = boundary_condition_periodic,
+                                             aux_field = aux_field_jump)
+    cache_jump = semi_jump.cache
+    aux_jump = cache_jump.aux_vars.aux
+    @test max_interface_jump(aux_jump, mesh, equations, solver.dg, cache_jump) == 0.0
+    (; node_coordinates) = cache_jump.elements
+    a1_boundary = [aux_jump[1, i, j, element]
+                   for element in axes(aux_jump, 4), j in axes(aux_jump, 3),
+                   i in axes(aux_jump, 2)
+                   if abs(node_coordinates[2, i, j, element]) == 1]
+    @test length(a1_boundary) == 32
+    @test all(a -> isapprox(a, 0; atol = 1.0e-14), a1_boundary)
+
+    # The velocity in x-direction does not depend on x, so the summation-by-parts
+    # property in x-direction makes the central scheme energy conservative on this
+    # periodic mesh
     t = sol.t[end]
     u_ode = sol.u[end]
     du_ode = similar(u_ode)
