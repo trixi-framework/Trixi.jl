@@ -64,8 +64,8 @@ limiting. Since `alpha >= alpha_positivity`, the positivity bounds are always en
 bounds are enforced completely only in elements with `alpha_ind = 1`, while the scheme falls back
 to pure positivity limiting in smooth regions with `alpha_ind = 0`. At mortars, the maximum
 indicator value of all adjacent elements is used.
-Note that with an `indicator` the local bounds are not enforced exactly anymore. Therefore, the
-computation of the deviations by [`BoundsCheckCallback`](@ref) is skipped.
+Note that with an `indicator` the local bounds are only enforced fractionally. Therefore,
+[`BoundsCheckCallback`](@ref) computes the deviations only with respect to the positivity bounds.
 
 !!! note
     This limiter and the correction callback [`SubcellLimiterIDPCorrection`](@ref) only work together.

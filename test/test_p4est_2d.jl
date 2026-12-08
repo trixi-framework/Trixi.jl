@@ -1349,6 +1349,377 @@ end
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 15000)
 end
 
+# Write a standard Abaqus mesh file of a Cartesian mesh of [-1, 1]^2 with 3 x 3 trees,
+# whose local coordinate systems are rotated differently. This allows testing the
+# handling of the relative orientations of trees at mortars separately from the geometry.
+@testsnippet P4estMesh2DRotatedCartesian begin
+    # With `rotate = false`, all trees are aligned with the coordinate axes, which yields
+    # the same physical mesh with identical tree indices.
+    function write_rotated_cartesian_square_inp(mesh_file; rotate = true)
+        n_cells = 3
+
+        # All 4 proper rotations of the reference square. Improper rotations would yield
+        # trees with the wrong orientation.
+        rotations = ([1 0; 0 1], [0 -1; 1 0], [-1 0; 0 -1], [0 1; -1 0])
+
+        # Reference coordinates of the corners in the node order of Abaqus `CPS4` elements
+        corners = ((-1, -1), (1, -1), (1, 1), (-1, 1))
+        node_id(i, j) = 1 + i + (n_cells + 1) * j
+
+        open(mesh_file, "w") do io
+            println(io, "*Heading")
+            println(io, " Cartesian square with rotated trees")
+            println(io, "*NODE")
+            for j in 0:n_cells, i in 0:n_cells
+                x = -1 + 2 * i / n_cells
+                y = -1 + 2 * j / n_cells
+                println(io, node_id(i, j), ", ", x, ", ", y, ", ", 0.0)
+            end
+            println(io, "******* E L E M E N T S *************")
+            println(io, "*ELEMENT, type=CPS4, ELSET=Surface1")
+            cells = Iterators.product(0:(n_cells - 1), 0:(n_cells - 1))
+            for (tree, cell) in enumerate(cells)
+                # Use all rotations for neighboring trees (`3` and `4` are coprime)
+                if rotate
+                    rotation = rotations[mod1(3 * tree, length(rotations))]
+                else
+                    rotation = [1 0; 0 1]
+                end
+                # The corner `corner` of the reference element is mapped to the physical
+                # corner `cell + (rotation * corner + 1) / 2` (in units of cells).
+                element_nodes = map(corners) do corner
+                    offset = (rotation * collect(corner) .+ 1) .÷ 2
+                    return node_id((cell .+ Tuple(offset))...)
+                end
+                println(io, tree, ", ", join(element_nodes, ", "))
+            end
+        end
+
+        return mesh_file
+    end
+
+    # Weak blast wave of the elixir with a linear instead of a constant density. Outside
+    # of the blast, the pressure is constant and the velocity is zero, so the background is
+    # in equilibrium. Now, the density varies along all mortar faces. Thus, using a wrong
+    # node at a flipped mortar changes the local bounds of the density. In contrast to the
+    # elixir, the blast is placed such that its initial discontinuity crosses the two
+    # mortars with flipped large sides at the corner (-1/3, -1/3) of the mesh of
+    # `write_rotated_cartesian_square_inp` (and further non-flipped mortars).
+    function initial_condition_weak_blast_wave_linear_density(x, t,
+                                                              equations::CompressibleEulerEquations2D)
+        inicenter = SVector(-0.2, -0.18)
+        r = sqrt(sum(abs2, x - inicenter))
+        rho = 1.1 + 0.1 * (x[1] + 2 * x[2])
+        p = r > 0.25 ? 1.0 : 2.0
+        return prim2cons(SVector(rho, 0.0, 0.0, p), equations)
+    end
+
+    # Map every node of `semi_a` to the node of `semi_b` at the same physical position.
+    # The elements and nodes of both semidiscretizations may be ordered differently (e.g.,
+    # because of differently rotated trees). Elements are matched by their centers and
+    # nodes by their coordinates. Also return the maximum distance of the matched nodes,
+    # which must be at the level of round-off.
+    function match_nodes_by_position(semi_a, semi_b)
+        x_a = semi_a.cache.elements.node_coordinates
+        x_b = semi_b.cache.elements.node_coordinates
+        size(x_a) == size(x_b) ||
+            throw(ArgumentError("the meshes have different numbers of elements"))
+        n_elements = size(x_a)[end]
+        x_a = reshape(x_a, size(x_a, 1), :, n_elements)
+        x_b = reshape(x_b, size(x_b, 1), :, n_elements)
+
+        element_center(x, element) = vec(sum(view(x, :, :, element), dims = 2)) /
+                                     size(x, 2)
+        centers_b = [element_center(x_b, element) for element in axes(x_b, 3)]
+
+        mapping = Matrix{Tuple{Int, Int}}(undef, size(x_a, 2), n_elements)
+        max_distance = 0.0
+        for element_a in axes(x_a, 3)
+            center_a = element_center(x_a, element_a)
+            element_b = argmin(element -> maximum(abs, centers_b[element] - center_a),
+                               axes(x_b, 3))
+            for node_a in axes(x_a, 2)
+                function distance(node)
+                    maximum(abs,
+                            view(x_b, :, node, element_b) -
+                            view(x_a, :, node_a, element_a))
+                end
+                node_b = argmin(distance, axes(x_b, 2))
+                max_distance = max(max_distance, distance(node_b))
+                mapping[node_a, element_a] = (node_b, element_b)
+            end
+        end
+
+        return mapping, max_distance
+    end
+
+    # Maximum difference of two nodal arrays with `n_variables` entries per node, whose
+    # nodes are matched by `mapping` (see `match_nodes_by_position`)
+    function max_difference_by_position(mapping, array_a, array_b, n_variables)
+        n_nodes, n_elements = size(mapping)
+        a = reshape(array_a, n_variables, n_nodes, n_elements)
+        b = reshape(array_b, n_variables, n_nodes, n_elements)
+        max_difference = 0.0
+        for element_a in 1:n_elements, node_a in 1:n_nodes
+            node_b, element_b = mapping[node_a, element_a]
+            max_difference = max(max_difference,
+                                 maximum(abs,
+                                         view(b, :, node_b, element_b) -
+                                         view(a, :, node_a, element_a)))
+        end
+        return max_difference
+    end
+
+    # Compute the first stage and the first time step of the `elixir` on the meshes
+    # `mesh_file_a` and `mesh_file_b`, which describe the same physical mesh. Return
+    # the maximum differences of the right-hand side, the low-order state, and the
+    # local bounds of the first stage, and of the solution after the first time step,
+    # as well as the semidiscretization of `mesh_file_b`. The quantities of the first
+    # stage depend on the relative orientation of the trees at the mortars, but not yet
+    # on the limiting. The time step includes the limiting and the correction at the
+    # mortars. The subcell limiting amplifies round-off differences (e.g., from a
+    # different order of floating-point operations), so the solutions after the time
+    # step agree only up to a larger tolerance.
+    function first_step_differences(mod, elixir, mesh_file_a, mesh_file_b, refine_fn_c;
+                                    bar_states, dt = 1.0e-3)
+        semis = map((mesh_file_a, mesh_file_b)) do mesh_file
+            # Store `semi` right away, since the next run overwrites the global variables.
+            # Including both runs into the same module reuses the compiled code.
+            trixi_include(mod, elixir; mesh_file = mesh_file, refine_fn_c = refine_fn_c,
+                          bar_states = bar_states,
+                          initial_condition = initial_condition_weak_blast_wave_linear_density,
+                          max_iterations_newton = 60, sol = nothing)
+            return getfield(mod, :semi)
+        end
+        # The elixir defines new methods (e.g., the initial condition), so continue in the
+        # latest world age
+        return Base.invokelatest(_first_step_differences, semis..., dt)
+    end
+
+    function _first_step_differences(semi_a, semi_b, dt)
+        mapping, max_distance = match_nodes_by_position(semi_a, semi_b)
+        n_variables = Trixi.nvariables(semi_a.equations)
+
+        stages = map((semi_a, semi_b)) do semi
+            u_ode = compute_coefficients(0.0, semi)
+            du_ode = similar(u_ode)
+            Trixi.rhs_hyperbolic!(du_ode, u_ode, semi, 0.0)
+            u_low_ode = u_ode + dt * du_ode
+            # Compute the local bounds (with bar states, they are already computed in the
+            # right-hand side) and apply the limiting to a copy of the low-order state
+            SubcellLimiterIDPCorrection()(copy(u_low_ode), semi, 0.0, dt,
+                                          semi.solver.volume_integral)
+            (; limiter) = semi.solver.volume_integral
+            (; variable_bounds) = limiter.cache.subcell_limiter_coefficients
+            return (; du_ode, u_low_ode,
+                    bounds = Dict(key => copy(value)
+                                  for (key, value) in variable_bounds))
+        end
+        stage_a, stage_b = stages
+
+        max_difference_du = max_difference_by_position(mapping, stage_a.du_ode,
+                                                       stage_b.du_ode, n_variables)
+        max_difference_u_low = max_difference_by_position(mapping, stage_a.u_low_ode,
+                                                          stage_b.u_low_ode, n_variables)
+        max_difference_bounds = maximum(keys(stage_a.bounds)) do key
+            return max_difference_by_position(mapping, stage_a.bounds[key],
+                                              stage_b.bounds[key], 1)
+        end
+
+        # Perform one complete time step with the fixed time step size `dt` (without the
+        # `StepsizeCallback`, whose time step size may differ by round-off)
+        u_step = map((semi_a, semi_b)) do semi
+            ode = semidiscretize(semi, (0.0, dt))
+            alg = Trixi.SimpleSSPRK33(stage_callbacks = (SubcellLimiterIDPCorrection(),))
+            sol = Trixi.solve(ode, alg; dt = dt)
+            return sol.u[end]
+        end
+        max_difference_u_step = max_difference_by_position(mapping, u_step...,
+                                                           n_variables)
+
+        return (; max_distance, max_difference_du, max_difference_u_low,
+                max_difference_bounds, max_difference_u_step, semi_b)
+    end
+end
+
+@testitem "P4estMesh2D: elixir_euler_weak_blast_wave_nonconforming_rotated_sc_subcell.jl (Cartesian)" setup=[
+    Setup,
+    P4estMesh2D,
+    P4estMesh2DRotatedCartesian
+] tags=[:p4est_part1] begin
+    # Cartesian mesh with differently rotated trees instead of the unstructured mesh of
+    # the elixir. This checks the handling of the relative orientations at mortars
+    # separately from the geometry.
+    mesh_file_cartesian = write_rotated_cartesian_square_inp(joinpath(mktempdir(),
+                                                                      "square_cartesian_rotated.inp"))
+
+    @test_trixi_include(joinpath(EXAMPLES_DIR,
+                                 "elixir_euler_weak_blast_wave_nonconforming_rotated_sc_subcell.jl"),
+                        mesh_file=mesh_file_cartesian,
+                        initial_condition=initial_condition_weak_blast_wave_linear_density)
+
+    limiter = semi.solver.volume_integral.limiter
+    deviations = collect(values(limiter.cache.idp_bounds_delta_global))
+    @test all(isfinite, deviations)
+    @test maximum(deviations) <= 1.0e-13
+
+    # Ensure that this test actually exercises mortars whose large-element face
+    # is traversed in the opposite direction of the mortar nodes.
+    dg = semi.solver
+    cache = semi.cache
+    flipped_mortars = filter(Trixi.eachmortar(dg, cache)) do mortar
+        NodeIndex.IBackward in cache.mortars.node_indices[2, mortar]
+    end
+    @test !isempty(flipped_mortars)
+
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    # Larger values for allowed allocations due to usage of custom
+    # integrator which are not *recorded* for the methods from
+    # OrdinaryDiffEq.jl
+    # Corresponding issue: https://github.com/trixi-framework/Trixi.jl/issues/1877
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 15000)
+end
+
+@testitem "P4estMesh2D: elixir_euler_weak_blast_wave_nonconforming_rotated_sc_subcell.jl (Cartesian, low-order bounds)" setup=[
+    Setup,
+    P4estMesh2D,
+    P4estMesh2DRotatedCartesian
+] tags=[:p4est_part1] begin
+    # Same as the test above, but without bar states. Then, the local bounds at mortars
+    # are computed from the neighboring nodes across the mortar
+    # (`calc_bounds_twosided_mortar!` and `calc_bounds_onesided_mortar!`), which depends
+    # on the relative orientation of the trees as well.
+    mesh_file_cartesian = write_rotated_cartesian_square_inp(joinpath(mktempdir(),
+                                                                      "square_cartesian_rotated.inp"))
+
+    @test_trixi_include(joinpath(EXAMPLES_DIR,
+                                 "elixir_euler_weak_blast_wave_nonconforming_rotated_sc_subcell.jl"),
+                        mesh_file=mesh_file_cartesian,
+                        initial_condition=initial_condition_weak_blast_wave_linear_density,
+                        bar_states=false, cfl=0.3, max_iterations_newton=60)
+
+    limiter = semi.solver.volume_integral.limiter
+    deviations = collect(values(limiter.cache.idp_bounds_delta_global))
+    @test all(isfinite, deviations)
+    @test maximum(deviations) <= 1.0e-13
+
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    # Larger values for allowed allocations due to usage of custom
+    # integrator which are not *recorded* for the methods from
+    # OrdinaryDiffEq.jl
+    # Corresponding issue: https://github.com/trixi-framework/Trixi.jl/issues/1877
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 15000)
+end
+
+@testitem "P4estMesh2D: elixir_euler_weak_blast_wave_nonconforming_rotated_sc_subcell.jl (rotation invariance)" setup=[
+    Setup,
+    P4estMesh2D,
+    P4estMesh2DRotatedCartesian
+] tags=[:p4est_part1] begin
+    # Compute the first stage and the first time step of the elixir on the same physical
+    # Cartesian mesh twice: once with aligned trees and once with differently rotated trees.
+    # Only the relative orientations of the trees at the mortars differ, so the right-hand
+    # side, the low-order state, and the local bounds must agree up to round-off, and the
+    # solution after the time step (including the limiting and the correction at the
+    # mortars, only with bar states, see below) up to a small tolerance. In contrast to the
+    # bounds check, this also detects orientation errors that still result in attainable
+    # bounds, e.g., wrong mortar fluxes, bounds that are too wide, or a correction with the
+    # antidiffusive flux of a wrong node.
+    mesh_file_aligned = write_rotated_cartesian_square_inp(joinpath(mktempdir(),
+                                                                    "square_cartesian_aligned.inp");
+                                                           rotate = false)
+    mesh_file_rotated = write_rotated_cartesian_square_inp(joinpath(mktempdir(),
+                                                                    "square_cartesian_rotated.inp"))
+
+    # The elixir refines a corner child of the trees in local coordinates. Its physical
+    # position depends on the rotation of the tree. Instead, refine all children of every
+    # tree with an even (zero-based) index, which yields the same physical mesh for both
+    # orientations. With 3 x 3 trees, these trees form a checkerboard, so all inner tree
+    # faces are mortars.
+    refine_even_trees = @cfunction((p4est, which_tree, quadrant)->begin
+                                       quadrant_obj = unsafe_load(quadrant)
+                                       return Cint(iseven(convert(Int, which_tree)) &&
+                                                   quadrant_obj.level < 1)
+                                   end,
+                                   Cint,
+                                   (Ptr{Trixi.p4est_t}, Ptr{Trixi.p4est_topidx_t},
+                                    Ptr{Trixi.p4est_quadrant_t}))
+
+    elixir = joinpath(EXAMPLES_DIR,
+                      "elixir_euler_weak_blast_wave_nonconforming_rotated_sc_subcell.jl")
+
+    # The local bounds are computed differently at mortars with bar states and with the
+    # low-order solution, so check both
+    for bar_states in (true, false)
+        differences = first_step_differences(@__MODULE__, elixir, mesh_file_aligned,
+                                             mesh_file_rotated, refine_even_trees;
+                                             bar_states)
+        @test differences.max_distance <= 1.0e-14
+        @test differences.max_difference_du <= 1.0e-11
+        @test differences.max_difference_u_low <= 1.0e-13
+        @test differences.max_difference_bounds <= 1.0e-13
+        # With low-order bounds, the density at some nodes is exactly at its local bound.
+        # Then, the two-sided Zalesak-type limiter at mortars switches the whole mortar to
+        # low order for an antidiffusive flux at the level of round-off, but not for an
+        # exactly vanishing one. This amplifies round-off differences to about 1e-4 in 2D.
+        # Thus, compare the solutions after the time step only with bar states.
+        if bar_states
+            @test differences.max_difference_u_step <= 1.0e-12
+        end
+
+        # Ensure that the rotated mesh contains mortars whose large-element face is
+        # traversed in the opposite direction of the mortar nodes
+        (; solver, cache) = differences.semi_b
+        @test Trixi.nmortars(solver, cache) == 12
+        @test any(Trixi.eachmortar(solver, cache)) do mortar
+            return NodeIndex.IBackward in cache.mortars.node_indices[2, mortar]
+        end
+    end
+end
+
+@testitem "P4estMesh2D: elixir_euler_weak_blast_wave_nonconforming_rotated_sc_subcell.jl (curved)" setup=[
+    Setup,
+    P4estMesh2D,
+    P4estMesh2DRotatedCartesian
+] tags=[:p4est_part1] begin
+    # Curved version of the Cartesian mesh with differently rotated trees.
+    # The IDP mortars do not support curvilinear meshes yet: the low-order mortar flux
+    # uses the normal vectors of the small elements for the large element as well
+    # (see `calc_mortar_flux_low_order!`), which is only exact for straight faces.
+    # Therefore, the bounds are violated.
+    mesh_file_cartesian = write_rotated_cartesian_square_inp(joinpath(mktempdir(),
+                                                                      "square_cartesian_rotated.inp"))
+
+    # Keep the boundary of [-1, 1]^2 and warp the interior
+    function mapping_curved(x, y)
+        perturbation = 0.1 * sin(pi * x) * sin(pi * y)
+        return SVector(x + perturbation, y - perturbation)
+    end
+
+    @test_trixi_include(joinpath(EXAMPLES_DIR,
+                                 "elixir_euler_weak_blast_wave_nonconforming_rotated_sc_subcell.jl"),
+                        mesh_file=mesh_file_cartesian,
+                        mesh=P4estMesh{2}(mesh_file_cartesian, polydeg = 3,
+                                          mapping = mapping_curved,
+                                          initial_refinement_level = 0))
+
+    limiter = semi.solver.volume_integral.limiter
+    deviations = collect(values(limiter.cache.idp_bounds_delta_global))
+    @test all(isfinite, deviations)
+    # TODO: Support curvilinear meshes with IDP mortars
+    @test_broken maximum(deviations) <= 1.0e-13
+
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    # Larger values for allowed allocations due to usage of custom
+    # integrator which are not *recorded* for the methods from
+    # OrdinaryDiffEq.jl
+    # Corresponding issue: https://github.com/trixi-framework/Trixi.jl/issues/1877
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 15000)
+end
+
 @testitem "P4estMesh2D: elixir_euler_weak_blast_wave_amr.jl" setup=[Setup, P4estMesh2D] tags=[:p4est_part1] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_euler_weak_blast_wave_amr.jl"),
                         l2=[

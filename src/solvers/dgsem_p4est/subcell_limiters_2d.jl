@@ -5,11 +5,13 @@
 @muladd begin
 #! format: noindent
 
-@inline function get_mortar_index(indices, i, j)
-    if indices[1] === NodeIndex.IForward || indices[1] === NodeIndex.IBackward
-        return i
-    else # indices[2] === NodeIndex.IForward || indices[2] === NodeIndex.IBackward
+@inline function get_large_surface_index(indices, i, j)
+    # Return the face-tangential element index, matching the layout of `surface_flux_values`
+    # (cf. `surface_indices` and `mortar_fluxes_to_elements!`).
+    if indices[1] === NodeIndex.Begin || indices[1] === NodeIndex.End
         return j
+    else # indices[2] === NodeIndex.Begin || indices[2] === NodeIndex.End
+        return i
     end
 end
 
@@ -550,7 +552,7 @@ end
             # Large element
             # Map the mortar node to the large-element face since its orientation may be flipped.
             # The small-element face needs no mapping because it is always traversed forward.
-            large_node = get_mortar_index(large_indices, i_large, j_large)
+            large_node = get_large_surface_index(large_indices, i_large, j_large)
             Q = zalesak_limiting_twosided(u, var_index, i_large, j_large, large_element,
                                           large_node, large_direction, factor, dt,
                                           var_min, var_max, n_mortars_per_node,
@@ -632,7 +634,7 @@ end
             # Large element
             # Map the mortar node to the large-element face since its orientation may be flipped.
             # The small-element face needs no mapping because it is always traversed forward.
-            large_node = get_mortar_index(large_indices, i_large, j_large)
+            large_node = get_large_surface_index(large_indices, i_large, j_large)
             newton_loop_mortar!(limiting_factor, mortar, u,
                                 i_large, j_large, large_element,
                                 large_node, large_direction, factor, dt,
@@ -736,7 +738,7 @@ end
             # Large element
             # Map the mortar node to the large-element face since its orientation may be flipped.
             # The small-element face needs no mapping because it is always traversed forward.
-            large_node = get_mortar_index(large_indices, i_large, j_large)
+            large_node = get_large_surface_index(large_indices, i_large, j_large)
             Q = zalesak_limiting_onesided(u, var_index, i_large, j_large, large_element,
                                           large_node, large_direction, factor, dt,
                                           var_min, n_mortars_per_node,
@@ -820,7 +822,7 @@ end
             # Large element
             # Map the mortar node to the large-element face since its orientation may be flipped.
             # The small-element face needs no mapping because it is always traversed forward.
-            large_node = get_mortar_index(large_indices, i_large, j_large)
+            large_node = get_large_surface_index(large_indices, i_large, j_large)
             newton_loop_mortar!(limiting_factor, mortar, u,
                                 i_large, j_large, large_element,
                                 large_node, large_direction, factor, dt,
