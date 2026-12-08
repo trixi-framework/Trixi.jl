@@ -18,10 +18,10 @@ Continuous Galerkin spectral element method (CGSEM) with polynomials of degree
 CGSEM reuses the element-local storage and the kernels of the `DGSEM` solver `dg`,
 which is built by the keyword constructor or passed directly. The right-hand side therefore
 consists of the volume integral, the weakly imposed boundary fluxes, the source terms,
-and the gather-scatter step [`assemble_and_apply_jacobian!`](@ref), which replaces the
-DGSEM `apply_jacobian!`: at every node, the residuals of all copies are summed and
-divided by the summed Jacobian (the assembled lumped mass matrix), and all copies
-receive the identical value. The initial condition is evaluated as in DGSEM and then
+and the gather-scatter step [`assemble_and_apply_jacobian_hyperbolic!`](@ref), which
+replaces the DGSEM `apply_jacobian!`: at every node, the residuals of all copies are
+summed and divided by the summed Jacobian (the assembled lumped mass matrix), and all
+copies receive the identical value. The initial condition is evaluated as in DGSEM and then
 projected onto the continuous space with [`l2_projection!`](@ref); see
 [`AssemblyCGSEM`](@ref) for the data structure behind both kernels.
 
@@ -184,7 +184,7 @@ end
 # The parabolic cache is the one of DGSEM (element-local gradient variables, gradients,
 # and parabolic fluxes). The parabolic right-hand side shares `surface_flux_values` and
 # the boundary container with the hyperbolic one in `cache`, whose interior interface
-# entries stay zero (see `create_cache`).
+# entries stay zero (see `create_cache_hyperbolic`).
 function create_cache_parabolic(mesh::P4estMesh{2},
                                 equations_hyperbolic::AbstractEquations,
                                 solver::CGSEM, n_elements, uEltype)
