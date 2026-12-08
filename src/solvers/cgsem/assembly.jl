@@ -383,20 +383,28 @@ mesh by wrapping the DGSEM solver in a [`CGSEM`](@ref).
 """
 function l2_projection!(u, assembly::AssemblyCGSEM, mesh, equations, solver::CGSEM,
                         cache)
-    (; dg) = solver
+    _l2_projection!(u, assembly, Val(nvariables(equations)), cache)
+    return nothing
+end
+
+# Kernel of `l2_projection!` for element-local arrays with `NVARS` variables per node,
+# e.g., the solution (`NVARS = nvariables(equations)`) or the auxiliary variables
+# (`NVARS = nauxvariables(equations)`)
+function _l2_projection!(u, assembly::AssemblyCGSEM, ::Val{NVARS},
+                         cache) where {NVARS}
     (; inverse_sum_jacobian) = assembly
     (; inverse_jacobian) = cache.elements
 
     # Explicit bounds check, which allows us to assume inbounds access below
     @boundscheck begin
-        check_axes(u, assembly, equations)
+        check_axes(u, (Base.OneTo(NVARS), map(Base.OneTo, assembly.dims)...))
         check_axes(inverse_jacobian, map(Base.OneTo, assembly.dims))
     end
 
     # The variables of the copy with linear index `k` are the column `k` of `u_nodes`,
     # which shares the memory of `u`. Since `inverse_jacobian` has the size
     # `assembly.dims`, it is indexed by the linear indices of the copies directly.
-    u_nodes = reshape(u, nvariables(equations), :)
+    u_nodes = reshape(u, NVARS, :)
 
     # The rows of the global-to-local map partition the element-local nodes, so the
     # loop is free of write conflicts.
@@ -408,17 +416,19 @@ function l2_projection!(u, assembly::AssemblyCGSEM, mesh, equations, solver::CGS
             if length(local_nodes) > 1
                 # Gather: Jacobian-weighted sum of all copies in their fixed (ascending
                 # element id) order so that the result is deterministic
-                u_sum = zero(SVector{nvariables(equations), eltype(u_nodes)})
+                u_sum = zero(SVector{NVARS, eltype(u_nodes)})
                 for local_index in local_nodes
-                    u_sum = u_sum +
-                            inv(inverse_jacobian[local_index]) *
-                            get_node_vars(u_nodes, equations, dg, local_index)
+                    u_local = SVector(ntuple(@inline(v->u_nodes[v, local_index]),
+                                             Val(NVARS)))
+                    u_sum = u_sum + inv(inverse_jacobian[local_index]) * u_local
                 end
                 u_projected = inverse_sum_jacobian[global_index] * u_sum
 
                 # Scatter: all copies receive the same value
                 for local_index in local_nodes
-                    set_node_vars!(u_nodes, u_projected, equations, dg, local_index)
+                    for v in eachindex(u_projected)
+                        u_nodes[v, local_index] = u_projected[v]
+                    end
                 end
             end
         end

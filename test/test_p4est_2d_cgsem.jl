@@ -8,7 +8,8 @@
     EXAMPLES_DIR_DGSEM = joinpath(examples_dir(), "p4est_2d_dgsem")
 
     # Maximum absolute difference between the values of `u` on the two sides of an
-    # interface, over all variables, nodes, and interfaces in `cache.interfaces`. It is
+    # interface, over all variables (the first index of `u`, e.g., also the auxiliary
+    # variables), nodes, and interfaces in `cache.interfaces`. It is
     # zero if and only if `u` is continuous across all element interfaces; on a conforming
     # mesh, this implies continuity at all shared nodes, including those shared only
     # through a vertex. It does not use `AssemblyCGSEM` and thus also checks the numbering.
@@ -34,7 +35,7 @@
                                                                    index_range)
 
             for i in index_range
-                for v in eachvariable(equations)
+                for v in axes(u, 1)
                     jump = max(jump,
                                abs(u[v, i_primary, j_primary, primary_element] -
                                    u[v, i_secondary, j_secondary, secondary_element]))
@@ -692,6 +693,11 @@ end
     # The solution stays continuous
     @test max_interface_jump(sol.u[end], semi) == 0.0
 
+    # The auxiliary variables are single-valued at shared nodes
+    mesh, equations, solver, cache = Trixi.mesh_equations_solver_cache(semi)
+    @test max_interface_jump(cache.aux_vars.aux, mesh, equations, solver.dg, cache) ==
+          0.0
+
     summary_semi = repr(MIME"text/plain"(), semi)
     @test occursin(r"auxiliary variables:\W+aux_field\W", summary_semi)
     @test PlotData2D(sol) isa Trixi.PlotData2DTriangulated
@@ -721,8 +727,27 @@ end
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
 
-    # The solution stays continuous
+    # The solution and the auxiliary variables are continuous
     @test max_interface_jump(sol.u[end], semi) == 0.0
+    mesh, equations, solver, cache = Trixi.mesh_equations_solver_cache(semi)
+    @test max_interface_jump(cache.aux_vars.aux, mesh, equations, solver.dg, cache) == 0.0
+
+    # An `aux_field` that is not periodic in y jumps from -1 to 1 across the periodic
+    # boundary. The copies of the shared nodes there receive the average.
+    aux_field_jump(x, equations) = SVector(x[2], zero(x[2]))
+    semi_jump = SemidiscretizationHyperbolic(mesh, equations, initial_condition, solver;
+                                             boundary_conditions = boundary_condition_periodic,
+                                             aux_field = aux_field_jump)
+    cache_jump = semi_jump.cache
+    aux_jump = cache_jump.aux_vars.aux
+    @test max_interface_jump(aux_jump, mesh, equations, solver.dg, cache_jump) == 0.0
+    (; node_coordinates) = cache_jump.elements
+    a1_boundary = [aux_jump[1, i, j, element]
+                   for element in axes(aux_jump, 4), j in axes(aux_jump, 3),
+                   i in axes(aux_jump, 2)
+                   if abs(node_coordinates[2, i, j, element]) == 1]
+    @test length(a1_boundary) == 32
+    @test all(a -> isapprox(a, 0; atol = 1.0e-14), a1_boundary)
 
     # The velocity in x-direction does not depend on x, so the summation-by-parts
     # property in x-direction makes the central scheme energy conservative on this

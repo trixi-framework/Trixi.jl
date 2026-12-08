@@ -42,8 +42,11 @@ Supported are
   `surface_flux` enters,
 - source terms, which are added before the assembly,
 - auxiliary variables (see [`nauxvariables`](@ref)) of the hyperbolic terms, passed as
-  `aux_field` to the [`SemidiscretizationHyperbolic`](@ref) and evaluated at the nodes of
-  each element,
+  `aux_field` to the [`SemidiscretizationHyperbolic`](@ref), evaluated at the nodes of
+  each element, and projected onto the continuous space with [`l2_projection!`](@ref)
+  like the initial condition. Thus, `aux_field` should be continuous (and periodic on
+  periodic meshes); otherwise, the projection averages the values of the copies of
+  each shared node,
 - parabolic terms of a [`SemidiscretizationHyperbolicParabolic`](@ref) with
   [`ParabolicFormulationBassiRebay1`](@ref) and parabolic source terms (see below),
 - the [`AnalysisCallback`](@ref), the [`StepsizeCallback`](@ref) (hyperbolic time step
@@ -189,10 +192,20 @@ function create_cache_parabolic(mesh::P4estMesh{2},
                                   uEltype)
 end
 
-# The auxiliary variables are stored element-locally as for DGSEM. The interface values
-# are filled as well but not used, since CGSEM does not compute interface fluxes.
+# The auxiliary variables are stored element-locally as for DGSEM. The pointwise values
+# of `aux_field` at the copies of a shared node can differ, e.g., if `aux_field` is
+# discontinuous there or not periodic on a periodic mesh, where the copies have different
+# node coordinates. The projection makes them single-valued, which is required for
+# entropy conservation with flux differencing: the element-boundary terms of the entropy
+# flux potential, which may depend on the auxiliary variables, only cancel at shared
+# nodes if all copies agree. The interface values are copied from the projected values
+# but not used, since CGSEM does not compute interface fluxes.
 function init_aux_vars(mesh::P4estMesh{2}, equations, solver::CGSEM, cache, aux_field)
-    return init_aux_vars(mesh, equations, solver.dg, cache, aux_field)
+    (; dg) = solver
+    aux_vars = init_aux_vars(mesh, equations, dg, cache, aux_field)
+    _l2_projection!(aux_vars.aux, cache.assembly, Val(nauxvariables(equations)), cache)
+    init_aux_surface_node_vars!(aux_vars, mesh, equations, dg, cache)
+    return aux_vars
 end
 
 function compute_coefficients!(backend::Nothing, u, func, t, mesh::P4estMesh{2},
