@@ -430,14 +430,17 @@ Base.@propagate_inbounds function calc_boundary_flux_per_node!(surface_flux_valu
                                             i_node, j_node, k_node, element)
 
     # Prolong the inner value to the boundary node, which is stored in
-    # `boundaries.u` in the CPU version
-    u_inner = boundary_inner_value_parabolic(operator_type, u_or_flux,
-                                             normal_direction, equations_parabolic,
-                                             dg, i_node, j_node, k_node, element)
+    # `boundaries.u` in the CPU version.
+    # TODO: revisit if we want more general boundary treatments.
+    # This interior trace is used directly as the inner value of the boundary numerical
+    # flux, which is consistent with BR1 and LDG.
+    flux_inner = boundary_inner_value_parabolic(operator_type, u_or_flux,
+                                                normal_direction, equations_parabolic,
+                                                dg, i_node, j_node, k_node, element)
 
-    # This assumes the gradient numerical flux at the boundary is the gradient variable,
-    # which is consistent with BR1, LDG.
-    flux_inner = u_inner
+    # As in 2D, the transformed solution is not available in the `Divergence` stage,
+    # see `boundary_inner_solution_parabolic`
+    u_inner = boundary_inner_solution_parabolic(operator_type, flux_inner)
 
     # Coordinates at boundary node
     x = get_node_coords(node_coordinates, equations_parabolic, dg,

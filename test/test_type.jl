@@ -1114,6 +1114,21 @@ end
                                                            t, operator_divergence,
                                                            equations_parabolic)) ==
                   RealT
+
+            heat_bc_radiative = @inferred RadiativeAdiabatic(emissivity = RealT(0.8),
+                                                             T_far_field = RealT(1),
+                                                             stefan_boltzmann = RealT(1))
+            @test heat_bc_radiative isa RadiativeAdiabatic{RealT}
+            boundary_condition_radiative = BoundaryConditionNavierStokesWall(velocity_bc_left_right,
+                                                                             heat_bc_radiative)
+            for operator_type in (operator_gradient, operator_divergence)
+                @test eltype(@inferred boundary_condition_radiative(flux_inner, w_inner,
+                                                                    normal,
+                                                                    x,
+                                                                    t, operator_type,
+                                                                    equations_parabolic)) ==
+                      RealT
+            end
         end
 
         adapted = @inferred Trixi.trixi_adapt(Array, Float32,
