@@ -82,6 +82,13 @@ for human readability.
   it previously only checked whether the time step is `NaN`. Results of error-based
   adaptive time stepping without MPI change at round-off level and should be faster
   with multiple threads and default settings ([#3510]).
+- The parabolic velocity boundary condition `Slip` of `BoundaryConditionNavierStokesWall`
+  was unstable with a growth rate proportional to the viscosity, since it constrained the
+  normal velocity twice. Now, the velocity at the wall in the computation of the
+  gradients is the interior velocity without its normal component (instead of the
+  interior velocity mirrored at the wall), and the normal viscous stress is taken from the
+  interior in the divergence of the parabolic fluxes (instead of vanishing). Results of
+  simulations with `Slip` walls change.
 
 #### Deprecated
 
