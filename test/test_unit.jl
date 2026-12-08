@@ -3763,7 +3763,10 @@ end
                u_values = [prim2cons(SVector(1.0, 0.3, -0.2, 2.0), equations),
                    prim2cons(SVector(0.5, -0.7, 0.4, 0.4), equations),
                    prim2cons(SVector(1.7, 1.2, 0.9, 1.1), equations)],
-               fluxes = euler_fluxes))
+               fluxes = [euler_fluxes; FluxUpwind(splitting_lax_friedrichs);
+                         FluxUpwind(splitting_vanleer_haenel);
+                         FluxUpwind(splitting_drikakis_tsangaris);
+                         FluxUpwind(SplittingGlobalLaxFriedrichs(3.0))]))
 
         equations = CompressibleEulerEquations3D(1.4)
         push!(test_cases,

@@ -448,6 +448,9 @@ end
               RealT
         splitting = SplittingGlobalLaxFriedrichs(one(RealT))
         @test eltype(eltype(@inferred splitting(u, normal_direction, equations))) == RealT
+        flux_upwind = FluxUpwind(splitting_vanleer_haenel)
+        @test eltype(@inferred flux_upwind(u_ll, u_rr, normal_direction, equations)) ==
+              RealT
 
         @test typeof(@inferred max_abs_speed_naive(u_ll, u_rr, normal_direction,
                                                    equations)) ==

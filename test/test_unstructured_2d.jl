@@ -384,46 +384,196 @@ end
     using Trixi: examples_dir
     @test_trixi_include(joinpath(examples_dir(), "unstructured_2d_fdsbp",
                                  "elixir_euler_source_terms_upwind.jl"),
-                        l2=[4.085391175504837e-5,
-                            7.19179253772227e-5,
-                            7.191792537723135e-5,
-                            0.0002177522206115571],
-                        linf=[0.0004054489124620808,
-                            0.0006164432358217731,
-                            0.0006164432358186644,
-                            0.001363103391379461],
-                        tspan=(0.0, 0.05),
+                        l2=[0.0002399642369245283,
+                            0.00018713789674891035,
+                            0.0001871378967521116,
+                            0.0004061308542895447],
+                        linf=[0.002940706589250164,
+                            0.001495417685465572,
+                            0.001495417685464906,
+                            0.0019537026054363693],
                         atol=2.0e-10)
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
 end
 
-@testitem "UnstructuredMesh2D: FDSBP (upwind): elixir_euler_source_terms_upwind.jl with LF splitting" setup=[
+@testitem "UnstructuredMesh2D: FDSBP (upwind): elixir_euler_source_terms_upwind.jl with DT splitting" setup=[
     Setup,
     UnstructuredMesh2D
 ] tags=[:unstructured_dgmulti] begin
     using Trixi: examples_dir
+    # The errors are larger than for the other splittings since the Drikakis-Tsangaris
+    # splitting is not differentiable at sonic points
     @test_trixi_include(joinpath(examples_dir(), "unstructured_2d_fdsbp",
                                  "elixir_euler_source_terms_upwind.jl"),
-                        l2=[
-                            3.8300274213823844e-5,
-                            5.295847308063744e-5,
-                            5.295847308066259e-5,
-                            0.00017564760044077823
-                        ],
-                        linf=[
-                            0.0001881071653406785,
-                            0.00037941874324110003,
-                            0.0003794187432419882,
-                            0.0009632958467822306
-                        ],
-                        tspan=(0.0, 0.025),
-                        flux_splitting=splitting_lax_friedrichs,
-                        atol=2e-10)
+                        l2=[0.009508527389619242,
+                            0.006985754358922555,
+                            0.006985754358922534,
+                            0.017557539996946068],
+                        linf=[0.08046930769791283,
+                            0.09483562288075476,
+                            0.0948356228807481,
+                            0.14464228815723246],
+                        tspan=(0.0, 0.05),
+                        flux_splitting=splitting_drikakis_tsangaris,
+                        atol=2.0e-10)
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+end
+
+@testitem "UnstructuredMesh2D: FDSBP (upwind): scaling of the mesh" setup=[
+    Setup,
+    UnstructuredMesh2D
+] tags=[:unstructured_dgmulti] begin
+    using Trixi: examples_dir
+
+    equations = CompressibleEulerEquations2D(1.4)
+    mesh_file = Trixi.download("https://gist.githubusercontent.com/andrewwinters5000/a4f4743008bf3233957a9ea6ac7a62e0/raw/8b36cc6649153fe0a5723b200368a210a1d74eaf/mesh_refined_box.mesh",
+                               joinpath(examples_dir(), "unstructured_2d_fdsbp",
+                                        "mesh_refined_box.mesh"))
+    D_upw = upwind_operators(SummationByPartsOperators.Mattsson2017,
+                             derivative_order = 1,
+                             accuracy_order = 4,
+                             xmin = -1.0, xmax = 1.0,
+                             N = 9)
+
+    # Compute the RHS at the initial time on the mesh scaled by `scale`
+    function compute_rhs(splitting, initial_condition, scale)
+        mesh = UnstructuredMesh2D(mesh_file)
+        # All elements have straight sides, so the mesh is determined by its corners
+        @assert !any(mesh.element_is_curved)
+        mesh.corners .*= scale
+
+        solver = FDSBP(D_upw,
+                       surface_integral = SurfaceIntegralUpwind(splitting),
+                       volume_integral = VolumeIntegralUpwind(splitting))
+        boundary_condition = BoundaryConditionDirichlet(initial_condition)
+        semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition, solver;
+                                            boundary_conditions = (;
+                                                                   Top = boundary_condition,
+                                                                   Bottom = boundary_condition,
+                                                                   Right = boundary_condition,
+                                                                   Left = boundary_condition))
+        u_ode = Trixi.compute_coefficients(0.0, semi)
+        du_ode = similar(u_ode)
+        Trixi.rhs_hyperbolic!(du_ode, u_ode, semi, 0.0)
+        return du_ode
+    end
+
+    splittings = (splitting_lax_friedrichs, splitting_vanleer_haenel,
+                  splitting_drikakis_tsangaris)
+
+    # The conservation law is invariant under scaling space and time by the same factor.
+    # Thus, the RHS must be inversely proportional to the size of the mesh.
+    for splitting in splittings
+        du = compute_rhs(splitting, initial_condition_convergence_test, 1.0)
+        for scale in (0.25, 8.0)
+            function initial_condition_scaled(x, t, equations)
+                return initial_condition_convergence_test(x / scale, t, equations)
+            end
+            du_scaled = compute_rhs(splitting, initial_condition_scaled, scale)
+            @test scale * du_scaled ≈ du
+        end
+    end
+
+    # The free stream is preserved
+    for splitting in splittings
+        du = compute_rhs(splitting, initial_condition_constant, 1.0)
+        @test maximum(abs, du) < 1.0e-9
+    end
+end
+
+@testitem "UnstructuredMesh2D: FDSBP (upwind): consistency with TreeMesh" setup=[
+    Setup,
+    UnstructuredMesh2D
+] tags=[:unstructured_dgmulti] begin
+    equations = CompressibleEulerEquations2D(1.4)
+    initial_condition = initial_condition_convergence_test
+    boundary_condition = BoundaryConditionDirichlet(initial_condition)
+
+    # Cartesian mesh of the domain [0, 2]^2 with 2 x 2 elements
+    mesh_file = joinpath(mktempdir(), "mesh_cartesian.mesh")
+    write(mesh_file,
+          """
+          ISM-V2
+          9 12 4 1
+          0.0 0.0 0.0
+          1.0 0.0 0.0
+          2.0 0.0 0.0
+          0.0 1.0 0.0
+          1.0 1.0 0.0
+          2.0 1.0 0.0
+          0.0 2.0 0.0
+          1.0 2.0 0.0
+          2.0 2.0 0.0
+          1 4 1 0 4 0
+          2 5 1 2 2 4
+          3 6 2 0 2 0
+          4 7 3 0 4 0
+          5 8 3 4 2 4
+          6 9 4 0 2 0
+          1 2 1 0 1 0
+          2 3 2 0 1 0
+          4 5 1 3 3 1
+          5 6 2 4 3 1
+          7 8 3 0 3 0
+          8 9 4 0 3 0
+          1 2 5 4
+          0 0 0 0
+          Bottom --- --- Left
+          2 3 6 5
+          0 0 0 0
+          Bottom Right --- ---
+          4 5 8 7
+          0 0 0 0
+          --- --- Top Left
+          5 6 9 8
+          0 0 0 0
+          --- Right Top ---
+          """)
+    mesh_unstructured = UnstructuredMesh2D(mesh_file)
+    boundary_conditions_unstructured = (; Bottom = boundary_condition,
+                                        Right = boundary_condition,
+                                        Top = boundary_condition,
+                                        Left = boundary_condition)
+
+    mesh_tree = TreeMesh((0.0, 0.0), (2.0, 2.0), initial_refinement_level = 1,
+                         periodicity = false)
+    boundary_conditions_tree = (; x_neg = boundary_condition,
+                                x_pos = boundary_condition,
+                                y_neg = boundary_condition,
+                                y_pos = boundary_condition)
+
+    D_upw = upwind_operators(SummationByPartsOperators.Mattsson2017,
+                             derivative_order = 1,
+                             accuracy_order = 4,
+                             xmin = -1.0, xmax = 1.0,
+                             N = 9)
+
+    # Both meshes have the same elements in the same order
+    function compute_u_du(mesh, boundary_conditions, splitting)
+        solver = FDSBP(D_upw,
+                       surface_integral = SurfaceIntegralUpwind(splitting),
+                       volume_integral = VolumeIntegralUpwind(splitting))
+        semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition, solver;
+                                            boundary_conditions)
+        u_ode = Trixi.compute_coefficients(0.0, semi)
+        du_ode = similar(u_ode)
+        Trixi.rhs_hyperbolic!(du_ode, u_ode, semi, 0.0)
+        return u_ode, du_ode
+    end
+
+    for splitting in (splitting_lax_friedrichs, splitting_vanleer_haenel,
+                      splitting_drikakis_tsangaris, SplittingGlobalLaxFriedrichs(3.0))
+        u_unstructured, du_unstructured = compute_u_du(mesh_unstructured,
+                                                       boundary_conditions_unstructured,
+                                                       splitting)
+        u_tree, du_tree = compute_u_du(mesh_tree, boundary_conditions_tree, splitting)
+        @test u_unstructured ≈ u_tree
+        @test du_unstructured ≈ du_tree
+    end
 end
 
 @testitem "UnstructuredMesh2D: FDSBP (upwind): elixir_euler_free_stream_upwind.jl" setup=[
