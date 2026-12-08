@@ -16,10 +16,7 @@ Continuous Galerkin spectral element method (CGSEM) with polynomials of degree
 [`DGSEM`](@ref), on conforming [`P4estMesh`](@ref)es in 2D.
 
 CGSEM reuses the element-local storage and the kernels of the `DGSEM` solver `dg`,
-which is built by the keyword constructor or passed directly. The DGSEM volume
-integrals already contain the element-boundary term ``-M^{-1} B f(u)`` of the weak
-form, so summing the element-local residuals of all copies of a shared node yields the
-continuous Galerkin scheme without interface fluxes. The right-hand side therefore
+which is built by the keyword constructor or passed directly. The right-hand side therefore
 consists of the volume integral, the weakly imposed boundary fluxes, the source terms,
 and the gather-scatter step [`assemble_and_apply_jacobian_hyperbolic!`](@ref), which
 replaces the DGSEM `apply_jacobian!`: at every node, the residuals of all copies are
@@ -31,7 +28,7 @@ projected onto the continuous space with [`l2_projection!`](@ref); see
 Supported are
 - conforming (no mortars, no AMR), serial [`P4estMesh`](@ref)es in 2D, including
   curved and periodic meshes,
-- equations without nonconservative terms,
+- equations with nonconservative terms, e.g., [`IdealGlmMhdEquations2D`](@ref),
 - the volume integrals [`VolumeIntegralWeakForm`](@ref),
   [`VolumeIntegralFluxDifferencing`](@ref) (e.g., with an entropy-conservative
   two-point flux), [`VolumeIntegralPureLGLFiniteVolume`](@ref), and
@@ -47,8 +44,8 @@ Supported are
 - parabolic terms of a [`SemidiscretizationHyperbolicParabolic`](@ref) with
   [`ParabolicFormulationBassiRebay1`](@ref) and parabolic source terms (see below),
 - the [`AnalysisCallback`](@ref), the [`StepsizeCallback`](@ref) (hyperbolic time step
-  restriction only, using the DGSEM estimate), the [`SaveSolutionCallback`](@ref), and
-  the plotting functions.
+  restriction only, using the DGSEM estimate), the [`GlmSpeedCallback`](@ref) (using
+  the DGSEM estimate), the [`SaveSolutionCallback`](@ref), and the plotting functions.
 
 Everything else, e.g., nonconforming meshes and AMR, MPI-parallel meshes, GPU
 backends, restart files, and the stage limiters of DGSEM, is not supported and fails
@@ -163,10 +160,6 @@ Base.summary(io::IO, solver::CGSEM) = print(io, "CGSEM(polydeg=$(polydeg(solver)
 function create_cache_hyperbolic(mesh::P4estMeshSerial{2}, equations::AbstractEquations,
                                  solver::CGSEM, RealT,
                                  ::Type{uEltype}) where {uEltype <: Real}
-    if have_nonconservative_terms(equations) isa True
-        throw(ArgumentError("CGSEM does not support equations with nonconservative " *
-                            "terms, got `$(nameof(typeof(equations)))`"))
-    end
     (; dg) = solver
 
     # Containers and volume integral temporaries of DGSEM. `AssemblyCGSEM` checks that
@@ -287,6 +280,13 @@ end
 function max_dt(u, t, mesh::P4estMesh{2}, constant_speed, equations, solver::CGSEM,
                 cache)
     return max_dt(u, t, mesh, constant_speed, equations, solver.dg, cache)
+end
+
+# GlmSpeedCallback: the GLM cleaning speed is computed from the DGSEM time step estimate
+# of the GLM waves, consistent with the `StepsizeCallback` above
+function calc_dt_for_cleaning_speed(cfl::Real, mesh::P4estMesh{2}, equations,
+                                    solver::CGSEM, cache)
+    return calc_dt_for_cleaning_speed(cfl, mesh, equations, solver.dg, cache)
 end
 
 # SaveSolutionCallback: the element-local arrays are written as for DGSEM
