@@ -92,7 +92,6 @@ rho_inf() = 0.00385101 # [kg/m^3]
 p_inf() = 277.522 # [Pa]
 R_specific() = 287.058 # specific gas constant of air [J/(kg * K)]
 T_inf() = p_inf() / (rho_inf() * R_specific()) # [K]
-mu() = 1.6e-5 # [Pa * s] NOTE: approximate value, temperature dependence is ignored here
 
 # An ideal gas is employed here, although high-temperature effects become relevant,
 # see "examples/p4est_2d_dgsem/elixir_euler_therm_perf_cylinder_bowshock_mach6.jl"
@@ -120,13 +119,37 @@ end
 
 equations = CompressibleEulerEquations2D(gamma())
 
-# temperature-dependence of heat conduction and viscosity is ignored here
-# => Prandtl number is kept constant
+# The temperature rises from about 250 K in the freestream to about 2000 K behind the
+# bow shock, while the radiative-adiabatic wall below cools the boundary layer at the
+# cylinder. Thus, we use Sutherland's law for the temperature-dependent viscosity of air,
+# see e.g.
+# Frank M. White: Viscous Fluid Flow, 2nd Edition.
+# 1991, McGraw-Hill, ISBN, 0-07-069712-4
+# Pages 28 and 29.
+# At the freestream temperature, this yields mu ≈ 1.6e-5 Pa s.
+# Note that Sutherland's law is fitted to data for moderate temperatures and is less
+# accurate for temperatures beyond about 2000 K.
+temperature_ref() = 273.15 # [K]
+sutherland_constant_air() = 110.4 # [K]
+mu_ref() = 1.716e-5 # [Pa * s]
+
+# The temperature is in Kelvin since `equations_parabolic` uses the specific gas
+# constant of air. `u` are the transformed variables, see `gradient_variable_transformation`.
+@inline function mu(u, equations)
+    RealT = eltype(u)
+    T_ref = convert(RealT, temperature_ref())
+    C_air = convert(RealT, sutherland_constant_air())
+    T = last(Trixi.convert_transformed_to_velocity_temperature(u, equations))
+    return convert(RealT, mu_ref()) * (T_ref + C_air) / (T + C_air) * (T / T_ref)^1.5f0
+end
+
+# The Prandtl number is kept constant, i.e., the thermal conductivity
+# kappa = c_p * mu(T) / Pr follows the temperature dependence of the viscosity
 prandtl_number() = 0.72 # [1]
 
 # Pass the specific gas constant of air such that the temperature is given in Kelvin,
-# which is required for the radiative-adiabatic wall below
-equations_parabolic = CompressibleNavierStokesDiffusion2D(equations, mu = mu(),
+# which is required for Sutherland's law and the radiative-adiabatic wall below
+equations_parabolic = CompressibleNavierStokesDiffusion2D(equations, mu = mu,
                                                           Prandtl = prandtl_number(),
                                                           R = R_specific())
 
