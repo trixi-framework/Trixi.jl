@@ -56,34 +56,22 @@ end
 """
     struct Slip
 
-Velocity boundary condition for a free-slip wall or a symmetry plane, to be used with
-[`BoundaryConditionNavierStokesWall`](@ref) and the [`Adiabatic`](@ref) heat boundary
-condition. In contrast to the [`NoSlip`](@ref) boundary condition, `Slip` does not require
-a function to be supplied.
+Creates a symmetric velocity boundary condition which eliminates any normal velocity gradients across the boundary, i.e.,
+allows only the tangential velocity gradients to be non-zero.
+When combined with the heat boundary condition [`Adiabatic`](@ref), this creates a truly symmetric boundary condition.
+Any boundary on which this combined boundary condition is applied thus acts as a symmetry plane for the flow.
+In contrast to the [`NoSlip`](@ref) boundary condition, `Slip` does not require a function to be supplied.
 
-The fluid may slip along the wall, but must not flow through it. Thus, the wall exerts
-no shear stress on the fluid:
-- In the computation of the gradients, the velocity at the wall is the interior velocity
-  without its normal component, i.e., the average of the interior velocity and the interior
-  velocity mirrored at the wall. Thus, the normal velocity vanishes at the wall (weakly) and
-  the tangential velocity is not altered.
-- In the divergence of the parabolic fluxes, the tangential viscous stresses at the wall
-  are set to zero, while the normal viscous stress is taken from the interior as for
-  a prescribed (normal) velocity. Thus, the viscous stresses do no work at the wall and the
-  normal energy flux is the normal heat flux prescribed by [`Adiabatic`](@ref).
+The (purely) hyperbolic equivalent boundary condition is [`boundary_condition_slip_wall`](@ref) which
+permits only tangential velocities.
 
-For the hyperbolic part, use the corresponding inviscid boundary condition
-[`boundary_condition_slip_wall`](@ref), which permits only tangential velocities.
-Together with an [`Adiabatic`](@ref) wall with zero heat flux, the boundary acts as a
-symmetry plane of the flow. It can also be used as a reflective wall, i.e., a wall at which
-the boundary layer is neglected.
+This boundary condition can also be employed as a reflective wall.
 
-Note that in 1D this degenerates to the [`NoSlip`](@ref) boundary condition with zero
-velocity, which must be used instead.
+Note that in 1D this degenerates to the [`NoSlip`](@ref) boundary condition which must be used instead.
 
 !!! note
-    Currently, this (velocity) boundary condition is only implemented for
-    [`P4estMesh`](@ref)es in 2D and 3D.
+    Currently this (velocity) boundary condition is only implemented for
+    [`P4estMesh`](@ref) and [`GradientVariablesPrimitive`](@ref).
 """
 struct Slip end
 
