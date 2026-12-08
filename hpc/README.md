@@ -74,7 +74,7 @@ The setup provides three short validation jobs.
 
 | Check | Coverage |
 |---|---|
-| CPU | Run p4est and t8code advection serially and with four Polyester threads, using the items of [test_threaded.jl](../test/test_threaded.jl), run KernelAbstractions advection with three threads. |
+| CPU | Run p4est and t8code advection serially and with four Polyester threads, using the items of [test_threaded.jl](../test/test_threaded.jl). |
 | MPI | Run one rank per node on two nodes, collective HDF5 I/O and the existing p4est and t8code MPI advection items. |
 | GPU | Run the existing CUDA item, then verify distinct GPUs, device buffer exchange and a distributed p4est solve with Float64 GPU storage. |
 

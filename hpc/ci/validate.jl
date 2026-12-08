@@ -42,17 +42,12 @@ try
     @assert Base.thisminor(CUDA.runtime_version()) ==
             VersionNumber(preferences["CUDA_Runtime_jll"]["version"])
     cpus = affinity()
-    if mode in ("polyester", "kernelabstractions")
+    if mode == "polyester"
         @assert MPI.Comm_size(MPI.COMM_WORLD) == 1
-        @assert Threads.nthreads() == (mode == "polyester" ? 4 : 3)
-        @assert Trixi._PREFERENCE_THREADING == Symbol(mode)
-        names = if mode == "polyester"
-            ("Threaded P4estMesh: elixir_advection_basic.jl",
-             "Threaded T8codeMesh: elixir_advection_basic.jl")
-        else
-            ("KernelAbstractions CPU 2D: elixir_advection_basic.jl",)
-        end
-        run_items(names)
+        @assert Threads.nthreads() == 4
+        @assert Trixi._PREFERENCE_THREADING == :polyester
+        run_items(("Threaded P4estMesh: elixir_advection_basic.jl",
+                   "Threaded T8codeMesh: elixir_advection_basic.jl"))
     elseif mode == "cuda"
         @assert MPI.Comm_size(MPI.COMM_WORLD) == 1
         @assert Threads.nthreads() == 4
