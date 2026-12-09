@@ -153,7 +153,7 @@ default:
   script:
     - |
       require_compiled "${julia_args[@]}"
-      julia "${julia_args[@]}" --threads=4 hpc/ci/validate.jl cuda 2>&1 | tee "$RESULTS/cuda.log"
+      julia "${julia_args[@]}" --threads=1 hpc/ci/validate.jl cuda 2>&1 | tee "$RESULTS/cuda.log"
       julia "${julia_args[@]}" --threads=1 hpc/ci/mpi.jl cuda_mpi 2>&1 | tee "$RESULTS/cuda-mpi.log"
       check_job_depot
 

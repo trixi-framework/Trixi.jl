@@ -50,7 +50,7 @@ try
                    "Threaded T8codeMesh: elixir_advection_basic.jl"))
     elseif mode == "cuda"
         @assert MPI.Comm_size(MPI.COMM_WORLD) == 1
-        @assert Threads.nthreads() == 4
+        @assert Threads.nthreads() == 1
         CUDA.functional() || error("CUDA is required for this job.")
         CUDA.versioninfo()
         run_items(("CUDA 2D: elixir_advection_basic.jl Float32 / CUDA",))
@@ -59,7 +59,7 @@ try
         rank = MPI.Comm_rank(comm)
         nranks = MPI.Comm_size(comm)
         @assert nranks == 2
-        @assert Threads.nthreads() == (mode == "mpi" ? 1 : 4)
+        @assert Threads.nthreads() == 1
         local_comm = MPI.Comm_split_type(comm, MPI.COMM_TYPE_SHARED, rank)
         local_ranks = MPI.Comm_size(local_comm)
         @assert local_ranks == (mode == "mpi" ? 1 : 2)

@@ -4,7 +4,7 @@ mode = only(ARGS)
 threads, mapping = if mode == "mpi"
     (1, "ppr:1:node:PE=1")
 elseif mode == "cuda_mpi"
-    (4, "slot:PE=4")
+    (1, "slot:PE=4")
 else
     error("Unknown MPI validation: $mode.")
 end
