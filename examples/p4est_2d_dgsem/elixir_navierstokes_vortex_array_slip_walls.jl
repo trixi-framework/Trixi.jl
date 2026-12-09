@@ -5,14 +5,15 @@ using Trixi
 # semidiscretization of the compressible Navier-Stokes equations
 
 # Decaying array of vortices in a channel with free-slip walls, i.e., the parabolic `Slip`
-# boundary condition, at the top and bottom. The velocity field
-#   v1 =      A sin(2 pi x) cos(pi y) exp(-nu k^2 t),
+# boundary condition, at the top and bottom.
+# The velocity field
+#   v1 =    A sin(2 pi x) cos(pi y) exp(-nu k^2 t),
 #   v2 = -2 A cos(2 pi x) sin(pi y) exp(-nu k^2 t),
 # with k^2 = (2 pi)^2 + pi^2 and the kinematic viscosity nu = mu / rho is divergence-free,
-# has no normal velocity and no shear stress at the walls y = 0 and y = 1, and is an exact
+# has no normal velocity and no shear stress at the walls at y = 0 and y = 1, and is an exact
 # solution of the incompressible linearized Navier-Stokes equations (Stokes equations).
-# Thus, the kinetic energy decays like exp(-2 nu k^2 t). For small amplitudes A
-# (i.e., small Mach numbers), the compressible solution is close to this solution.
+# Thus, the kinetic energy decays like exp(-2 nu k^2 t).
+# For small amplitudes A (i.e., small Mach numbers), the compressible solution is close to this solution.
 #
 # Imposing the normal velocity at a slip wall twice (by the velocity in the gradient
 # computation and a vanishing normal viscous stress in the divergence of the viscous fluxes)
@@ -31,6 +32,7 @@ equations_parabolic = CompressibleNavierStokesDiffusion2D(equations, mu = mu(),
                                                           gradient_variables = GradientVariablesPrimitive())
 
 # Amplitude of the velocity, which corresponds to a Mach number of about 0.17
+# for gamma = 1.4 and rho = 1.0, p = 1.0.
 amplitude() = 0.1
 
 function initial_condition_vortex_array(x, t, equations)
