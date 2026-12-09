@@ -141,7 +141,7 @@ end
     p_y = 2.0 * rho * rho_y
     p_z = 2.0 * rho * rho_z
 
-    # Total energy and its derivatives; simiplifies from ansatz that v2 = v1 and v3 = v1
+    # Total energy and its derivatives; simplifies from ansatz that v2 = v1 and v3 = v1
     E = p * inv_gamma_minus_one + 1.5 * rho * v1^2
     E_t = p_t * inv_gamma_minus_one + 1.5 * rho_t * v1^2 + 3.0 * rho * v1 * v1_t
     E_x = p_x * inv_gamma_minus_one + 1.5 * rho_x * v1^2 + 3.0 * rho * v1 * v1_x
@@ -246,6 +246,7 @@ boundary_conditions_parabolic = (; top_bottom = boundary_condition_top_bottom)
 
 semi = SemidiscretizationHyperbolicParabolic(mesh, (equations, equations_parabolic),
                                              initial_condition, dg;
+                                             solver_parabolic = ParabolicFormulationBassiRebay1(),
                                              boundary_conditions = (boundary_conditions,
                                                                     boundary_conditions_parabolic),
                                              source_terms = source_terms_navier_stokes_convergence_test)

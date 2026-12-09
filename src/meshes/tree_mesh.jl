@@ -9,8 +9,6 @@ include("abstract_tree.jl")
 include("serial_tree.jl")
 include("parallel_tree.jl")
 
-get_name(mesh::AbstractMesh) = mesh |> typeof |> nameof |> string
-
 # Composite type to hold the actual tree in addition to other mesh-related data
 # that is not strictly part of the tree.
 # The mesh is really just about the connectivity, size, and location of the individual
@@ -20,12 +18,12 @@ get_name(mesh::AbstractMesh) = mesh |> typeof |> nameof |> string
 # have to store them for all solvers in an efficient way - OTOH, different solvers might
 # use different cells of a shared mesh, so "efficient" is again solver dependent.
 """
-    TreeMesh{NDIMS} <: AbstractMesh{NDIMS}
+    TreeMesh{NDIMS} <: AbstractTensorProductMesh{NDIMS}
 
 A Cartesian mesh based on trees of hypercubes to support adaptive mesh refinement.
 """
 mutable struct TreeMesh{NDIMS, TreeType <: AbstractTree{NDIMS}, RealT <: Real} <:
-               AbstractMesh{NDIMS}
+               AbstractTensorProductMesh{NDIMS}
     tree::TreeType
     current_filename::String
     unsaved_changes::Bool
@@ -73,7 +71,6 @@ const TreeMesh3D = TreeMesh{3, TreeType} where {TreeType <: AbstractTree{3}}
 const TreeMeshSerial{NDIMS} = TreeMesh{NDIMS, <:SerialTree{NDIMS}}
 const TreeMeshParallel{NDIMS} = TreeMesh{NDIMS, <:ParallelTree{NDIMS}}
 
-@inline mpi_parallel(mesh::TreeMeshSerial) = False()
 @inline mpi_parallel(mesh::TreeMeshParallel) = True()
 
 partition!(mesh::TreeMeshSerial) = nothing
@@ -179,13 +176,14 @@ function TreeMesh(coordinates_min::NTuple{NDIMS, Real},
                                                                              periodicity)
 
     # Initialize mesh
-    initialize!(mesh, initial_refinement_level, refinement_patches, coarsening_patches)
+    init_refinement!(mesh, initial_refinement_level, refinement_patches,
+                     coarsening_patches)
 
     return mesh
 end
 
-function initialize!(mesh::TreeMesh, initial_refinement_level,
-                     refinement_patches, coarsening_patches)
+function init_refinement!(mesh::TreeMesh, initial_refinement_level,
+                          refinement_patches, coarsening_patches)
     # Create initial refinement
     @trixi_timeit timer() "initial refinement" refine_uniformly!(mesh.tree,
                                                                  initial_refinement_level)
@@ -284,8 +282,6 @@ function Base.show(io::IO, ::MIME"text/plain",
                     setup)
     end
 end
-
-@inline Base.ndims(mesh::TreeMesh) = ndims(mesh.tree)
 
 # Obtain the mesh filename from a restart file
 function get_restart_mesh_filename(restart_filename, mpi_parallel::False)

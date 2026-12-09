@@ -28,10 +28,14 @@ function transform_variables!(u_transformed, u, mesh::Union{TreeMesh{3}, P4estMe
                               dg::DG, cache)
     transformation = gradient_variable_transformation(equations_parabolic)
 
+    # `nothing` if the equations do not have auxiliary variables
+    aux = get_aux_vars(cache)
+
     # Explicit bounds check, which allows us to assume inbounds access below
     @boundscheck begin
         check_axes(u, mesh, equations_parabolic, dg, cache)
         check_axes(u_transformed, mesh, equations_parabolic, dg, cache)
+        check_axes_aux(aux, equations_parabolic, dg, cache)
     end
 
     @threaded for element in eachelement(dg, cache)
@@ -39,7 +43,10 @@ function transform_variables!(u_transformed, u, mesh::Union{TreeMesh{3}, P4estMe
             # Calculate volume terms in one element
             for k in eachnode(dg), j in eachnode(dg), i in eachnode(dg)
                 u_node = get_node_vars(u, equations_parabolic, dg, i, j, k, element)
-                u_transformed_node = transformation(u_node, equations_parabolic)
+                aux_node = get_aux_node_vars(aux, equations_parabolic, dg,
+                                             i, j, k, element)
+                u_transformed_node = transformation(u_node, aux_node...,
+                                                    equations_parabolic)
                 set_node_vars!(u_transformed, u_transformed_node,
                                equations_parabolic, dg,
                                i, j, k, element)
@@ -343,6 +350,9 @@ function calc_parabolic_fluxes!(flux_parabolic,
     gradients_x, gradients_y, gradients_z = gradients
     flux_parabolic_x, flux_parabolic_y, flux_parabolic_z = flux_parabolic # output arrays
 
+    # `nothing` if the equations do not have auxiliary variables
+    aux = get_aux_vars(cache)
+
     # Explicit bounds check, which allows us to assume inbounds access below
     @boundscheck begin
         check_axes(u_transformed, mesh, equations_parabolic, dg, cache)
@@ -352,6 +362,7 @@ function calc_parabolic_fluxes!(flux_parabolic,
         check_axes(flux_parabolic_x, mesh, equations_parabolic, dg, cache)
         check_axes(flux_parabolic_y, mesh, equations_parabolic, dg, cache)
         check_axes(flux_parabolic_z, mesh, equations_parabolic, dg, cache)
+        check_axes_aux(aux, equations_parabolic, dg, cache)
     end
 
     @threaded for element in eachelement(dg, cache)
@@ -360,6 +371,8 @@ function calc_parabolic_fluxes!(flux_parabolic,
                 # Get solution and gradients
                 u_node = get_node_vars(u_transformed, equations_parabolic, dg,
                                        i, j, k, element)
+                aux_node = get_aux_node_vars(aux, equations_parabolic, dg,
+                                             i, j, k, element)
                 gradients_1_node = get_node_vars(gradients_x, equations_parabolic, dg,
                                                  i, j, k, element)
                 gradients_2_node = get_node_vars(gradients_y, equations_parabolic, dg,
@@ -368,13 +381,13 @@ function calc_parabolic_fluxes!(flux_parabolic,
                                                  i, j, k, element)
 
                 # Calculate parabolic flux and store each component for later use
-                flux_parabolic_node_x = flux(u_node,
+                flux_parabolic_node_x = flux(u_node, aux_node...,
                                              (gradients_1_node, gradients_2_node,
                                               gradients_3_node), 1, equations_parabolic)
-                flux_parabolic_node_y = flux(u_node,
+                flux_parabolic_node_y = flux(u_node, aux_node...,
                                              (gradients_1_node, gradients_2_node,
                                               gradients_3_node), 2, equations_parabolic)
-                flux_parabolic_node_z = flux(u_node,
+                flux_parabolic_node_z = flux(u_node, aux_node...,
                                              (gradients_1_node, gradients_2_node,
                                               gradients_3_node), 3, equations_parabolic)
                 set_node_vars!(flux_parabolic_x, flux_parabolic_node_x,
@@ -405,22 +418,6 @@ function get_unsigned_normal_vector_3d(direction)
     else
         return SVector(0.0, 0.0, 1.0)
     end
-end
-
-function calc_boundary_flux_gradient!(cache, t,
-                                      boundary_conditions_parabolic::BoundaryConditionPeriodic,
-                                      mesh::Union{TreeMesh{3}, P4estMesh{3}},
-                                      equations_parabolic::AbstractEquationsParabolic,
-                                      surface_integral, dg::DG)
-    return nothing
-end
-
-function calc_boundary_flux_divergence!(cache, t,
-                                        boundary_conditions_parabolic::BoundaryConditionPeriodic,
-                                        mesh::Union{TreeMesh{3}, P4estMesh{3}},
-                                        equations_parabolic::AbstractEquationsParabolic,
-                                        surface_integral, dg::DG)
-    return nothing
 end
 
 function calc_boundary_flux_gradient!(cache, t,
@@ -612,7 +609,7 @@ function calc_boundary_flux_by_direction_divergence!(surface_flux_values::Abstra
 
                 # TODO: add a field in `cache.boundaries` for gradient information. UPDATE THIS COMMENT
                 # Here, we pass in `u_inner = nothing` since we overwrite cache.boundaries.u with gradient information.
-                # This currently works with Dirichlet/Neuman boundary conditions for LaplaceDiffusion3D and
+                # This currently works with Dirichlet/Neumann boundary conditions for LaplaceDiffusion3D and
                 # NoSlipWall/Adiabatic boundary conditions for CompressibleNavierStokesDiffusion3D as of 2022-6-27.
                 # It will not work with implementations which utilize `u_inner` to impose boundary conditions, such as
                 # the `Slip` boundary condition, which can be imposed to realize reflective or symmetric boundaries.
@@ -1231,7 +1228,8 @@ function calc_surface_integral_gradient!(gradients,
     return nothing
 end
 
-function apply_jacobian_parabolic!(gradients::NTuple{3}, mesh::AbstractMesh{3},
+function apply_jacobian_parabolic!(gradients::NTuple{3},
+                                   mesh::AbstractTensorProductMesh{3},
                                    equations_parabolic::AbstractEquationsParabolic,
                                    dg::DG, cache)
     gradients_x, gradients_y, gradients_z = gradients
@@ -1283,11 +1281,17 @@ function calc_sources_parabolic!(du, u, gradients, t, source_terms_parabolic::No
     return nothing
 end
 
-function calc_sources_parabolic!(du, u, gradients, t, source_terms_parabolic,
+# The type parameter `Source` forces Julia to specialize on `source_terms_parabolic`.
+# Otherwise, Julia v1.10 and v1.11 cannot infer the call of `source_terms_parabolic` with
+# the splatted auxiliary variables below, which allocates (see JuliaLang/julia#58070).
+function calc_sources_parabolic!(du, u, gradients, t, source_terms_parabolic::Source,
                                  equations_parabolic::AbstractEquations{3}, dg::DG,
-                                 cache)
+                                 cache) where {Source}
     @unpack node_coordinates = cache.elements
     gradients_x, gradients_y, gradients_z = gradients
+
+    # `nothing` if the equations do not have auxiliary variables
+    aux = get_aux_vars(cache)
 
     # Explicit bounds check, which allows us to assume inbounds access below
     @boundscheck begin
@@ -1297,12 +1301,15 @@ function calc_sources_parabolic!(du, u, gradients, t, source_terms_parabolic,
         check_axes(gradients_y, Val(3), equations_parabolic, dg, cache)
         check_axes(gradients_z, Val(3), equations_parabolic, dg, cache)
         check_axes(cache.elements, equations_parabolic, dg, cache)
+        check_axes_aux(aux, equations_parabolic, dg, cache)
     end
 
     @threaded for element in eachelement(dg, cache)
         @inbounds begin
             for k in eachnode(dg), j in eachnode(dg), i in eachnode(dg)
                 u_local = get_node_vars(u, equations_parabolic, dg, i, j, k, element)
+                aux_local = get_aux_node_vars(aux, equations_parabolic, dg,
+                                              i, j, k, element)
                 gradients_x_local = get_node_vars(gradients_x, equations_parabolic, dg,
                                                   i, j, k, element)
                 gradients_y_local = get_node_vars(gradients_y, equations_parabolic, dg,
@@ -1313,8 +1320,9 @@ function calc_sources_parabolic!(du, u, gradients, t, source_terms_parabolic,
                                    gradients_z_local)
                 x_local = get_node_coords(node_coordinates, equations_parabolic, dg,
                                           i, j, k, element)
-                du_local = source_terms_parabolic(u_local, gradients_local, x_local, t,
-                                                  equations_parabolic)
+                du_local = source_terms_parabolic(u_local, aux_local...,
+                                                  gradients_local,
+                                                  x_local, t, equations_parabolic)
                 add_to_node_vars!(du, du_local, equations_parabolic, dg,
                                   i, j, k, element)
             end

@@ -8,8 +8,8 @@
 # This method is called when a SemidiscretizationHyperbolic is constructed.
 # It constructs the basic `cache` used throughout the simulation to compute
 # the RHS etc.
-function create_cache(mesh::P4estMesh, equations::AbstractEquations, dg::DG, ::Any,
-                      ::Type{uEltype}) where {uEltype <: Real}
+function create_cache_hyperbolic(mesh::P4estMesh, equations::AbstractEquations,
+                                 dg::DG, ::Any, ::Type{uEltype}) where {uEltype <: Real}
     # Make sure to balance the `p4est` before creating any containers
     # in case someone has tampered with the `p4est` after creating the mesh
     balance!(mesh)
@@ -24,9 +24,15 @@ function create_cache(mesh::P4estMesh, equations::AbstractEquations, dg::DG, ::A
 
     # Add Volume-Integral cache
     cache = (; cache...,
-             create_cache(mesh, equations, dg.volume_integral, dg, cache, uEltype)...)
+             create_cache_all_volume_integrals(mesh, equations, dg.volume_integral,
+                                               dg, cache, uEltype)...)
     # Add Mortar cache
-    cache = (; cache..., create_cache(mesh, equations, dg.mortar, uEltype)...)
+    cache = (; cache..., create_cache_mortar(mesh, equations, dg.mortar, uEltype)...)
+    # Add the performance settings of the GPU and KernelAbstractions.jl kernels, which
+    # can be changed via `trixi_adapt`. Creating them together with the `cache` ensures
+    # that they are available for all backends, e.g., the KernelAbstractions.jl CPU
+    # backend without calling `trixi_adapt`.
+    cache = (; cache..., tuning = default_tuning())
 
     return cache
 end
@@ -34,8 +40,8 @@ end
 # This method is called when a SemidiscretizationHyperbolic is constructed.
 # It constructs the basic `cache` used throughout the simulation to compute
 # the RHS etc.
-function create_cache(mesh::P4estMeshView, equations::AbstractEquations, dg::DG, ::Any,
-                      ::Type{uEltype}) where {uEltype <: Real}
+function create_cache_hyperbolic(mesh::P4estMeshView, equations::AbstractEquations,
+                                 dg::DG, ::Any, ::Type{uEltype}) where {uEltype <: Real}
     # Make sure to balance the `p4est` before creating any containers
     # in case someone has tampered with the `p4est` after creating the mesh
     balance!(mesh.parent)
@@ -46,6 +52,15 @@ function create_cache(mesh::P4estMeshView, equations::AbstractEquations, dg::DG,
     boundaries_parent = init_boundaries(mesh.parent, equations, dg.basis,
                                         elements_parent)
     mortars_parent = init_mortars(mesh.parent, equations, dg.basis, elements_parent)
+
+    # The view uses the mortar container of the parent mesh unchanged, i.e., its
+    # `neighbor_ids` refer to elements of the parent mesh, while all element arrays of
+    # the view are indexed by the elements of the view. This is only consistent if
+    # there are no mortars.
+    if nmortars(mortars_parent) > 0
+        throw(ArgumentError("`P4estMeshView` requires a conforming parent mesh, " *
+                            "but the parent mesh has $(nmortars(mortars_parent)) mortars"))
+    end
 
     # Extract data for views.
     elements, interfaces, boundaries, mortars, neighbor_ids_parent = extract_p4est_mesh_view(elements_parent,
@@ -61,9 +76,15 @@ function create_cache(mesh::P4estMeshView, equations::AbstractEquations, dg::DG,
 
     # Add Volume-Integral cache
     cache = (; cache...,
-             create_cache(mesh, equations, dg.volume_integral, dg, uEltype)...)
+             create_cache_all_volume_integrals(mesh, equations, dg.volume_integral,
+                                               dg, cache, uEltype)...)
     # Add Mortar cache
-    cache = (; cache..., create_cache(mesh, equations, dg.mortar, uEltype)...)
+    cache = (; cache..., create_cache_mortar(mesh, equations, dg.mortar, uEltype)...)
+    # Add the performance settings of the GPU and KernelAbstractions.jl kernels, which
+    # can be changed via `trixi_adapt`. Creating them together with the `cache` ensures
+    # that they are available for all backends, e.g., the KernelAbstractions.jl CPU
+    # backend without calling `trixi_adapt`.
+    cache = (; cache..., tuning = default_tuning())
 
     return cache
 end
@@ -91,11 +112,13 @@ include("containers.jl")
 include("dg_2d.jl")
 include("dg_2d_parabolic.jl")
 include("dg_2d_gpu.jl")
+include("dg_2d_parabolic_gpu.jl")
 
 include("dg_3d.jl")
 include("dg_3d_parabolic.jl")
 include("dg_parallel.jl")
 include("dg_3d_gpu.jl")
+include("dg_3d_parabolic_gpu.jl")
 
 # Subcell limiters
 include("subcell_limiters.jl")
