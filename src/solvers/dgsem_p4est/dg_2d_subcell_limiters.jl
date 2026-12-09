@@ -231,7 +231,15 @@ end
                         lambda2[i_small, j_small + 1, small_element] += lambda_small
                     end
 
-                    lambda_large = weight * lambda / mortar_weights_sums[node_large, 2]
+                    # `lambda` is computed with the normal direction of the small element.
+                    # In `calc_mortar_flux_low_order!`, the flux to the large element is
+                    # scaled by 2 since the normal vectors of the large element are twice as
+                    # large (exact for straight faces). Scale `lambda_large` by the same
+                    # factor to be consistent with this flux, e.g., for the time step
+                    # restriction of the large element. Since the scaling is exact, it
+                    # cancels in the normalization of the bar states.
+                    lambda_large = 2 * weight * lambda /
+                                   mortar_weights_sums[node_large, 2]
                     if large_direction == 1
                         lambda1[i_large, j_large, large_element] += lambda_large
                     elseif large_direction == 2
