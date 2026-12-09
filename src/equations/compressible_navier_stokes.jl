@@ -83,7 +83,7 @@ velocity, which must be used instead.
 
 !!! note
     Currently, this (velocity) boundary condition is only implemented for
-    [`P4estMesh`](@ref)es in 2D and 3D.
+    [`P4estMesh`](@ref).
 """
 struct Slip end
 
