@@ -44,6 +44,11 @@ end
 
 @inline nelements(dg::DGMulti, cache) = size(cache.solution_container.u_values)[end]
 
+function create_cache_indicator(typ::Type{<:AbstractIndicator},
+                                mesh, equations::AbstractEquations, dg::DGMulti, cache)
+    return create_cache_indicator(typ, equations, dg.basis)
+end
+
 # Returns the components needed to iterate efficiently over the entries of either a
 # `SparseMatrixCSC` or `Adjoint{SparseMatrixCSC}`, for example when performing flux
 # differencing calculations.

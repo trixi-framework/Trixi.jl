@@ -722,6 +722,11 @@ end
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+
+    indicator_from_semi = IndicatorHennemannGassner(semi; variable = density_pressure)
+    u = Trixi.wrap_array(sol.u[end], semi)
+    indicator_args = Trixi.mesh_equations_solver_cache(semi)
+    @test indicator_from_semi(u, indicator_args...) == indicator_sc(u, indicator_args...)
 end
 
 @testitem "DGMulti2D: elixir_euler_shockcapturing.jl (SBP)" setup=[Setup, DGMulti2D] tags=[:unstructured_dgmulti] begin

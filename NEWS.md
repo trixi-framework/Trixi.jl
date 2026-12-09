@@ -54,6 +54,8 @@ for human readability.
   ([#3516]).
 
 #### Changed
+- `IndicatorHennemannGassner` can now be constructed directly from a
+  semidiscretization using a `DGMulti` solver, where previously it threw a `MethodError`.
 - Creating a semidiscretization on a `P4estMeshView` of a nonconforming parent mesh
   throws an `ArgumentError` instead of using the mortars of the parent mesh with the
   element indices of the view, which could lead to wrong results or out-of-bounds
