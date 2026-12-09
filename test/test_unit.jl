@@ -1259,8 +1259,8 @@ end
 ] tags=[:misc_part1] begin
     using LinearAlgebra: dot, eigvals
 
-    # The velocity at the wall in the `Gradient` stage is the average of the interior and
-    # the mirrored velocity, i.e., the normal velocity vanishes. In the `Divergence`
+    # The velocity at the wall in the `Gradient` stage is the interior velocity without its
+    # normal component, i.e., the normal velocity vanishes. In the `Divergence`
     # stage, the tangential viscous stresses vanish and the normal viscous stress is taken
     # from the interior.
     x, t = nothing, 0.0

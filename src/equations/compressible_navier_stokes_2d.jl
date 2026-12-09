@@ -580,11 +580,16 @@ end
 end
 
 # Velocity at a `Slip` wall in the `Gradient` stage: The interior velocity without its
-# component in the direction of `normal_direction`.
-# This is the average (!) of the interior velocity and the velocity mirrored at the wall, i.e.,
-# the trace of the BR1 scheme with the mirrored state as exterior state.
-# Note that the boundary conditions return the trace itself, which is used without averaging in the `Gradient` stage.
-# See also `boundary_condition_slip_wall` and `rotate_to_x`.
+# component in the direction of `normal_direction`, i.e., the normal velocity vanishes at
+# the wall while the tangential velocity is not altered.
+# The value returned by a parabolic boundary condition is used directly as the boundary
+# value in the `Gradient` stage, independent of the parabolic scheme (e.g., BR1 or LDG);
+# the interface flux `flux_parabolic` is not applied at boundaries.
+# Thus, this is the wall value itself, not an exterior state.
+# It coincides with the average of the interior velocity and the velocity mirrored at the wall,
+# but no averaging takes place.
+# The normal velocity must only be imposed here and not additionally in the `Divergence` stage,
+# see `traction_normal`.
 @inline function velocity_tangential(normal_direction::AbstractVector, v1, v2)
     normal = normal_direction / norm(normal_direction)
     v_normal = v1 * normal[1] + v2 * normal[2]
@@ -659,8 +664,8 @@ end
                                                                                       t,
                                                                                       operator_type::Gradient,
                                                                                       equations::CompressibleNavierStokesDiffusion2D{GradientVariablesEntropy})
-    # The trace is the average of the interior and the mirrored entropy variables, see
-    # `velocity_tangential`. The first entropy variable is the same for both states.
+    # Replace the velocity in the interior entropy variables by its tangential part, see
+    # `velocity_tangential`; the other entropy variables are taken from the interior.
     negative_rho_inv_p = w_inner[4] # w_4 = -rho / p
     v1 = -w_inner[2] / negative_rho_inv_p
     v2 = -w_inner[3] / negative_rho_inv_p

@@ -64,9 +64,9 @@ a function to be supplied.
 The fluid may slip along the wall, but must not flow through it. Thus, the wall exerts
 no shear stress on the fluid:
 - In the computation of the gradients, the velocity at the wall is the interior velocity
-  without its normal component, i.e., the average of the interior velocity and the interior
-  velocity mirrored at the wall. Thus, the normal velocity vanishes at the wall (weakly) and
-  the tangential velocity is not altered.
+  without its normal component (which coincides with the average of the interior velocity
+  and the interior velocity mirrored at the wall). Thus, the normal velocity vanishes at
+  the wall (weakly) and the tangential velocity is not altered.
 - In the divergence of the parabolic fluxes, the tangential viscous stresses at the wall
   are set to zero, while the normal viscous stress is taken from the interior as for
   a prescribed (normal) velocity. Thus, the viscous stresses do no work at the wall and the
