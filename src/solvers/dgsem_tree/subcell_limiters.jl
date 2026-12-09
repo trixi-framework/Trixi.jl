@@ -612,4 +612,35 @@ Should be used together with [`TreeMesh`](@ref) or [`StructuredMesh`](@ref).
 
     return u_outer
 end
+
+@inline function get_boundary_outer_state(u_inner, t,
+                                          boundary_condition::BoundaryConditionFarField,
+                                          orientation_or_normal, direction,
+                                          mesh::TreeMesh,
+                                          equations, dg, cache, indices...)
+    (; node_coordinates) = cache.elements
+
+    x = get_node_coords(node_coordinates, equations, dg, indices...)
+    u_freestream = boundary_condition.freestream_value_function(x, t, equations)
+    outward_normal = _far_field_outward_normal(orientation_or_normal, direction,
+                                               u_inner, equations)
+
+    return _far_field_state(u_inner, u_freestream, outward_normal, equations)
+end
+
+@inline function get_boundary_outer_state(u_inner, t,
+                                          boundary_condition::BoundaryConditionFarField,
+                                          orientation_or_normal, direction,
+                                          mesh::StructuredMesh,
+                                          equations, dg, cache, indices...)
+    (; node_coordinates, inverse_jacobian) = cache.elements
+
+    x = get_node_coords(node_coordinates, equations, dg, indices...)
+    u_freestream = boundary_condition.freestream_value_function(x, t, equations)
+    sign_jacobian = sign(inverse_jacobian[indices...])
+    outward_normal = _far_field_outward_normal(sign_jacobian * orientation_or_normal,
+                                               direction, u_inner, equations)
+
+    return _far_field_state(u_inner, u_freestream, outward_normal, equations)
+end
 end # @muladd

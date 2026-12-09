@@ -34,4 +34,18 @@ Should be used together with [`P4estMesh`](@ref).
 
     return u_outer
 end
+
+@inline function get_boundary_outer_state(u_inner, t,
+                                          boundary_condition::BoundaryConditionFarField,
+                                          normal_direction,
+                                          mesh::P4estMesh,
+                                          equations, dg, cache, indices...)
+    (; node_coordinates) = cache.elements
+
+    x = get_node_coords(node_coordinates, equations, dg, indices...)
+    u_freestream = boundary_condition.freestream_value_function(x, t, equations)
+    normal = normal_direction / norm(normal_direction)
+
+    return _far_field_state(u_inner, u_freestream, normal, equations)
+end
 end # @muladd

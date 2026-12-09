@@ -885,9 +885,26 @@ struct BoundaryConditionFarField{F}
     freestream_value_function::F
 end
 
+# @eval due to @muladd
+@eval Adapt.@adapt_structure(BoundaryConditionFarField)
+
 const _FarFieldEquations = Union{CompressibleEulerEquations1D,
                                  CompressibleEulerEquations2D,
                                  CompressibleEulerEquations3D}
+
+@inline function _far_field_outward_normal(orientation::Integer, direction, u_inner,
+                                           equations)
+    RealT = eltype(u_inner)
+    sign_normal = iseven(direction) ? one(RealT) : -one(RealT)
+    return SVector(ntuple(i -> i == orientation ? sign_normal : zero(RealT),
+                          Val(ndims(equations))))
+end
+
+@inline function _far_field_outward_normal(normal_direction::AbstractVector, direction,
+                                           u_inner, equations)
+    normal = normal_direction / norm(normal_direction)
+    return iseven(direction) ? normal : -normal
+end
 
 @inline function (bc::BoundaryConditionFarField)(u_inner,
                                                  normal_direction::AbstractVector,
@@ -904,20 +921,13 @@ end
                                                  orientation_or_normal,
                                                  direction, x, t, surface_flux,
                                                  equations::_FarFieldEquations)
-    if orientation_or_normal isa Integer
-        RealT = eltype(u_inner)
-        normal = SVector(ntuple(i -> i == orientation_or_normal ? one(RealT) :
-                                     zero(RealT), Val(ndims(equations))))
-    else
-        normal = orientation_or_normal / norm(orientation_or_normal)
-    end
-
+    outward_normal = _far_field_outward_normal(orientation_or_normal, direction,
+                                               u_inner, equations)
     u_freestream = bc.freestream_value_function(x, t, equations)
+    u_boundary = _far_field_state(u_inner, u_freestream, outward_normal, equations)
     if iseven(direction)
-        u_boundary = _far_field_state(u_inner, u_freestream, normal, equations)
         return surface_flux(u_inner, u_boundary, orientation_or_normal, equations)
     else
-        u_boundary = _far_field_state(u_inner, u_freestream, -normal, equations)
         return surface_flux(u_boundary, u_inner, orientation_or_normal, equations)
     end
 end

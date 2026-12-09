@@ -1543,6 +1543,59 @@ end
     end
 end
 
+@testitem "Unit: get_boundary_outer_state for BoundaryConditionFarField" setup=[
+    Setup, UnitTests
+] tags=[:misc_part1] begin
+    equations = CompressibleEulerEquations2D(1.4)
+    freestream(x, t, equations) = prim2cons(SVector(1.0, 0.3, -0.2, 1.0), equations)
+    boundary_condition = BoundaryConditionFarField(freestream)
+    u_freestream = freestream(SVector(0.0, 0.0), 0.0, equations)
+    u_inner = u_freestream + SVector(0.05, -0.02, 0.03, 0.1)
+    solver = DGSEM(polydeg = 2, surface_flux = flux_lax_friedrichs)
+
+    # TreeMesh
+    mesh_tree = TreeMesh((-1.0, -1.0), (1.0, 1.0); initial_refinement_level = 1,
+                         periodicity = false)
+    bcs_tuple = (x_neg = boundary_condition, x_pos = boundary_condition,
+                 y_neg = boundary_condition, y_pos = boundary_condition)
+    cache_tree = SemidiscretizationHyperbolic(mesh_tree, equations, freestream, solver;
+                                              boundary_conditions = bcs_tuple).cache
+    @test Trixi.get_boundary_outer_state(u_inner, 0.0, boundary_condition, 1, 1,
+                                         mesh_tree, equations, solver, cache_tree,
+                                         1, 1, 1) ≈
+          Trixi._far_field_state(u_inner, u_freestream, SVector(-1.0, 0.0), equations)
+    @test Trixi.get_boundary_outer_state(u_inner, 0.0, boundary_condition, 1, 2,
+                                         mesh_tree, equations, solver, cache_tree,
+                                         3, 1, 1) ≈
+          Trixi._far_field_state(u_inner, u_freestream, SVector(1.0, 0.0), equations)
+
+    # StructuredMesh with orientation-reversing mapping
+    mapping_rev(xi, eta) = SVector(eta + 0.1 * xi^2, xi + 0.1 * xi * eta)
+    mesh_struct = StructuredMesh((2, 2), mapping_rev; periodicity = false)
+    cache_struct = SemidiscretizationHyperbolic(mesh_struct, equations, freestream, solver;
+                                                boundary_conditions = bcs_tuple).cache
+    Ja1 = Trixi.get_contravariant_vector(1, cache_struct.elements.contravariant_vectors,
+                                         1, 1, 1)
+    sign_jac = sign(cache_struct.elements.inverse_jacobian[1, 1, 1])
+    outward_normal = -(sign_jac * Ja1) / norm(Ja1)
+    @test Trixi.get_boundary_outer_state(u_inner, 0.0, boundary_condition, Ja1, 1,
+                                         mesh_struct, equations, solver, cache_struct,
+                                         1, 1, 1) ≈
+          Trixi._far_field_state(u_inner, u_freestream, outward_normal, equations)
+
+    # P4estMesh
+    mapping(x, y) = SVector(x + 0.1 * x * y, y + 0.1 * x^2)
+    mesh_p4est = P4estMesh((2, 2); polydeg = 2, mapping, periodicity = false)
+    cache_p4est = SemidiscretizationHyperbolic(mesh_p4est, equations, freestream, solver;
+                                               boundary_conditions = boundary_condition).cache
+    normal_direction = SVector(-1.0, 0.25)
+    @test Trixi.get_boundary_outer_state(u_inner, 0.0, boundary_condition,
+                                         normal_direction, mesh_p4est, equations, solver,
+                                         cache_p4est, 1, 1, 1) ≈
+          Trixi._far_field_state(u_inner, u_freestream,
+                                 normal_direction / norm(normal_direction), equations)
+end
+
 @testitem "Unit: boundary_condition_do_nothing" setup=[Setup, UnitTests] tags=[:misc_part1] begin
     rho, v1, v2, p = 1.0, 0.1, 0.2, 0.3, 2.0
 
@@ -6774,6 +6827,60 @@ end
         @test eltype(du_ode32) == Float32
         @test isapprox(du_ode32, du_ode; rtol = 10 * eps(Float32))
     end
+end
+
+@testitem "Unit: trixi_adapt with BoundaryConditionFarField" setup=[Setup] tags=[:misc_part1] begin
+    using Adapt: Adapt
+
+    # Freestream value function with mutable data, which `trixi_adapt` copies
+    struct FreestreamValueArray{V}
+        u::V
+    end
+    Adapt.@adapt_structure FreestreamValueArray
+    function (freestream::FreestreamValueArray)(x, t, equations)
+        return SVector(freestream.u[1], freestream.u[2], freestream.u[3],
+                       freestream.u[4])
+    end
+
+    mesh = P4estMesh((2, 2), polydeg = 1,
+                     coordinates_min = (-1.0, -1.0), coordinates_max = (1.0, 1.0),
+                     periodicity = false, initial_refinement_level = 1)
+    equations = CompressibleEulerEquations2D(1.4)
+    solver = DGSEM(polydeg = 2, surface_flux = flux_lax_friedrichs)
+    u_x = collect(prim2cons(SVector(1.0, 0.3, -0.2, 1.0), equations))
+    u_y = collect(prim2cons(SVector(1.1, 0.2, 0.1, 0.9), equations))
+    boundary_condition_x = BoundaryConditionFarField(FreestreamValueArray(u_x))
+    boundary_condition_y = BoundaryConditionFarField(FreestreamValueArray(u_y))
+    boundary_conditions = (; x_neg = boundary_condition_x, x_pos = boundary_condition_x,
+                           y_neg = boundary_condition_y, y_pos = boundary_condition_y)
+    semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition_constant,
+                                        solver;
+                                        boundary_conditions = boundary_conditions)
+    semi32 = trixi_adapt(semi; real_type = Float32)
+
+    container = semi.boundary_conditions
+    container32 = semi32.boundary_conditions
+    @test all(bc -> eltype(bc.freestream_value_function.u) == Float32,
+              container32.boundary_condition_types)
+    # `reinit!` (called after AMR) identifies the boundary conditions via `===`
+    for (name, boundary_condition) in pairs(container.boundary_conditions)
+        j = findfirst(bc -> bc === boundary_condition,
+                      container.boundary_condition_types)
+        @test container32.boundary_conditions[name] ===
+              container32.boundary_condition_types[j]
+    end
+    Trixi.reinit!(container32, semi32.cache)
+    @test container32.boundary_indices == container.boundary_indices
+    @test container32.boundary_symbol_indices == container.boundary_symbol_indices
+
+    u_ode = compute_coefficients(0.0, semi)
+    du_ode = similar(u_ode)
+    u_ode32 = compute_coefficients(0.0f0, semi32)
+    du_ode32 = similar(u_ode32)
+    Trixi.rhs_hyperbolic!(du_ode, u_ode, semi, 0.0)
+    Trixi.rhs_hyperbolic!(du_ode32, u_ode32, semi32, 0.0f0)
+    @test eltype(du_ode32) == Float32
+    @test isapprox(du_ode32, du_ode; rtol = 10 * eps(Float32))
 end
 
 @testitem "Unit: PassiveTracerEquations entropy-conservative and entropy-stable fluxes" setup=[
