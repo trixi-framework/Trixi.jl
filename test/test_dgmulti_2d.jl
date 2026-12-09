@@ -725,8 +725,8 @@ end
 
     indicator_from_semi = IndicatorHennemannGassner(semi; variable = density_pressure)
     u = Trixi.wrap_array(sol.u[end], semi)
-    indicator_args = Trixi.mesh_equations_solver_cache(semi)
-    @test indicator_from_semi(u, indicator_args...) == indicator_sc(u, indicator_args...)
+    m_e_s_c = Trixi.mesh_equations_solver_cache(semi)
+    @test indicator_from_semi(u, indicator_args...) == indicator_sc(u, m_e_s_c...)
 end
 
 @testitem "DGMulti2D: elixir_euler_shockcapturing.jl (SBP)" setup=[Setup, DGMulti2D] tags=[:unstructured_dgmulti] begin
