@@ -30,9 +30,6 @@ D_upw = upwind_operators(SummationByPartsOperators.Mattsson2017,
                          xmin = -1.0, xmax = 1.0,
                          N = 9)
 
-# The flow is subsonic in some directions and supersonic in others. At the sonic points in
-# between, `splitting_drikakis_tsangaris` is not differentiable, which reduces the order of
-# accuracy.
 flux_splitting = splitting_lax_friedrichs
 solver = FDSBP(D_upw,
                surface_integral = SurfaceIntegralStrongForm(FluxUpwind(flux_splitting)),

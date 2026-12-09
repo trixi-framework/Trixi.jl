@@ -679,9 +679,9 @@ end
     norm_ = norm(normal_direction)
     normal_vector = normal_direction / norm_
 
-    fm = splitting(u_rr, Val{:minus}(), normal_vector, equations)
-    fp = splitting(u_ll, Val{:plus}(), normal_vector, equations)
-    return (fm + fp) * norm_
+    f_tilde_m = splitting(u_rr, Val{:minus}(), normal_vector, equations)
+    f_tilde_p = splitting(u_ll, Val{:plus}(), normal_vector, equations)
+    return (f_tilde_m + f_tilde_p) * norm_
 end
 
 Base.show(io::IO, f::FluxUpwind) = print(io, "FluxUpwind(", f.splitting, ")")
