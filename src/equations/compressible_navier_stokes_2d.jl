@@ -592,8 +592,8 @@ end
     return v1 - v_normal * normal[1], v2 - v_normal * normal[2]
 end
 
-# Component of the parabolic momentum flux `flux_inner[2:3]` (i.e., of the viscous traction
-# dotted with `normal_direction`) normal to the wall, see the `Divergence` stage of `Slip`
+# Component of the parabolic momentum flux `flux_inner[2:3]`
+# (i.e., of the viscous traction dotted with `normal_direction`) normal to the wall.
 @inline function traction_normal(flux_inner, normal_direction::AbstractVector,
                                  equations::CompressibleNavierStokesDiffusion2D)
     normal = normal_direction / norm(normal_direction)
