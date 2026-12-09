@@ -37,8 +37,27 @@ for human readability.
 - `trixi_adapt` now also adapts the boundary value functions of a
   `BoundaryConditionDirichlet` and a `BoundaryConditionNeumann`, e.g., to `Float32` for
   a callable struct with its own `Adapt.adapt_structure` method ([#3509]).
+- `ParabolicFormulationLocalDG` is now supported for `DGMulti` solvers, i.e., the
+  alternating one-sided LDG fluxes for the gradient and the divergence are available
+  on `DGMultiMesh` ([#3324]).
+- Experimental support for continuous Galerkin spectral element methods via the new
+  solver `CGSEM`, which reuses the DGSEM kernels and assembles the element-local
+  residuals at shared nodes. It supports conforming `P4estMesh`es in 2D with the weak
+  form, flux differencing, pure LGL finite volume, and Hennemann-Gassner shock-capturing
+  volume integrals, weakly imposed boundary conditions, source terms, and parabolic
+  terms of a `SemidiscretizationHyperbolicParabolic` (with element-local gradients), see
+  `examples/p4est_2d_cgsem/` ([#3469], [#3470]).
+- The experimental solver `CGSEM` now supports equations with nonconservative terms,
+  e.g., the ideal GLM-MHD equations together with the `GlmSpeedCallback` ([#3514]).
+- The experimental solver `CGSEM` now supports auxiliary variables of the hyperbolic
+  terms, passed via the keyword argument `aux_field` of `SemidiscretizationHyperbolic`
+  ([#3516]).
 
 #### Changed
+- Creating a semidiscretization on a `P4estMeshView` of a nonconforming parent mesh
+  throws an `ArgumentError` instead of using the mortars of the parent mesh with the
+  element indices of the view, which could lead to wrong results or out-of-bounds
+  accesses ([#3513]).
 - Fixes non-periodic boundary conditions for `FDSBP` solvers on `TreeMesh{1}` and
   `TreeMesh{2}`, which failed with a `MethodError` since v0.15.7 ([#3490]).
 - `SurfaceIntegralUpwind(splitting)` now returns the equivalent
@@ -47,6 +66,11 @@ for human readability.
 - Upwind SBP methods (`FDSBP` with upwind operators, `VolumeIntegralUpwind`,
   `SurfaceIntegralUpwind`, `FluxUpwind`, and the flux splittings) are no longer marked as
   experimental ([#3503]).
+- The default reference length of `HyperbolicDiffusionEquations1D`,
+  `HyperbolicDiffusionEquations2D`, and `HyperbolicDiffusionEquations3D` now uses
+  the floating-point type of `nu`, avoiding promotion of `Float32` diffusion
+  coefficients to `Float64` when `Lr` is omitted. The default `nu` is now
+  the integer `1`, so specifying only `Lr` also preserves its real type ([#3484]).
 - `DGMultiMesh` is now a subtype of `AbstractMesh`. The new abstract type
   `AbstractTensorProductMesh <: AbstractMesh` is the supertype of all other mesh types
   (`TreeMesh`, `StructuredMesh`, `UnstructuredMesh2D`, `P4estMesh`, `T8codeMesh`, ...)
