@@ -5,8 +5,6 @@
 @muladd begin
 #! format: noindent
 
-# Dimension-independent functionality of the `CompressibleEulerEquations`
-
 """
     BoundaryConditionFarField(boundary_value_function)
 
@@ -27,8 +25,8 @@ The reconstruction assumes positive densities, pressures, and reconstructed soun
 speed.
 
 The characteristic reconstruction is the standard locally 1D Riemann-invariant
-far-field formulation (as implemented e.g. in FUN3D and SU2's
-`CEulerSolver::BC_Far_Field` for stationary grids), see:
+far-field formulation (as implemented e.g. by SU2's `CEulerSolver::BC_Far_Field`).
+See also:
 - Antony Jameson and Timothy J. Baker (1983)
   Solution of the Euler Equations for Complex Configurations
   [DOI: 10.2514/6.1983-1929](https://doi.org/10.2514/6.1983-1929)
@@ -36,11 +34,6 @@ far-field formulation (as implemented e.g. in FUN3D and SU2's
   Inflow/Outflow Boundary Conditions with Application to FUN3D
   NASA/TM-2011-217181, Section 2.2
   [https://ntrs.nasa.gov/citations/20110022658](https://ntrs.nasa.gov/citations/20110022658)
-
-# Examples
-```julia
-boundary_conditions = BoundaryConditionFarField(initial_condition_constant)
-```
 """
 struct BoundaryConditionFarField{F} <: AbstractBoundaryConditionOuterState
     boundary_value_function::F
@@ -52,7 +45,7 @@ end
 # Exterior state of a `BoundaryConditionFarField` for use with TreeMesh or 1D StructuredMesh
 @inline function boundary_outer_state(boundary_condition::BoundaryConditionFarField,
                                       u_inner, orientation::Integer, direction, x, t,
-                                      equations::AbstractCompressibleEulerEquations)
+                                      equations::AbstractIdealCompressibleEulerEquations)
     RealT = eltype(u_inner)
     sign_normal = iseven(direction) ? one(RealT) : -one(RealT)
     outward_normal = SVector(ntuple(i -> i == orientation ? sign_normal : zero(RealT),
@@ -66,7 +59,7 @@ end
 @inline function boundary_outer_state(boundary_condition::BoundaryConditionFarField,
                                       u_inner, normal_direction::AbstractVector,
                                       direction, x, t,
-                                      equations::AbstractCompressibleEulerEquations)
+                                      equations::AbstractIdealCompressibleEulerEquations)
     normal = normal_direction / norm(normal_direction)
     outward_normal = iseven(direction) ? normal : -normal
     u_freestream = boundary_condition.boundary_value_function(x, t, equations)
@@ -78,7 +71,7 @@ end
 # P4estMesh, or T8codeMesh. Here, `normal_direction` points outward.
 @inline function boundary_outer_state(boundary_condition::BoundaryConditionFarField,
                                       u_inner, normal_direction::AbstractVector, x, t,
-                                      equations::AbstractCompressibleEulerEquations)
+                                      equations::AbstractIdealCompressibleEulerEquations)
     normal = normal_direction / norm(normal_direction)
     u_freestream = boundary_condition.boundary_value_function(x, t, equations)
 
@@ -86,18 +79,16 @@ end
 end
 
 # Reconstruct the characteristic far-field boundary state along the unit outward `normal`
-# for `BoundaryConditionFarField`. Only valid for the ideal-gas
-# `CompressibleEulerEquations1D`, `CompressibleEulerEquations2D`, and
-# `CompressibleEulerEquations3D`.
+# for `BoundaryConditionFarField`.
 # Follows Carlson (2011), NASA/TM-2011-217181, Section 2.2, Eqs. (8)-(18), using
 # the free-stream normal velocity to determine the supersonic/subsonic and
 # inflow/outflow regimes.
 @inline function far_field_state(u_inner, u_freestream, normal,
-                                 equations::AbstractCompressibleEulerEquations)
+                                 equations::AbstractIdealCompressibleEulerEquations)
     gamma = equations.gamma
     # Free-stream normal velocity and speed of sound: Carlson (2011), Eq. (10).
-    rho_freestream, v_freestream, p_freestream = density_velocity_pressure(u_freestream,
-                                                                           equations)
+    rho_freestream, v_freestream, p_freestream = density_velocities_pressure(u_freestream,
+                                                                             equations)
     v_normal_freestream = dot(v_freestream, normal)
     c_squared_freestream = gamma * p_freestream / rho_freestream
     c_freestream = sqrt(c_squared_freestream)
@@ -110,7 +101,7 @@ end
     end
 
     # Interior normal velocity and speed of sound: Carlson (2011), Eq. (9).
-    rho_inner, v_inner, p_inner = density_velocity_pressure(u_inner, equations)
+    rho_inner, v_inner, p_inner = density_velocities_pressure(u_inner, equations)
     v_normal_inner = dot(v_inner, normal)
     c_squared_inner = gamma * p_inner / rho_inner
     c_inner = sqrt(c_squared_inner)
@@ -146,14 +137,12 @@ end
     return prim2cons(SVector(rho, v..., p), equations)
 end
 
-# Density, velocity vector, and pressure of the conservative state `u`, used by
-# `far_field_state`
-@inline function density_velocity_pressure(u,
-                                           equations::AbstractCompressibleEulerEquations)
+@inline function density_velocities_pressure(u,
+                                             equations::AbstractIdealCompressibleEulerEquations{NDIMS}) where {NDIMS}
     prim = cons2prim(u, equations)
     rho = prim[1]
-    v = SVector(ntuple(i -> prim[i + 1], Val(ndims(equations))))
-    p = prim[ndims(equations) + 2]
+    v = SVector(ntuple(i -> prim[i + 1], Val(NDIMS)))
+    p = prim[NDIMS + 2]
     return rho, v, p
 end
 end # @muladd

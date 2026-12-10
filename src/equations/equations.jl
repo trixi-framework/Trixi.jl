@@ -890,6 +890,10 @@ abstract type AbstractShallowWaterEquations{NDIMS, NVARS} <:
 # CompressibleEulerEquations
 abstract type AbstractCompressibleEulerEquations{NDIMS, NVARS} <:
               AbstractEquations{NDIMS, NVARS} end
+# Ideal-gas CompressibleEulerEquations in 1D, 2D, and 3D. The quasi-1D equations are not
+# a subtype since their conservative variables include the nozzle width.
+abstract type AbstractIdealCompressibleEulerEquations{NDIMS, NVARS} <:
+              AbstractCompressibleEulerEquations{NDIMS, NVARS} end
 include("compressible_euler.jl")
 include("compressible_euler_quasi_1d.jl")
 
