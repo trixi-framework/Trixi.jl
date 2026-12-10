@@ -84,6 +84,78 @@ end
 
     return far_field_state(u_inner, u_freestream, normal, equations)
 end
+
+# Reconstruct the characteristic far-field boundary state along the unit outward `normal`
+# for `BoundaryConditionFarField`. Only valid for the ideal-gas
+# `CompressibleEulerEquations1D`, `CompressibleEulerEquations2D`, and
+# `CompressibleEulerEquations3D`.
+# Follows Carlson (2011), NASA/TM-2011-217181, Section 2.2, Eqs. (8)-(18), using
+# the free-stream normal velocity to determine the supersonic/subsonic and
+# inflow/outflow regimes.
+@inline function far_field_state(u_inner, u_freestream, normal,
+                                 equations::AbstractCompressibleEulerEquations)
+    gamma = equations.gamma
+    # Free-stream normal velocity and speed of sound: Carlson (2011), Eq. (10).
+    rho_freestream, v_freestream, p_freestream = density_velocity_pressure(u_freestream,
+                                                                           equations)
+    v_normal_freestream = dot(v_freestream, normal)
+    c_squared_freestream = gamma * p_freestream / rho_freestream
+    c_freestream = sqrt(c_squared_freestream)
+
+    # Supersonic outflow / inflow shortcuts: Carlson (2011), Eqs. (12)-(13).
+    if v_normal_freestream > c_freestream
+        return u_inner
+    elseif v_normal_freestream <= -c_freestream
+        return u_freestream
+    end
+
+    # Interior normal velocity and speed of sound: Carlson (2011), Eq. (9).
+    rho_inner, v_inner, p_inner = density_velocity_pressure(u_inner, equations)
+    v_normal_inner = dot(v_inner, normal)
+    c_squared_inner = gamma * p_inner / rho_inner
+    c_inner = sqrt(c_squared_inner)
+
+    # Combine outgoing R+ from the interior and incoming R- from the free stream
+    # (Carlson (2011), Eqs. (8) and (14)). Group the terms to avoid cancellation
+    # of the acoustic contributions at low Mach numbers.
+    v_normal = (0.5f0 * (v_normal_inner + v_normal_freestream) +
+                (c_inner - c_freestream) * equations.inv_gamma_minus_one)
+    c = (0.5f0 * (c_inner + c_freestream) +
+         0.25f0 * (gamma - 1) * (v_normal_inner - v_normal_freestream))
+
+    # Select reference state for tangential velocity and entropy:
+    # interior at outflow, free stream at inflow (Carlson (2011), Eqs. (15)-(16)).
+    if v_normal_freestream > 0
+        rho_ref, v_ref, v_normal_ref, c_squared_ref = (rho_inner, v_inner,
+                                                       v_normal_inner, c_squared_inner)
+    else
+        rho_ref, v_ref, v_normal_ref, c_squared_ref = (rho_freestream, v_freestream,
+                                                       v_normal_freestream,
+                                                       c_squared_freestream)
+    end
+
+    # Reconstruct boundary velocity, density, and pressure (Carlson (2011), Eqs. (15)-(18)).
+    # The entropy function s = p / rho^gamma = c^2 / (gamma * rho^(gamma - 1)) is advected
+    # with the normal velocity and hence taken from the upwind reference state, s_b = s_ref.
+    # Solving s_b = c^2 / (gamma * rho_b^(gamma - 1)) for rho_b yields
+    # rho_b = rho_ref * (c^2 / c_ref^2)^(1 / (gamma - 1)).
+    v = v_ref + (v_normal - v_normal_ref) * normal
+    c_squared = c^2
+    rho = rho_ref * (c_squared / c_squared_ref)^equations.inv_gamma_minus_one
+    p = rho * c_squared / gamma
+    return prim2cons(SVector(rho, v..., p), equations)
+end
+
+# Density, velocity vector, and pressure of the conservative state `u`, used by
+# `far_field_state`
+@inline function density_velocity_pressure(u,
+                                           equations::AbstractCompressibleEulerEquations)
+    prim = cons2prim(u, equations)
+    rho = prim[1]
+    v = SVector(ntuple(i -> prim[i + 1], Val(ndims(equations))))
+    p = prim[ndims(equations) + 2]
+    return rho, v, p
+end
 end # @muladd
 
 include("compressible_euler_1d.jl")

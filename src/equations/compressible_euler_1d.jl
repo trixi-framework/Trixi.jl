@@ -286,61 +286,6 @@ Should be used together with [`TreeMesh`](@ref).
     return SVector(0, p_star, 0)
 end
 
-# Reconstruct the characteristic far-field boundary state along the unit outward `normal`
-# for `BoundaryConditionFarField`.
-# Follows Carlson (2011), NASA/TM-2011-217181, Section 2.2, Eqs. (8)-(18), using
-# the free-stream normal velocity to determine the supersonic/subsonic and
-# inflow/outflow regimes.
-@inline function far_field_state(u_inner, u_freestream, normal,
-                                 equations::CompressibleEulerEquations1D)
-    gamma = equations.gamma
-    # Free-stream normal velocity and speed of sound: Carlson (2011), Eq. (10).
-    rho_freestream, v1_freestream, p_freestream = cons2prim(u_freestream, equations)
-    v_normal_freestream = v1_freestream * normal[1]
-    c_squared_freestream = gamma * p_freestream / rho_freestream
-    c_freestream = sqrt(c_squared_freestream)
-
-    # Supersonic outflow / inflow shortcuts: Carlson (2011), Eqs. (12)-(13).
-    if v_normal_freestream > c_freestream
-        return u_inner
-    elseif v_normal_freestream <= -c_freestream
-        return u_freestream
-    end
-
-    # Interior normal velocity and speed of sound: Carlson (2011), Eq. (9).
-    rho_inner, v1_inner, p_inner = cons2prim(u_inner, equations)
-    v_normal_inner = v1_inner * normal[1]
-    c_squared_inner = gamma * p_inner / rho_inner
-    c_inner = sqrt(c_squared_inner)
-
-    # Combine outgoing R+ from the interior and incoming R- from the free stream
-    # (Carlson (2011), Eqs. (8) and (14)). Group the terms to avoid cancellation
-    # of the acoustic contributions at low Mach numbers.
-    v_normal = (0.5f0 * (v_normal_inner + v_normal_freestream) +
-                (c_inner - c_freestream) * equations.inv_gamma_minus_one)
-    c = (0.5f0 * (c_inner + c_freestream) +
-         0.25f0 * (gamma - 1) * (v_normal_inner - v_normal_freestream))
-
-    # Select reference state for entropy:
-    # interior at outflow, free stream at inflow (Carlson (2011), Eq. (16)).
-    if v_normal_freestream > 0
-        rho_ref, c_squared_ref = rho_inner, c_squared_inner
-    else
-        rho_ref, c_squared_ref = rho_freestream, c_squared_freestream
-    end
-
-    # Reconstruct boundary velocity, density, and pressure (Carlson (2011), Eqs. (15)-(18)).
-    # The entropy function s = p / rho^gamma = c^2 / (gamma * rho^(gamma - 1)) is advected
-    # with the normal velocity and hence taken from the upwind reference state, s_b = s_ref.
-    # Solving s_b = c^2 / (gamma * rho_b^(gamma - 1)) for rho_b yields
-    # rho_b = rho_ref * (c^2 / c_ref^2)^(1 / (gamma - 1)).
-    v1 = v_normal * normal[1]
-    c_squared = c^2
-    rho = rho_ref * (c_squared / c_squared_ref)^equations.inv_gamma_minus_one
-    p = rho * c_squared / gamma
-    return prim2cons(SVector(rho, v1, p), equations)
-end
-
 # Calculate 1D flux for a single point
 @inline function flux(u, orientation::Integer, equations::CompressibleEulerEquations1D)
     rho, rho_v1, rho_e_total = u
