@@ -10,12 +10,14 @@
 
 """
     get_boundary_outer_state(u_inner, t,
-                             boundary_condition::BoundaryConditionDirichlet,
+                             boundary_condition::Union{BoundaryConditionDirichlet,
+                                                       BoundaryConditionFarField},
                              normal_direction
                              mesh, equations, dg, cache, indices...)
 For subcell limiting, the calculation of local bounds for non-periodic domains requires the boundary
-outer state. This function returns the boundary value  for [`BoundaryConditionDirichlet`](@ref) at
-time `t` and for node with spatial indices `indices` at the boundary with `normal_direction`.
+outer state. This function returns the boundary outer state for [`BoundaryConditionDirichlet`](@ref)
+and [`BoundaryConditionFarField`](@ref) at time `t` and for node with spatial indices `indices`
+at the boundary with `normal_direction`.
 
 Should be used together with [`P4estMesh`](@ref).
 
@@ -23,37 +25,26 @@ Should be used together with [`P4estMesh`](@ref).
     This is an experimental feature and may change in future releases.
 """
 @inline function get_boundary_outer_state(u_inner, t,
-                                          boundary_condition::BoundaryConditionDirichlet,
+                                          boundary_condition::Union{BoundaryConditionDirichlet,
+                                                                    BoundaryConditionFarField},
                                           normal_direction,
                                           mesh::P4estMesh,
                                           equations, dg, cache, indices...)
     (; node_coordinates) = cache.elements
 
     x = get_node_coords(node_coordinates, equations, dg, indices...)
-    u_outer = boundary_condition.boundary_value_function(x, t, equations)
+    u_boundary = boundary_condition.boundary_value_function(x, t, equations)
 
-    return u_outer
+    return boundary_outer_state(u_boundary, u_inner, boundary_condition,
+                                normal_direction, mesh, equations, cache, indices...)
 end
 
-"""
-    get_boundary_outer_state(u_inner, t,
-                             boundary_condition::BoundaryConditionFarField,
-                             normal_direction,
-                             mesh::P4estMesh, equations, dg, cache, indices...)
-
-Return the characteristic far-field exterior state for [`BoundaryConditionFarField`](@ref)
-at time `t` and boundary node `indices` with outward `normal_direction`, used to compute
-local subcell limiting bounds on non-periodic [`P4estMesh`](@ref) domains.
-"""
-@inline function get_boundary_outer_state(u_inner, t,
-                                          boundary_condition::BoundaryConditionFarField,
-                                          normal_direction,
-                                          mesh::P4estMesh,
-                                          equations, dg, cache, indices...)
-    (; node_coordinates) = cache.elements
-
-    x = get_node_coords(node_coordinates, equations, dg, indices...)
-    u_freestream = boundary_condition.freestream_value_function(x, t, equations)
+# For `BoundaryConditionFarField`, `u_boundary` is the free-stream state, which is combined
+# with the interior state `u_inner` along the outward unit normal.
+@inline function boundary_outer_state(u_freestream, u_inner,
+                                      boundary_condition::BoundaryConditionFarField,
+                                      normal_direction,
+                                      mesh::P4estMesh, equations, cache, indices...)
     normal = normal_direction / norm(normal_direction)
 
     return far_field_state(u_inner, u_freestream, normal, equations)

@@ -6935,7 +6935,7 @@ end
 
     container = semi.boundary_conditions
     container32 = semi32.boundary_conditions
-    @test all(bc -> eltype(bc.freestream_value_function.u) == Float32,
+    @test all(bc -> eltype(bc.boundary_value_function.u) == Float32,
               container32.boundary_condition_types)
     # `reinit!` (called after AMR) identifies the boundary conditions via `===`
     for (name, boundary_condition) in pairs(container.boundary_conditions)

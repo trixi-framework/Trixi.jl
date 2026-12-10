@@ -385,11 +385,11 @@ end
 @eval Adapt.@adapt_structure(BoundaryConditionNeumann)
 
 """
-    BoundaryConditionFarField(freestream_value_function)
+    BoundaryConditionFarField(boundary_value_function)
 
 Construct a characteristic far-field boundary condition for the ideal-gas compressible
 Euler equations in one, two, or three dimensions. The function
-`freestream_value_function(x, t, equations)` returns the free-stream state in
+`boundary_value_function(x, t, equations)` returns the free-stream state in
 conservative variables, with the same signature as an initial condition.
 
 The free-stream velocity and speed of sound determine the inflow and outflow regimes
@@ -420,20 +420,11 @@ boundary_conditions = BoundaryConditionFarField(initial_condition_constant)
 ```
 """
 struct BoundaryConditionFarField{F}
-    freestream_value_function::F
+    boundary_value_function::F
 end
 
 # @eval due to @muladd
 @eval Adapt.@adapt_structure(BoundaryConditionFarField)
-
-"""
-    far_field_state(u_inner, u_freestream, normal, equations)
-
-Reconstruct the characteristic far-field exterior state in conservative variables from the
-interior state `u_inner` and free-stream state `u_freestream` along the unit outward
-`normal` for the given `equations`. Used by [`BoundaryConditionFarField`](@ref).
-"""
-function far_field_state end
 
 # Characteristic far-field boundary condition for use with TreeMesh or 1D StructuredMesh
 @inline function (bc::BoundaryConditionFarField)(u_inner,
@@ -445,7 +436,7 @@ function far_field_state end
     sign_normal = iseven(direction) ? one(RealT) : -one(RealT)
     outward_normal = SVector(ntuple(i -> i == orientation ? sign_normal : zero(RealT),
                                     Val(ndims(equations))))
-    u_freestream = bc.freestream_value_function(x, t, equations)
+    u_freestream = bc.boundary_value_function(x, t, equations)
     u_boundary = far_field_state(u_inner, u_freestream, outward_normal, equations)
 
     # Calculate boundary flux
@@ -456,7 +447,7 @@ function far_field_state end
     end
 end
 
-# Characteristic far-field boundary condition for use with StructuredMesh
+# Characteristic far-field boundary condition for use with 2D/3D StructuredMesh
 @inline function (bc::BoundaryConditionFarField)(u_inner,
                                                  normal_direction::AbstractVector,
                                                  direction, x, t,
@@ -464,7 +455,7 @@ end
                                                  equations)
     normal = normal_direction / norm(normal_direction)
     outward_normal = iseven(direction) ? normal : -normal
-    u_freestream = bc.freestream_value_function(x, t, equations)
+    u_freestream = bc.boundary_value_function(x, t, equations)
     u_boundary = far_field_state(u_inner, u_freestream, outward_normal, equations)
 
     # Calculate boundary flux
@@ -482,7 +473,7 @@ end
                                                  x, t,
                                                  surface_flux_function,
                                                  equations)
-    u_freestream = bc.freestream_value_function(x, t, equations)
+    u_freestream = bc.boundary_value_function(x, t, equations)
     normal = normal_direction / norm(normal_direction)
     u_boundary = far_field_state(u_inner, u_freestream, normal, equations)
     return surface_flux_function(u_inner, u_boundary, normal_direction, equations)
