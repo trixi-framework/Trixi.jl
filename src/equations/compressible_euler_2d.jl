@@ -469,8 +469,10 @@ end
     end
 
     # Reconstruct boundary velocity, density, and pressure (Carlson (2011), Eqs. (15)-(18)).
-    # With s_b = c_ref^2 / (gamma * rho_ref^(gamma - 1)),
-    # rho_b = (c^2 / (gamma * s_b))^(1 / (gamma - 1)) = rho_ref * (c^2 / c_ref^2)^(1 / (gamma - 1)).
+    # The entropy function s = p / rho^gamma = c^2 / (gamma * rho^(gamma - 1)) is advected
+    # with the normal velocity and hence taken from the upwind reference state, s_b = s_ref.
+    # Solving s_b = c^2 / (gamma * rho_b^(gamma - 1)) for rho_b yields
+    # rho_b = rho_ref * (c^2 / c_ref^2)^(1 / (gamma - 1)).
     v1, v2 = v_ref + (v_normal - v_normal_ref) * normal
     c_squared = c^2
     rho = rho_ref * (c_squared / c_squared_ref)^equations.inv_gamma_minus_one
