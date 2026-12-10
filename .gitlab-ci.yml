@@ -67,6 +67,9 @@ default:
           bench_args+=(--compiled-modules=strict)
           require_compiled() { :; }
         fi
+        # Since Julia 1.12, the main thread is an interactive thread, which Polyester uses but ThreadPinning does not pin.
+        # Julia 1.10 starts no interactive thread and rejects the count zero.
+        [[ $JULIA_VERSION == 1.10 ]] && no_interactive_threads="" || no_interactive_threads=",0"
       fi
 
 .prepare:
@@ -187,7 +190,7 @@ default:
     - lscpu | grep -E '^(Model name|Socket|Core|NUMA)'
     - part="hpc-benchmarks/$SUITE $JULIA_VERSION PID/${SERIES##*/}=$COUNT.json"
     - require_compiled "${bench_args[@]}"
-    - julia "${bench_args[@]}" --threads=$COUNT -e 'using ThreadPinning; pinthreads(:cores); threadinfo(); include("benchmark/scaling/run.jl")' "$CPU_CASE" "$SERIES=$COUNT" "$part" 2>&1 | tee "$RESULTS/pid-$COUNT.log"
+    - julia "${bench_args[@]}" --threads=$COUNT$no_interactive_threads -e 'using ThreadPinning; pinthreads(:cores); threadinfo(); include("benchmark/scaling/run.jl")' "$CPU_CASE" "$SERIES=$COUNT" "$part" 2>&1 | tee "$RESULTS/pid-$COUNT.log"
     - check_job_depot
 
 .bench-mpi:
