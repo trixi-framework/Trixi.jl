@@ -385,6 +385,110 @@ end
 @eval Adapt.@adapt_structure(BoundaryConditionNeumann)
 
 """
+    BoundaryConditionFarField(freestream_value_function)
+
+Construct a characteristic far-field boundary condition for the ideal-gas compressible
+Euler equations in one, two, or three dimensions. The function
+`freestream_value_function(x, t, equations)` returns the free-stream state in
+conservative variables, with the same signature as an initial condition.
+
+The free-stream velocity and speed of sound determine the inflow and outflow regimes
+along the outward normal. At subsonic boundaries, the outgoing acoustic Riemann
+invariant is taken from the interior and the incoming invariant from the free stream.
+Entropy and tangential velocity come from the free stream at inflow and from the
+interior at outflow. At supersonic inflow or outflow, the full exterior state is
+taken from the free stream or the interior, respectively.
+
+The resulting exterior state is passed to the solver's numerical surface flux.
+The reconstruction assumes positive densities, pressures, and reconstructed sound
+speed.
+
+The characteristic reconstruction is the standard locally 1D Riemann-invariant
+far-field formulation (as implemented e.g. in FUN3D and SU2's
+`CEulerSolver::BC_Far_Field` for stationary grids), see:
+- Antony Jameson and Timothy J. Baker (1983)
+  Solution of the Euler Equations for Complex Configurations
+  [DOI: 10.2514/6.1983-1929](https://doi.org/10.2514/6.1983-1929)
+- Jan-Reneé Carlson (2011)
+  Inflow/Outflow Boundary Conditions with Application to FUN3D
+  NASA/TM-2011-217181, Section 2.2
+  [https://ntrs.nasa.gov/citations/20110022658](https://ntrs.nasa.gov/citations/20110022658)
+
+# Examples
+```julia
+boundary_conditions = BoundaryConditionFarField(initial_condition_constant)
+```
+"""
+struct BoundaryConditionFarField{F}
+    freestream_value_function::F
+end
+
+# @eval due to @muladd
+@eval Adapt.@adapt_structure(BoundaryConditionFarField)
+
+"""
+    far_field_state(u_inner, u_freestream, normal, equations)
+
+Reconstruct the characteristic far-field exterior state in conservative variables from the
+interior state `u_inner` and free-stream state `u_freestream` along the unit outward
+`normal` for the given `equations`. Used by [`BoundaryConditionFarField`](@ref).
+"""
+function far_field_state end
+
+# Characteristic far-field boundary condition for use with TreeMesh or 1D StructuredMesh
+@inline function (bc::BoundaryConditionFarField)(u_inner,
+                                                 orientation::Integer,
+                                                 direction, x, t,
+                                                 surface_flux_function,
+                                                 equations)
+    RealT = eltype(u_inner)
+    sign_normal = iseven(direction) ? one(RealT) : -one(RealT)
+    outward_normal = SVector(ntuple(i -> i == orientation ? sign_normal : zero(RealT),
+                                    Val(ndims(equations))))
+    u_freestream = bc.freestream_value_function(x, t, equations)
+    u_boundary = far_field_state(u_inner, u_freestream, outward_normal, equations)
+
+    # Calculate boundary flux
+    if iseven(direction) # u_inner is "left" of boundary, u_boundary is "right" of boundary
+        return surface_flux_function(u_inner, u_boundary, orientation, equations)
+    else # u_boundary is "left" of boundary, u_inner is "right" of boundary
+        return surface_flux_function(u_boundary, u_inner, orientation, equations)
+    end
+end
+
+# Characteristic far-field boundary condition for use with StructuredMesh
+@inline function (bc::BoundaryConditionFarField)(u_inner,
+                                                 normal_direction::AbstractVector,
+                                                 direction, x, t,
+                                                 surface_flux_function,
+                                                 equations)
+    normal = normal_direction / norm(normal_direction)
+    outward_normal = iseven(direction) ? normal : -normal
+    u_freestream = bc.freestream_value_function(x, t, equations)
+    u_boundary = far_field_state(u_inner, u_freestream, outward_normal, equations)
+
+    # Calculate boundary flux
+    if iseven(direction) # u_inner is "left" of boundary, u_boundary is "right" of boundary
+        return surface_flux_function(u_inner, u_boundary, normal_direction, equations)
+    else # u_boundary is "left" of boundary, u_inner is "right" of boundary
+        return surface_flux_function(u_boundary, u_inner, normal_direction, equations)
+    end
+end
+
+# Characteristic far-field boundary condition for use with UnstructuredMesh2D, P4estMesh,
+# or T8codeMesh
+@inline function (bc::BoundaryConditionFarField)(u_inner,
+                                                 normal_direction::AbstractVector,
+                                                 x, t,
+                                                 surface_flux_function,
+                                                 equations)
+    u_freestream = bc.freestream_value_function(x, t, equations)
+    normal = normal_direction / norm(normal_direction)
+    u_boundary = far_field_state(u_inner, u_freestream, normal, equations)
+    return surface_flux_function(u_inner, u_boundary, normal_direction, equations)
+end
+
+"""
     NonConservativeLocal()
 
 Struct used for multiple dispatch on non-conservative flux functions in the format of "local * symmetric".
@@ -853,132 +957,6 @@ include("compressible_euler_1d.jl")
 include("compressible_euler_2d.jl")
 include("compressible_euler_3d.jl")
 include("compressible_euler_quasi_1d.jl")
-
-"""
-    BoundaryConditionFarField(freestream_value_function)
-
-Construct a characteristic far-field boundary condition for the ideal-gas compressible
-Euler equations in one, two, or three dimensions. The function
-`freestream_value_function(x, t, equations)` returns the free-stream state in
-conservative variables, with the same signature as an initial condition.
-
-The free-stream velocity and speed of sound determine the inflow and outflow regimes
-along the outward normal. At subsonic boundaries, the outgoing acoustic Riemann
-invariant is taken from the interior and the incoming invariant from the free stream.
-Entropy and tangential velocity come from the free stream at inflow and from the
-interior at outflow. At supersonic inflow or outflow, the full exterior state is
-taken from the free stream or the interior, respectively.
-
-The resulting exterior state is passed to the solver's numerical surface flux.
-The reconstruction assumes positive densities, pressures, and reconstructed sound
-speed.
-
-The characteristic reconstruction follows `CEulerSolver::BC_Far_Field` for stationary grids.
-[SU2](https://github.com/su2code/SU2/blob/v8.5.0/SU2_CFD/src/solvers/CEulerSolver.cpp#L4486)
-
-# Examples
-```julia
-boundary_conditions = BoundaryConditionFarField(initial_condition_constant)
-```
-"""
-struct BoundaryConditionFarField{F}
-    freestream_value_function::F
-end
-
-# @eval due to @muladd
-@eval Adapt.@adapt_structure(BoundaryConditionFarField)
-
-const _FarFieldEquations = Union{CompressibleEulerEquations1D,
-                                 CompressibleEulerEquations2D,
-                                 CompressibleEulerEquations3D}
-
-@inline function _far_field_outward_normal(orientation::Integer, direction, u_inner,
-                                           equations)
-    RealT = eltype(u_inner)
-    sign_normal = iseven(direction) ? one(RealT) : -one(RealT)
-    return SVector(ntuple(i -> i == orientation ? sign_normal : zero(RealT),
-                          Val(ndims(equations))))
-end
-
-@inline function _far_field_outward_normal(normal_direction::AbstractVector, direction,
-                                           u_inner, equations)
-    normal = normal_direction / norm(normal_direction)
-    return iseven(direction) ? normal : -normal
-end
-
-@inline function (bc::BoundaryConditionFarField)(u_inner,
-                                                 normal_direction::AbstractVector,
-                                                 x, t, surface_flux,
-                                                 equations::_FarFieldEquations)
-    u_freestream = bc.freestream_value_function(x, t, equations)
-    normal = normal_direction / norm(normal_direction)
-    u_boundary = _far_field_state(u_inner, u_freestream, normal, equations)
-    return surface_flux(u_inner, u_boundary, normal_direction, equations)
-end
-
-# TreeMesh and StructuredMesh pass the positive coordinate direction to the surface flux.
-@inline function (bc::BoundaryConditionFarField)(u_inner,
-                                                 orientation_or_normal,
-                                                 direction, x, t, surface_flux,
-                                                 equations::_FarFieldEquations)
-    outward_normal = _far_field_outward_normal(orientation_or_normal, direction,
-                                               u_inner, equations)
-    u_freestream = bc.freestream_value_function(x, t, equations)
-    u_boundary = _far_field_state(u_inner, u_freestream, outward_normal, equations)
-    if iseven(direction)
-        return surface_flux(u_inner, u_boundary, orientation_or_normal, equations)
-    else
-        return surface_flux(u_boundary, u_inner, orientation_or_normal, equations)
-    end
-end
-
-@inline function _far_field_state(u_inner, u_freestream, normal, equations)
-    gamma = equations.gamma
-    prim_freestream = cons2prim(u_freestream, equations)
-    rho_freestream = first(prim_freestream)
-    p_freestream = last(prim_freestream)
-    v_freestream = SVector(ntuple(i -> prim_freestream[i + 1], Val(ndims(equations))))
-    v_normal_freestream = dot(v_freestream, normal)
-    c_squared_freestream = gamma * p_freestream / rho_freestream
-    c_freestream = sqrt(c_squared_freestream)
-
-    if v_normal_freestream > c_freestream
-        return u_inner
-    elseif v_normal_freestream <= -c_freestream
-        return u_freestream
-    end
-
-    prim_inner = cons2prim(u_inner, equations)
-    rho_inner = first(prim_inner)
-    p_inner = last(prim_inner)
-    v_inner = SVector(ntuple(i -> prim_inner[i + 1], Val(ndims(equations))))
-    v_normal_inner = dot(v_inner, normal)
-    c_squared_inner = gamma * p_inner / rho_inner
-    c_inner = sqrt(c_squared_inner)
-
-    # Combine R+ from the interior and R- from the free stream. Group the terms
-    # to avoid cancellation of the acoustic contributions at low Mach numbers.
-    v_normal = (0.5f0 * (v_normal_inner + v_normal_freestream) +
-                (c_inner - c_freestream) * equations.inv_gamma_minus_one)
-    c = (0.5f0 * (c_inner + c_freestream) +
-         0.25f0 * (gamma - 1) * (v_normal_inner - v_normal_freestream))
-
-    if v_normal_freestream > 0
-        rho_ref, v_ref, v_normal_ref, c_squared_ref = (rho_inner, v_inner,
-                                                       v_normal_inner, c_squared_inner)
-    else
-        rho_ref, v_ref, v_normal_ref, c_squared_ref = (rho_freestream, v_freestream,
-                                                       v_normal_freestream,
-                                                       c_squared_freestream)
-    end
-
-    # Retain the reference tangential velocity and p / rho^gamma.
-    v = v_ref + (v_normal - v_normal_ref) * normal
-    c_squared = c^2
-    rho = rho_ref * (c_squared / c_squared_ref)^equations.inv_gamma_minus_one
-    p = rho * c_squared / gamma
-    return prim2cons(SVector(rho, v..., p), equations)
-end
 
 # Non-ideal compressibleEulerEquations
 abstract type AbstractNonIdealCompressibleEulerEquations{NDIMS, NVARS} <:

@@ -613,6 +613,17 @@ Should be used together with [`TreeMesh`](@ref) or [`StructuredMesh`](@ref).
     return u_outer
 end
 
+"""
+    get_boundary_outer_state(u_inner, t,
+                             boundary_condition::BoundaryConditionFarField,
+                             orientation_or_normal, direction,
+                             mesh::Union{TreeMesh, StructuredMesh},
+                             equations, dg, cache, indices...)
+
+Return the characteristic far-field exterior state for [`BoundaryConditionFarField`](@ref)
+at time `t` and boundary node `indices`, used to compute local subcell limiting bounds
+on non-periodic [`TreeMesh`](@ref) or [`StructuredMesh`](@ref) domains.
+"""
 @inline function get_boundary_outer_state(u_inner, t,
                                           boundary_condition::BoundaryConditionFarField,
                                           orientation_or_normal, direction,
@@ -622,10 +633,13 @@ end
 
     x = get_node_coords(node_coordinates, equations, dg, indices...)
     u_freestream = boundary_condition.freestream_value_function(x, t, equations)
-    outward_normal = _far_field_outward_normal(orientation_or_normal, direction,
-                                               u_inner, equations)
+    RealT = eltype(u_inner)
+    sign_normal = iseven(direction) ? one(RealT) : -one(RealT)
+    outward_normal = SVector(ntuple(i -> i == orientation_or_normal ? sign_normal :
+                                         zero(RealT),
+                                    Val(ndims(equations))))
 
-    return _far_field_state(u_inner, u_freestream, outward_normal, equations)
+    return far_field_state(u_inner, u_freestream, outward_normal, equations)
 end
 
 @inline function get_boundary_outer_state(u_inner, t,
@@ -638,9 +652,9 @@ end
     x = get_node_coords(node_coordinates, equations, dg, indices...)
     u_freestream = boundary_condition.freestream_value_function(x, t, equations)
     sign_jacobian = sign(inverse_jacobian[indices...])
-    outward_normal = _far_field_outward_normal(sign_jacobian * orientation_or_normal,
-                                               direction, u_inner, equations)
+    normal = (sign_jacobian * orientation_or_normal) / norm(orientation_or_normal)
+    outward_normal = iseven(direction) ? normal : -normal
 
-    return _far_field_state(u_inner, u_freestream, outward_normal, equations)
+    return far_field_state(u_inner, u_freestream, outward_normal, equations)
 end
 end # @muladd

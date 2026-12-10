@@ -2161,12 +2161,16 @@ end
     @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
 end
 
-@testitem "Parabolic2D: elixir_navierstokes_vortex_street_farfield.jl" setup=[
+@testitem "Parabolic2D: elixir_navierstokes_vortex_street.jl (BoundaryConditionFarField)" setup=[
     Setup,
     Parabolic2D
 ] tags=[:parabolic_part2] begin
+    freestream(x, t, equations) = prim2cons(SVector(1.0, 1.0, 0.0,
+                                                    1.0 / (0.5f0^2 * equations.gamma)),
+                                            equations)
     @test_trixi_include(joinpath(EXAMPLES_DIR, "p4est_2d_dgsem",
-                                 "elixir_navierstokes_vortex_street_farfield.jl"),
+                                 "elixir_navierstokes_vortex_street.jl"),
+                        bc_freestream=BoundaryConditionFarField(freestream),
                         l2=[
                             0.012420217727434794,
                             0.028935260981567217,

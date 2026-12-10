@@ -9,7 +9,7 @@ for human readability.
 
 #### Added
 - Added `BoundaryConditionFarField` for ideal-gas compressible Euler equations.
-  It reconstructs the far-field state from characteristic Riemann invariants.
+  It reconstructs the far-field state from characteristic Riemann invariants ([#3525]).
 - Auxiliary variables are now also supported for `DGSEM` on (also statically refined)
   serial `P4estMesh{2}`es without AMR, also on GPUs (nonconservative terms only with
   combined conservative and nonconservative fluxes). The new equations

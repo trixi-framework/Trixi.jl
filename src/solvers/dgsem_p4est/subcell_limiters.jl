@@ -35,6 +35,16 @@ Should be used together with [`P4estMesh`](@ref).
     return u_outer
 end
 
+"""
+    get_boundary_outer_state(u_inner, t,
+                             boundary_condition::BoundaryConditionFarField,
+                             normal_direction,
+                             mesh::P4estMesh, equations, dg, cache, indices...)
+
+Return the characteristic far-field exterior state for [`BoundaryConditionFarField`](@ref)
+at time `t` and boundary node `indices` with outward `normal_direction`, used to compute
+local subcell limiting bounds on non-periodic [`P4estMesh`](@ref) domains.
+"""
 @inline function get_boundary_outer_state(u_inner, t,
                                           boundary_condition::BoundaryConditionFarField,
                                           normal_direction,
@@ -46,6 +56,6 @@ end
     u_freestream = boundary_condition.freestream_value_function(x, t, equations)
     normal = normal_direction / norm(normal_direction)
 
-    return _far_field_state(u_inner, u_freestream, normal, equations)
+    return far_field_state(u_inner, u_freestream, normal, equations)
 end
 end # @muladd

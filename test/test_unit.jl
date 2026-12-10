@@ -1541,6 +1541,81 @@ end
                                      surface_flux, equations) ≈ expected_curved
         end
     end
+
+    # 1D and 3D characteristic far-field reconstruction across supersonic/subsonic regimes
+    let equations_1d = CompressibleEulerEquations1D(1.4)
+        normal_1d = SVector(-1.0)
+        x_1d = SVector(0.2)
+        u_inner_1d = prim2cons(SVector(rho_inner, -0.35, p_inner), equations_1d)
+        c_inner_1d = sqrt(equations_1d.gamma * p_inner / rho_inner)
+        for mach in (-1.5, -0.5, 0.0, 0.5, 1.5)
+            v_fs_1d = mach * c_freestream * normal_1d
+            u_fs_1d = prim2cons(SVector(rho_freestream, v_fs_1d..., p_freestream),
+                                equations_1d)
+            bc_1d = BoundaryConditionFarField((x, t, equations) -> u_fs_1d)
+            u_b_1d = bc_1d(u_inner_1d, normal_1d, x_1d, t, exterior_state, equations_1d)
+            if mach < -1
+                @test u_b_1d == u_fs_1d
+            elseif mach > 1
+                @test u_b_1d == u_inner_1d
+            else
+                rho, v1, p = cons2prim(u_b_1d, equations_1d)
+                c = sqrt(equations_1d.gamma * p / rho)
+                v_n = v1 * normal_1d[1]
+                acoustic_factor = 2 * equations_1d.inv_gamma_minus_one
+                @test v_n + acoustic_factor * c ≈ 0.35 + acoustic_factor * c_inner_1d
+                @test v_n - acoustic_factor * c ≈
+                      mach * c_freestream - acoustic_factor * c_freestream
+                ref_entropy = mach > 0 ? p_inner / rho_inner^equations_1d.gamma :
+                              p_freestream / rho_freestream^equations_1d.gamma
+                @test p / rho^equations_1d.gamma ≈ ref_entropy
+            end
+        end
+    end
+
+    let equations_3d = CompressibleEulerEquations3D(1.4)
+        normal_3d = SVector(0.6, 0.8, 0.0)
+        tangent1_3d = SVector(-0.8, 0.6, 0.0)
+        tangent2_3d = SVector(0.0, 0.0, 1.0)
+        x_3d = SVector(0.2, 0.4, -0.1)
+        v_inner_3d = 0.35 * normal_3d - 0.15 * tangent1_3d + 0.2 * tangent2_3d
+        u_inner_3d = prim2cons(SVector(rho_inner, v_inner_3d..., p_inner), equations_3d)
+        c_inner_3d = sqrt(equations_3d.gamma * p_inner / rho_inner)
+        for mach in (-1.5, -0.5, 0.0, 0.5, 1.5)
+            v_fs_3d = iszero(mach) ? zero(normal_3d) :
+                      mach * c_freestream * normal_3d + 0.25 * tangent1_3d -
+                      0.1 * tangent2_3d
+            u_fs_3d = prim2cons(SVector(rho_freestream, v_fs_3d..., p_freestream),
+                                equations_3d)
+            bc_3d = BoundaryConditionFarField((x, t, equations) -> u_fs_3d)
+            u_b_3d = bc_3d(u_inner_3d, normal_3d, x_3d, t, exterior_state, equations_3d)
+            if mach < -1
+                @test u_b_3d == u_fs_3d
+            elseif mach > 1
+                @test u_b_3d == u_inner_3d
+            else
+                rho, v1, v2, v3, p = cons2prim(u_b_3d, equations_3d)
+                c = sqrt(equations_3d.gamma * p / rho)
+                v = SVector(v1, v2, v3)
+                acoustic_factor = 2 * equations_3d.inv_gamma_minus_one
+                @test dot(v, normal_3d) + acoustic_factor * c ≈
+                      dot(v_inner_3d, normal_3d) + acoustic_factor * c_inner_3d
+                @test dot(v, normal_3d) - acoustic_factor * c ≈
+                      mach * c_freestream - acoustic_factor * c_freestream
+                if mach > 0
+                    @test dot(v, tangent1_3d) ≈ dot(v_inner_3d, tangent1_3d)
+                    @test dot(v, tangent2_3d) ≈ dot(v_inner_3d, tangent2_3d)
+                    @test p / rho^equations_3d.gamma ≈
+                          p_inner / rho_inner^equations_3d.gamma
+                else
+                    @test dot(v, tangent1_3d) ≈ dot(v_fs_3d, tangent1_3d)
+                    @test dot(v, tangent2_3d) ≈ dot(v_fs_3d, tangent2_3d)
+                    @test p / rho^equations_3d.gamma ≈
+                          p_freestream / rho_freestream^equations_3d.gamma
+                end
+            end
+        end
+    end
 end
 
 @testitem "Unit: get_boundary_outer_state for BoundaryConditionFarField" setup=[
@@ -1563,11 +1638,11 @@ end
     @test Trixi.get_boundary_outer_state(u_inner, 0.0, boundary_condition, 1, 1,
                                          mesh_tree, equations, solver, cache_tree,
                                          1, 1, 1) ≈
-          Trixi._far_field_state(u_inner, u_freestream, SVector(-1.0, 0.0), equations)
+          Trixi.far_field_state(u_inner, u_freestream, SVector(-1.0, 0.0), equations)
     @test Trixi.get_boundary_outer_state(u_inner, 0.0, boundary_condition, 1, 2,
                                          mesh_tree, equations, solver, cache_tree,
                                          3, 1, 1) ≈
-          Trixi._far_field_state(u_inner, u_freestream, SVector(1.0, 0.0), equations)
+          Trixi.far_field_state(u_inner, u_freestream, SVector(1.0, 0.0), equations)
 
     # StructuredMesh with orientation-reversing mapping
     mapping_rev(xi, eta) = SVector(eta + 0.1 * xi^2, xi + 0.1 * xi * eta)
@@ -1581,7 +1656,7 @@ end
     @test Trixi.get_boundary_outer_state(u_inner, 0.0, boundary_condition, Ja1, 1,
                                          mesh_struct, equations, solver, cache_struct,
                                          1, 1, 1) ≈
-          Trixi._far_field_state(u_inner, u_freestream, outward_normal, equations)
+          Trixi.far_field_state(u_inner, u_freestream, outward_normal, equations)
 
     # P4estMesh
     mapping(x, y) = SVector(x + 0.1 * x * y, y + 0.1 * x^2)
@@ -1592,8 +1667,8 @@ end
     @test Trixi.get_boundary_outer_state(u_inner, 0.0, boundary_condition,
                                          normal_direction, mesh_p4est, equations, solver,
                                          cache_p4est, 1, 1, 1) ≈
-          Trixi._far_field_state(u_inner, u_freestream,
-                                 normal_direction / norm(normal_direction), equations)
+          Trixi.far_field_state(u_inner, u_freestream,
+                                normal_direction / norm(normal_direction), equations)
 end
 
 @testitem "Unit: boundary_condition_do_nothing" setup=[Setup, UnitTests] tags=[:misc_part1] begin
