@@ -1,9 +1,3 @@
-# The dimension-dependent types need to be defined before the dimension-independent
-# functionality below can be restricted to them
-include("compressible_euler_1d.jl")
-include("compressible_euler_2d.jl")
-include("compressible_euler_3d.jl")
-
 # By default, Julia/LLVM does not use fused multiply-add operations (FMAs).
 # Since these FMAs can increase the performance of many numerical algorithms,
 # we need to opt-in explicitly.
@@ -58,9 +52,7 @@ end
 # Exterior state of a `BoundaryConditionFarField` for use with TreeMesh or 1D StructuredMesh
 @inline function boundary_outer_state(boundary_condition::BoundaryConditionFarField,
                                       u_inner, orientation::Integer, direction, x, t,
-                                      equations::Union{CompressibleEulerEquations1D,
-                                                       CompressibleEulerEquations2D,
-                                                       CompressibleEulerEquations3D})
+                                      equations::AbstractCompressibleEulerEquations)
     RealT = eltype(u_inner)
     sign_normal = iseven(direction) ? one(RealT) : -one(RealT)
     outward_normal = SVector(ntuple(i -> i == orientation ? sign_normal : zero(RealT),
@@ -74,8 +66,7 @@ end
 @inline function boundary_outer_state(boundary_condition::BoundaryConditionFarField,
                                       u_inner, normal_direction::AbstractVector,
                                       direction, x, t,
-                                      equations::Union{CompressibleEulerEquations2D,
-                                                       CompressibleEulerEquations3D})
+                                      equations::AbstractCompressibleEulerEquations)
     normal = normal_direction / norm(normal_direction)
     outward_normal = iseven(direction) ? normal : -normal
     u_freestream = boundary_condition.boundary_value_function(x, t, equations)
@@ -87,11 +78,14 @@ end
 # P4estMesh, or T8codeMesh. Here, `normal_direction` points outward.
 @inline function boundary_outer_state(boundary_condition::BoundaryConditionFarField,
                                       u_inner, normal_direction::AbstractVector, x, t,
-                                      equations::Union{CompressibleEulerEquations2D,
-                                                       CompressibleEulerEquations3D})
+                                      equations::AbstractCompressibleEulerEquations)
     normal = normal_direction / norm(normal_direction)
     u_freestream = boundary_condition.boundary_value_function(x, t, equations)
 
     return far_field_state(u_inner, u_freestream, normal, equations)
 end
 end # @muladd
+
+include("compressible_euler_1d.jl")
+include("compressible_euler_2d.jl")
+include("compressible_euler_3d.jl")
