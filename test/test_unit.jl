@@ -1512,11 +1512,14 @@ end
             @test dot(v, normal) - acoustic_factor * c ≈
                   mach * c_freestream - acoustic_factor * c_freestream
 
+            # The tangential velocity vanishes for `mach == 0`, so the comparison needs an
+            # absolute tolerance to allow for round-off errors of the projection.
             if mach > 0
-                @test dot(v, tangent) ≈ dot(v_inner, tangent)
+                @test isapprox(dot(v, tangent), dot(v_inner, tangent); atol = 10 * eps())
                 @test p / rho^equations.gamma ≈ p_inner / rho_inner^equations.gamma
             else
-                @test dot(v, tangent) ≈ dot(v_freestream, tangent)
+                @test isapprox(dot(v, tangent), dot(v_freestream, tangent);
+                               atol = 10 * eps())
                 @test p / rho^equations.gamma ≈
                       p_freestream / rho_freestream^equations.gamma
             end
@@ -1602,14 +1605,20 @@ end
                       dot(v_inner_3d, normal_3d) + acoustic_factor * c_inner_3d
                 @test dot(v, normal_3d) - acoustic_factor * c ≈
                       mach * c_freestream - acoustic_factor * c_freestream
+                # The tangential velocity vanishes for `mach == 0`, so the comparison needs
+                # an absolute tolerance to allow for round-off errors of the projection.
                 if mach > 0
-                    @test dot(v, tangent1_3d) ≈ dot(v_inner_3d, tangent1_3d)
-                    @test dot(v, tangent2_3d) ≈ dot(v_inner_3d, tangent2_3d)
+                    @test isapprox(dot(v, tangent1_3d), dot(v_inner_3d, tangent1_3d);
+                                   atol = 10 * eps())
+                    @test isapprox(dot(v, tangent2_3d), dot(v_inner_3d, tangent2_3d);
+                                   atol = 10 * eps())
                     @test p / rho^equations_3d.gamma ≈
                           p_inner / rho_inner^equations_3d.gamma
                 else
-                    @test dot(v, tangent1_3d) ≈ dot(v_fs_3d, tangent1_3d)
-                    @test dot(v, tangent2_3d) ≈ dot(v_fs_3d, tangent2_3d)
+                    @test isapprox(dot(v, tangent1_3d), dot(v_fs_3d, tangent1_3d);
+                                   atol = 10 * eps())
+                    @test isapprox(dot(v, tangent2_3d), dot(v_fs_3d, tangent2_3d);
+                                   atol = 10 * eps())
                     @test p / rho^equations_3d.gamma ≈
                           p_freestream / rho_freestream^equations_3d.gamma
                 end
