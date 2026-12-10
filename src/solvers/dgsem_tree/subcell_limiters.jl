@@ -588,8 +588,7 @@ end
 
 """
     get_boundary_outer_state(u_inner, t,
-                             boundary_condition::Union{BoundaryConditionDirichlet,
-                                                       BoundaryConditionFarField},
+                             boundary_condition::AbstractBoundaryConditionOuterState,
                              orientation_or_normal, direction,
                              mesh, equations, dg, cache, indices...)
 For subcell limiting, the calculation of local bounds for non-periodic domains requires the boundary
@@ -603,55 +602,32 @@ Should be used together with [`TreeMesh`](@ref) or [`StructuredMesh`](@ref).
     This is an experimental feature and may change in future releases.
 """
 @inline function get_boundary_outer_state(u_inner, t,
-                                          boundary_condition::Union{BoundaryConditionDirichlet,
-                                                                    BoundaryConditionFarField},
+                                          boundary_condition::AbstractBoundaryConditionOuterState,
                                           orientation_or_normal, direction,
                                           mesh::Union{TreeMesh, StructuredMesh},
                                           equations, dg, cache, indices...)
     (; node_coordinates) = cache.elements
 
     x = get_node_coords(node_coordinates, equations, dg, indices...)
-    u_boundary = boundary_condition.boundary_value_function(x, t, equations)
+    orientation_or_normal_ = boundary_orientation_or_normal(orientation_or_normal, mesh,
+                                                            cache, indices...)
 
-    return boundary_outer_state(u_boundary, u_inner, boundary_condition,
-                                orientation_or_normal, direction,
-                                mesh, equations, cache, indices...)
+    return boundary_outer_state(boundary_condition, u_inner, orientation_or_normal_,
+                                direction, x, t, equations)
 end
 
-# Compute the boundary outer state from the boundary value `u_boundary` given by
-# `boundary_condition.boundary_value_function`. For `BoundaryConditionDirichlet`, this is just
-# the boundary value.
-@inline function boundary_outer_state(u_boundary, u_inner,
-                                      boundary_condition::BoundaryConditionDirichlet,
-                                      args...)
-    return u_boundary
+@inline function boundary_orientation_or_normal(orientation, mesh::TreeMesh, cache,
+                                                indices...)
+    return orientation
 end
 
-# For `BoundaryConditionFarField`, `u_boundary` is the free-stream state, which is combined
-# with the interior state `u_inner` along the outward unit normal.
-@inline function boundary_outer_state(u_freestream, u_inner,
-                                      boundary_condition::BoundaryConditionFarField,
-                                      orientation, direction,
-                                      mesh::TreeMesh, equations, cache, indices...)
-    RealT = eltype(u_inner)
-    sign_normal = iseven(direction) ? one(RealT) : -one(RealT)
-    outward_normal = SVector(ntuple(i -> i == orientation ? sign_normal : zero(RealT),
-                                    Val(ndims(equations))))
-
-    return far_field_state(u_inner, u_freestream, outward_normal, equations)
-end
-
-@inline function boundary_outer_state(u_freestream, u_inner,
-                                      boundary_condition::BoundaryConditionFarField,
-                                      normal_direction, direction,
-                                      mesh::StructuredMesh, equations, cache,
-                                      indices...)
+# The subcell limiters pass the contravariant vector of the `StructuredMesh` without the
+# sign of the Jacobian, which is included in the normal direction passed to the boundary
+# conditions in `calc_boundary_flux_by_direction!`.
+@inline function boundary_orientation_or_normal(normal_direction, mesh::StructuredMesh,
+                                                cache, indices...)
     (; inverse_jacobian) = cache.elements
 
-    sign_jacobian = sign(inverse_jacobian[indices...])
-    normal = (sign_jacobian * normal_direction) / norm(normal_direction)
-    outward_normal = iseven(direction) ? normal : -normal
-
-    return far_field_state(u_inner, u_freestream, outward_normal, equations)
+    return sign(inverse_jacobian[indices...]) * normal_direction
 end
 end # @muladd

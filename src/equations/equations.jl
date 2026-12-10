@@ -147,6 +147,18 @@ See also: [`rotate_to_x`](@ref)
 function rotate_from_x end
 
 """
+    AbstractBoundaryConditionOuterState
+
+Abstract supertype of boundary conditions that compute an outer state at the boundary,
+which is passed together with the inner state to the numerical surface flux, e.g.,
+[`BoundaryConditionDirichlet`](@ref) and [`BoundaryConditionFarField`](@ref).
+Subtypes need to implement the internal function `boundary_outer_state`, which is called
+with the boundary condition, the inner state `u_inner`, the same mesh-dependent
+orientation/normal arguments as the boundary condition itself, `x`, `t`, and `equations`.
+"""
+abstract type AbstractBoundaryConditionOuterState end
+
+"""
     BoundaryConditionDirichlet(boundary_value_function)
 
 Create a Dirichlet boundary condition that uses the function `boundary_value_function`
@@ -164,21 +176,115 @@ where `x` specifies the coordinates, `t` is the current time, and `equation` is 
 julia> BoundaryConditionDirichlet(initial_condition_convergence_test)
 ```
 """
-struct BoundaryConditionDirichlet{B}
+struct BoundaryConditionDirichlet{B} <: AbstractBoundaryConditionOuterState
     boundary_value_function::B
 end
 
 # @eval due to @muladd
 @eval Adapt.@adapt_structure(BoundaryConditionDirichlet)
 
+"""
+    BoundaryConditionFarField(boundary_value_function)
+
+Construct a characteristic far-field boundary condition for the ideal-gas compressible
+Euler equations in one, two, or three dimensions. The function
+`boundary_value_function(x, t, equations)` returns the free-stream state in
+conservative variables, with the same signature as an initial condition.
+
+The free-stream velocity and speed of sound determine the inflow and outflow regimes
+along the outward normal. At subsonic boundaries, the outgoing acoustic Riemann
+invariant is taken from the interior and the incoming invariant from the free stream.
+Entropy and tangential velocity come from the free stream at inflow and from the
+interior at outflow. At supersonic inflow or outflow, the full exterior state is
+taken from the free stream or the interior, respectively.
+
+The resulting exterior state is passed to the solver's numerical surface flux.
+The reconstruction assumes positive densities, pressures, and reconstructed sound
+speed.
+
+The characteristic reconstruction is the standard locally 1D Riemann-invariant
+far-field formulation (as implemented e.g. in FUN3D and SU2's
+`CEulerSolver::BC_Far_Field` for stationary grids), see:
+- Antony Jameson and Timothy J. Baker (1983)
+  Solution of the Euler Equations for Complex Configurations
+  [DOI: 10.2514/6.1983-1929](https://doi.org/10.2514/6.1983-1929)
+- Jan-Reneé Carlson (2011)
+  Inflow/Outflow Boundary Conditions with Application to FUN3D
+  NASA/TM-2011-217181, Section 2.2
+  [https://ntrs.nasa.gov/citations/20110022658](https://ntrs.nasa.gov/citations/20110022658)
+
+# Examples
+```julia
+boundary_conditions = BoundaryConditionFarField(initial_condition_constant)
+```
+"""
+struct BoundaryConditionFarField{F} <: AbstractBoundaryConditionOuterState
+    boundary_value_function::F
+end
+
+# @eval due to @muladd
+@eval Adapt.@adapt_structure(BoundaryConditionFarField)
+
+# Exterior state of a `BoundaryConditionDirichlet` for use with TreeMesh or StructuredMesh
+@inline function boundary_outer_state(boundary_condition::BoundaryConditionDirichlet,
+                                      u_inner, orientation_or_normal, direction, x, t,
+                                      equations)
+    return boundary_condition.boundary_value_function(x, t, equations)
+end
+
+# Exterior state of a `BoundaryConditionDirichlet` for use with UnstructuredMesh2D,
+# P4estMesh, or T8codeMesh
+@inline function boundary_outer_state(boundary_condition::BoundaryConditionDirichlet,
+                                      u_inner, normal_direction::AbstractVector, x, t,
+                                      equations)
+    return boundary_condition.boundary_value_function(x, t, equations)
+end
+
+# Exterior state of a `BoundaryConditionFarField` for use with TreeMesh or 1D StructuredMesh
+@inline function boundary_outer_state(boundary_condition::BoundaryConditionFarField,
+                                      u_inner, orientation::Integer, direction, x, t,
+                                      equations)
+    RealT = eltype(u_inner)
+    sign_normal = iseven(direction) ? one(RealT) : -one(RealT)
+    outward_normal = SVector(ntuple(i -> i == orientation ? sign_normal : zero(RealT),
+                                    Val(ndims(equations))))
+    u_freestream = boundary_condition.boundary_value_function(x, t, equations)
+
+    return far_field_state(u_inner, u_freestream, outward_normal, equations)
+end
+
+# Exterior state of a `BoundaryConditionFarField` for use with 2D/3D StructuredMesh
+@inline function boundary_outer_state(boundary_condition::BoundaryConditionFarField,
+                                      u_inner, normal_direction::AbstractVector,
+                                      direction, x, t, equations)
+    normal = normal_direction / norm(normal_direction)
+    outward_normal = iseven(direction) ? normal : -normal
+    u_freestream = boundary_condition.boundary_value_function(x, t, equations)
+
+    return far_field_state(u_inner, u_freestream, outward_normal, equations)
+end
+
+# Exterior state of a `BoundaryConditionFarField` for use with UnstructuredMesh2D,
+# P4estMesh, or T8codeMesh. Here, `normal_direction` points outward.
+@inline function boundary_outer_state(boundary_condition::BoundaryConditionFarField,
+                                      u_inner, normal_direction::AbstractVector, x, t,
+                                      equations)
+    normal = normal_direction / norm(normal_direction)
+    u_freestream = boundary_condition.boundary_value_function(x, t, equations)
+
+    return far_field_state(u_inner, u_freestream, normal, equations)
+end
+
 # Dirichlet-type boundary condition for use with TreeMesh or StructuredMesh
-@inline function (boundary_condition::BoundaryConditionDirichlet)(u_inner,
-                                                                  orientation_or_normal,
-                                                                  direction,
-                                                                  x, t,
-                                                                  surface_flux_function,
-                                                                  equations)
-    u_boundary = boundary_condition.boundary_value_function(x, t, equations)
+@inline function (boundary_condition::AbstractBoundaryConditionOuterState)(u_inner,
+                                                                           orientation_or_normal,
+                                                                           direction,
+                                                                           x, t,
+                                                                           surface_flux_function,
+                                                                           equations)
+    u_boundary = boundary_outer_state(boundary_condition, u_inner,
+                                      orientation_or_normal, direction, x, t,
+                                      equations)
 
     # Calculate boundary flux
     if iseven(direction) # u_inner is "left" of boundary, u_boundary is "right" of boundary
@@ -194,15 +300,17 @@ end
 
 # Dirichlet-type boundary condition for use with TreeMesh or StructuredMesh
 # passing a tuple of surface flux functions for nonconservative terms
-@inline function (boundary_condition::BoundaryConditionDirichlet)(u_inner,
-                                                                  orientation_or_normal,
-                                                                  direction,
-                                                                  x, t,
-                                                                  surface_flux_functions::Tuple,
-                                                                  equations)
+@inline function (boundary_condition::AbstractBoundaryConditionOuterState)(u_inner,
+                                                                           orientation_or_normal,
+                                                                           direction,
+                                                                           x, t,
+                                                                           surface_flux_functions::Tuple,
+                                                                           equations)
     surface_flux_function, nonconservative_flux_function = surface_flux_functions
 
-    u_boundary = boundary_condition.boundary_value_function(x, t, equations)
+    u_boundary = boundary_outer_state(boundary_condition, u_inner,
+                                      orientation_or_normal, direction, x, t,
+                                      equations)
 
     # Calculate boundary flux
     if iseven(direction) # u_inner is "left" of boundary, u_boundary is "right" of boundary
@@ -224,13 +332,14 @@ end
 
 # Dirichlet-type boundary condition for use with UnstructuredMesh2D
 # Note: For unstructured we lose the concept of an "absolute direction"
-@inline function (boundary_condition::BoundaryConditionDirichlet)(u_inner,
-                                                                  normal_direction::AbstractVector,
-                                                                  x, t,
-                                                                  surface_flux_function,
-                                                                  equations)
+@inline function (boundary_condition::AbstractBoundaryConditionOuterState)(u_inner,
+                                                                           normal_direction::AbstractVector,
+                                                                           x, t,
+                                                                           surface_flux_function,
+                                                                           equations)
     # get the external value of the solution
-    u_boundary = boundary_condition.boundary_value_function(x, t, equations)
+    u_boundary = boundary_outer_state(boundary_condition, u_inner,
+                                      normal_direction, x, t, equations)
 
     # Calculate boundary flux
     flux = surface_flux_function(u_inner, u_boundary, normal_direction, equations)
@@ -239,13 +348,15 @@ end
 end
 
 # Dirichlet-type boundary condition for equations with auxiliary variables
-@inline function (boundary_condition::BoundaryConditionDirichlet)(u_inner, aux_inner,
-                                                                  normal_direction::AbstractVector,
-                                                                  x, t,
-                                                                  surface_flux_function,
-                                                                  equations)
+@inline function (boundary_condition::AbstractBoundaryConditionOuterState)(u_inner,
+                                                                           aux_inner,
+                                                                           normal_direction::AbstractVector,
+                                                                           x, t,
+                                                                           surface_flux_function,
+                                                                           equations)
     # Get the external value of the solution.
-    u_boundary = boundary_condition.boundary_value_function(x, t, equations)
+    u_boundary = boundary_outer_state(boundary_condition, u_inner,
+                                      normal_direction, x, t, equations)
 
     # Calculate boundary flux. There are no separate auxiliary variables outside of the
     # boundary, so the inner ones are used on both sides.
@@ -258,15 +369,17 @@ end
 
 # Dirichlet-type boundary condition for equations with auxiliary variables and
 # nonconservative terms passing a tuple of surface flux functions
-@inline function (boundary_condition::BoundaryConditionDirichlet)(u_inner, aux_inner,
-                                                                  normal_direction::AbstractVector,
-                                                                  x, t,
-                                                                  surface_flux_functions::Tuple,
-                                                                  equations)
+@inline function (boundary_condition::AbstractBoundaryConditionOuterState)(u_inner,
+                                                                           aux_inner,
+                                                                           normal_direction::AbstractVector,
+                                                                           x, t,
+                                                                           surface_flux_functions::Tuple,
+                                                                           equations)
     surface_flux_function, nonconservative_flux_function = surface_flux_functions
 
     # Get the external value of the solution.
-    u_boundary = boundary_condition.boundary_value_function(x, t, equations)
+    u_boundary = boundary_outer_state(boundary_condition, u_inner,
+                                      normal_direction, x, t, equations)
 
     # Calculate boundary flux. There are no separate auxiliary variables outside of the
     # boundary, so the inner ones are used on both sides.
@@ -283,15 +396,16 @@ end
 # Dirichlet-type boundary condition for equations with non-conservative terms for use with UnstructuredMesh2D
 # passing a tuple of surface flux functions for nonconservative terms
 # Note: For unstructured we lose the concept of an "absolute direction"
-@inline function (boundary_condition::BoundaryConditionDirichlet)(u_inner,
-                                                                  normal_direction::AbstractVector,
-                                                                  x, t,
-                                                                  surface_flux_functions::Tuple,
-                                                                  equations)
+@inline function (boundary_condition::AbstractBoundaryConditionOuterState)(u_inner,
+                                                                           normal_direction::AbstractVector,
+                                                                           x, t,
+                                                                           surface_flux_functions::Tuple,
+                                                                           equations)
     surface_flux_function, nonconservative_flux_function = surface_flux_functions
 
     # get the external value of the solution
-    u_boundary = boundary_condition.boundary_value_function(x, t, equations)
+    u_boundary = boundary_outer_state(boundary_condition, u_inner,
+                                      normal_direction, x, t, equations)
 
     # Calculate boundary flux
     flux = surface_flux_function(u_inner, u_boundary, normal_direction, equations)
@@ -383,101 +497,6 @@ end
 
 # @eval due to @muladd
 @eval Adapt.@adapt_structure(BoundaryConditionNeumann)
-
-"""
-    BoundaryConditionFarField(boundary_value_function)
-
-Construct a characteristic far-field boundary condition for the ideal-gas compressible
-Euler equations in one, two, or three dimensions. The function
-`boundary_value_function(x, t, equations)` returns the free-stream state in
-conservative variables, with the same signature as an initial condition.
-
-The free-stream velocity and speed of sound determine the inflow and outflow regimes
-along the outward normal. At subsonic boundaries, the outgoing acoustic Riemann
-invariant is taken from the interior and the incoming invariant from the free stream.
-Entropy and tangential velocity come from the free stream at inflow and from the
-interior at outflow. At supersonic inflow or outflow, the full exterior state is
-taken from the free stream or the interior, respectively.
-
-The resulting exterior state is passed to the solver's numerical surface flux.
-The reconstruction assumes positive densities, pressures, and reconstructed sound
-speed.
-
-The characteristic reconstruction is the standard locally 1D Riemann-invariant
-far-field formulation (as implemented e.g. in FUN3D and SU2's
-`CEulerSolver::BC_Far_Field` for stationary grids), see:
-- Antony Jameson and Timothy J. Baker (1983)
-  Solution of the Euler Equations for Complex Configurations
-  [DOI: 10.2514/6.1983-1929](https://doi.org/10.2514/6.1983-1929)
-- Jan-Reneé Carlson (2011)
-  Inflow/Outflow Boundary Conditions with Application to FUN3D
-  NASA/TM-2011-217181, Section 2.2
-  [https://ntrs.nasa.gov/citations/20110022658](https://ntrs.nasa.gov/citations/20110022658)
-
-# Examples
-```julia
-boundary_conditions = BoundaryConditionFarField(initial_condition_constant)
-```
-"""
-struct BoundaryConditionFarField{F}
-    boundary_value_function::F
-end
-
-# @eval due to @muladd
-@eval Adapt.@adapt_structure(BoundaryConditionFarField)
-
-# Characteristic far-field boundary condition for use with TreeMesh or 1D StructuredMesh
-@inline function (bc::BoundaryConditionFarField)(u_inner,
-                                                 orientation::Integer,
-                                                 direction, x, t,
-                                                 surface_flux_function,
-                                                 equations)
-    RealT = eltype(u_inner)
-    sign_normal = iseven(direction) ? one(RealT) : -one(RealT)
-    outward_normal = SVector(ntuple(i -> i == orientation ? sign_normal : zero(RealT),
-                                    Val(ndims(equations))))
-    u_freestream = bc.boundary_value_function(x, t, equations)
-    u_boundary = far_field_state(u_inner, u_freestream, outward_normal, equations)
-
-    # Calculate boundary flux
-    if iseven(direction) # u_inner is "left" of boundary, u_boundary is "right" of boundary
-        return surface_flux_function(u_inner, u_boundary, orientation, equations)
-    else # u_boundary is "left" of boundary, u_inner is "right" of boundary
-        return surface_flux_function(u_boundary, u_inner, orientation, equations)
-    end
-end
-
-# Characteristic far-field boundary condition for use with 2D/3D StructuredMesh
-@inline function (bc::BoundaryConditionFarField)(u_inner,
-                                                 normal_direction::AbstractVector,
-                                                 direction, x, t,
-                                                 surface_flux_function,
-                                                 equations)
-    normal = normal_direction / norm(normal_direction)
-    outward_normal = iseven(direction) ? normal : -normal
-    u_freestream = bc.boundary_value_function(x, t, equations)
-    u_boundary = far_field_state(u_inner, u_freestream, outward_normal, equations)
-
-    # Calculate boundary flux
-    if iseven(direction) # u_inner is "left" of boundary, u_boundary is "right" of boundary
-        return surface_flux_function(u_inner, u_boundary, normal_direction, equations)
-    else # u_boundary is "left" of boundary, u_inner is "right" of boundary
-        return surface_flux_function(u_boundary, u_inner, normal_direction, equations)
-    end
-end
-
-# Characteristic far-field boundary condition for use with UnstructuredMesh2D, P4estMesh,
-# or T8codeMesh
-@inline function (bc::BoundaryConditionFarField)(u_inner,
-                                                 normal_direction::AbstractVector,
-                                                 x, t,
-                                                 surface_flux_function,
-                                                 equations)
-    u_freestream = bc.boundary_value_function(x, t, equations)
-    normal = normal_direction / norm(normal_direction)
-    u_boundary = far_field_state(u_inner, u_freestream, normal, equations)
-    return surface_flux_function(u_inner, u_boundary, normal_direction, equations)
-end
 
 """
     NonConservativeLocal()
