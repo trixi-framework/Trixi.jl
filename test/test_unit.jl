@@ -8548,6 +8548,47 @@ end
     @test all(x -> Symbol("julia.simdloop") in x.args, loopinfos)
 end
 
+@testitem "Unit: trixi_timeit_ext synchronization" setup=[Setup, UnitTests] tags=[:misc_part1] begin
+    using Trixi: TimerOutputs
+    # Backend counting the calls to `synchronize`
+    struct CountingBackend <: Trixi.KernelAbstractions.Backend end
+    const num_synchronize = Ref(0)
+    function Trixi.KernelAbstractions.synchronize(::CountingBackend)
+        num_synchronize[] += 1
+        return nothing
+    end
+
+    function timed_sum(backend, timer_output, x)
+        return Trixi.@trixi_timeit_ext backend timer_output "sum" begin
+            x + 1
+        end
+    end
+
+    timer_output = TimerOutputs.TimerOutput()
+
+    # Enabled timer: synchronize and record the timings
+    @test timed_sum(CountingBackend(), timer_output, 1) == 2
+    @test num_synchronize[] == 1
+    @test TimerOutputs.ncalls(timer_output["sum"]) == 1
+
+    # No backend: nothing to synchronize
+    @test timed_sum(nothing, timer_output, 2) == 3
+    @test num_synchronize[] == 1
+    @test TimerOutputs.ncalls(timer_output["sum"]) == 2
+
+    # Disabled timer: neither synchronize nor record the timings
+    TimerOutputs.disable_timer!(timer_output)
+    @test timed_sum(CountingBackend(), timer_output, 3) == 4
+    @test num_synchronize[] == 1
+    @test TimerOutputs.ncalls(timer_output["sum"]) == 2
+
+    # Enabled again
+    TimerOutputs.enable_timer!(timer_output)
+    @test timed_sum(CountingBackend(), timer_output, 4) == 5
+    @test num_synchronize[] == 2
+    @test TimerOutputs.ncalls(timer_output["sum"]) == 3
+end
+
 @testitem "Unit: ode_norm and ode_unstable_check" setup=[Setup, UnitTests] tags=[
     :misc_part1,
     :threaded
