@@ -83,7 +83,7 @@ velocity, which must be used instead.
 
 !!! note
     Currently, this (velocity) boundary condition is only implemented for
-    [`P4estMesh`](@ref).
+    the [`P4estMesh`](@ref) and the [`DGMultiMesh`](@ref).
 """
 struct Slip end
 
