@@ -240,6 +240,38 @@ function Base.show(io::IO, ::MIME"text/plain",
     end
 end
 
+# CGSEM stores the solution element-locally like DGSEM. The summary shows both the DGSEM DOFs and the number of unique C0 nodes, cf.
+# the corresponding method for `SemidiscretizationHyperbolic`.
+function Base.show(io::IO, ::MIME"text/plain",
+                   semi::SemidiscretizationHyperbolicParabolic{<:Any, <:Any, <:Any,
+                                                               <:Any, <:Any, <:Any,
+                                                               <:Any, <:Any, <:CGSEM})
+    @nospecialize semi # reduce precompilation time
+
+    if get(io, :compact, false)
+        show(io, semi)
+    else
+        summary_header(io, "SemidiscretizationHyperbolicParabolic")
+        summary_line(io, "#spatial dimensions", ndims(semi.equations))
+        summary_line(io, "mesh", semi.mesh)
+        summary_line(io, "hyperbolic equations", semi.equations |> typeof |> nameof)
+        summary_line(io, "parabolic equations",
+                     semi.equations_parabolic |> typeof |> nameof)
+        summary_line(io, "initial condition", semi.initial_condition)
+
+        # print_boundary_conditions(io, semi)
+
+        summary_line(io, "source terms", semi.source_terms)
+        summary_line(io, "source terms parabolic", semi.source_terms_parabolic)
+        summary_line(io, "solver", semi.solver |> typeof |> nameof)
+        summary_line(io, "parabolic solver", semi.solver_parabolic |> typeof |> nameof)
+        summary_line(io, "total DGSEM #DOFs per field", ndofsglobal(semi))
+        summary_line(io, "total unique CGSEM #DOFs per field",
+                     nnodes_unique(semi.cache.assembly))
+        summary_footer(io)
+    end
+end
+
 @inline Base.ndims(semi::SemidiscretizationHyperbolicParabolic) = ndims(semi.mesh)
 
 @inline function nvariables(semi::SemidiscretizationHyperbolicParabolic)
