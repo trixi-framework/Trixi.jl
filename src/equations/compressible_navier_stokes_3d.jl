@@ -641,7 +641,7 @@ end
                                  equations::CompressibleNavierStokesDiffusion3D)
     normal = normal_direction / norm(normal_direction)
     tau_n = flux_inner[2] * normal[1] + flux_inner[3] * normal[2] +
-             flux_inner[4] * normal[3]
+            flux_inner[4] * normal[3]
 
     return tau_n * normal[1], tau_n * normal[2], tau_n * normal[3]
 end
