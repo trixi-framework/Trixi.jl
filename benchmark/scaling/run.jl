@@ -5,6 +5,7 @@
 #
 # A case is a Julia file that defines the `elixir` and its `trixi_include` `overrides`,
 # for example `euler_source_terms.jl`.
+# The overrides set `maxiters` and a `tspan` that the steps do not reach.
 # The output holds the PID in seconds as the measurement `name` in the custom JSON format of
 # github-action-benchmark, smaller is better.
 # The overrides must disable the analysis callback, since it resets the call counter.
@@ -28,9 +29,10 @@ function run_elixir(elixir, overrides)
     # Elixirs either solve into `sol` or step an `integrator`.
     solution = (@invokelatest isdefined(Main, :sol)) ? (@invokelatest Main.sol) :
                (@invokelatest Main.integrator).sol
-    # An aborted run, for example after a vanishing time step, measures a wrong solution.
+    # Every run must take all `maxiters` steps, an earlier end time or an aborted run would
+    # measure fewer steps.
     retcode = solution.retcode
-    @assert Symbol(retcode) in (:Success, :MaxIters) "The elixir stopped with $retcode."
+    @assert Symbol(retcode)==:MaxIters "The elixir stopped with $retcode before maxiters."
     return seconds, Trixi.ncalls(semi.performance_counter), Trixi.ndofsglobal(semi)
 end
 

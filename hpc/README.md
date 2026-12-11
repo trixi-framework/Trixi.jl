@@ -99,6 +99,7 @@ The threads and ranks are pinned densely into the CCDs, they fill the first sock
 The points with 192 threads or ranks fill one node, the point with 384 ranks fills two nodes.
 
 The number of time steps is proportional to the count, to get a similar runtime for every core count.
+The end time of every case lies beyond its steps, so `maxiters` ends each run and `run.jl` fails otherwise.
 
 The fastest of three iterations is the measured result.
 
