@@ -96,7 +96,7 @@ for human readability.
   gradients is the interior velocity without its normal component (instead of the
   interior velocity mirrored at the wall), and the normal viscous stress is taken from the
   interior in the divergence of the parabolic fluxes (instead of vanishing). Results of
-  simulations with `Slip` walls change.
+  simulations with `Slip` walls change ([#3524]).
 
 #### Deprecated
 
