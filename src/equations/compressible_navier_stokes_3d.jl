@@ -640,10 +640,10 @@ end
 @inline function traction_normal(flux_inner, normal_direction::AbstractVector,
                                  equations::CompressibleNavierStokesDiffusion3D)
     normal = normal_direction / norm(normal_direction)
-    tau_nn = flux_inner[2] * normal[1] + flux_inner[3] * normal[2] +
+    tau_n = flux_inner[2] * normal[1] + flux_inner[3] * normal[2] +
              flux_inner[4] * normal[3]
 
-    return tau_nn * normal[1], tau_nn * normal[2], tau_nn * normal[3]
+    return tau_n * normal[1], tau_n * normal[2], tau_n * normal[3]
 end
 
 # Note: This should be used with `boundary_condition_slip_wall` for the hyperbolic (Euler) part.
