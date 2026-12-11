@@ -1585,6 +1585,214 @@ end
     @test Trixi.gibbs_free_energy(V, T, eos) ≈ e_h + p_h * V - T * s_h
 end
 
+@testitem "Unit: Euler characteristic far-field boundary" setup=[
+    Setup, UnitTests
+] tags=[:misc_part1] begin
+    equations = CompressibleEulerEquations2D(1.4)
+    normal = SVector(0.6, 0.8)
+    tangent = SVector(-0.8, 0.6)
+    x = SVector(0.2, 0.4)
+    t = 0.1
+    rho_inner, p_inner = 1.1, 0.9
+    v_inner = 0.35 * normal - 0.15 * tangent
+    u_inner = prim2cons(SVector(rho_inner, v_inner..., p_inner), equations)
+    c_inner = sqrt(equations.gamma * p_inner / rho_inner)
+    rho_freestream, p_freestream = 0.8, 0.75
+    c_freestream = sqrt(equations.gamma * p_freestream / rho_freestream)
+
+    # Inspect the exterior state supplied to the numerical flux.
+    exterior_state(u_ll, u_rr, normal, equations) = u_rr
+
+    for mach in (-1.5, -0.5, 0.0, 0.5, 1.5)
+        v_freestream = iszero(mach) ? zero(normal) :
+                       mach * c_freestream * normal + 0.25 * tangent
+        u_freestream = prim2cons(SVector(rho_freestream, v_freestream..., p_freestream),
+                                 equations)
+        boundary_condition = BoundaryConditionFarField((x, t, equations) -> u_freestream)
+        u_boundary = boundary_condition(u_inner, normal, x, t, exterior_state, equations)
+
+        if mach < -1
+            @test u_boundary == u_freestream
+        elseif mach > 1
+            @test u_boundary == u_inner
+        else
+            rho, v1, v2, p = cons2prim(u_boundary, equations)
+            c = sqrt(equations.gamma * p / rho)
+            v = SVector(v1, v2)
+            acoustic_factor = 2 * equations.inv_gamma_minus_one
+            @test dot(v, normal) + acoustic_factor * c ≈
+                  dot(v_inner, normal) + acoustic_factor * c_inner
+            @test dot(v, normal) - acoustic_factor * c ≈
+                  mach * c_freestream - acoustic_factor * c_freestream
+
+            # The tangential velocity vanishes for `mach == 0`, so the comparison needs an
+            # absolute tolerance to allow for round-off errors of the projection.
+            if mach > 0
+                @test isapprox(dot(v, tangent), dot(v_inner, tangent); atol = 10 * eps())
+                @test p / rho^equations.gamma ≈ p_inner / rho_inner^equations.gamma
+            else
+                @test isapprox(dot(v, tangent), dot(v_freestream, tangent);
+                               atol = 10 * eps())
+                @test p / rho^equations.gamma ≈
+                      p_freestream / rho_freestream^equations.gamma
+            end
+        end
+
+        surface_flux = flux_lax_friedrichs
+        @test boundary_condition(u_inner, 3 * normal, x, t, surface_flux, equations) ≈
+              3 * surface_flux(u_inner, u_boundary, normal, equations)
+
+        # A non-symmetric numerical flux detects a swapped pair of states.
+        for orientation in (1, 2), side in (-1, 1)
+            direction = 2 * orientation - (side == -1)
+            axis = orientation == 1 ? SVector(1.0, 0.0) : SVector(0.0, 1.0)
+            expected = side * boundary_condition(u_inner, side * axis, x, t,
+                                          surface_flux, equations)
+            @test boundary_condition(u_inner, orientation, direction, x, t,
+                                     surface_flux, equations) ≈ expected
+
+            expected_curved = side * boundary_condition(u_inner, side * 3 * normal, x, t,
+                                                 surface_flux, equations)
+            @test boundary_condition(u_inner, 3 * normal, direction, x, t,
+                                     surface_flux, equations) ≈ expected_curved
+        end
+    end
+
+    # 1D and 3D characteristic far-field reconstruction across supersonic/subsonic regimes
+    let equations_1d = CompressibleEulerEquations1D(1.4)
+        normal_1d = SVector(-1.0)
+        x_1d = SVector(0.2)
+        u_inner_1d = prim2cons(SVector(rho_inner, -0.35, p_inner), equations_1d)
+        c_inner_1d = sqrt(equations_1d.gamma * p_inner / rho_inner)
+        for mach in (-1.5, -0.5, 0.0, 0.5, 1.5)
+            v_fs_1d = mach * c_freestream * normal_1d
+            u_fs_1d = prim2cons(SVector(rho_freestream, v_fs_1d..., p_freestream),
+                                equations_1d)
+            bc_1d = BoundaryConditionFarField((x, t, equations) -> u_fs_1d)
+            u_b_1d = bc_1d(u_inner_1d, normal_1d, x_1d, t, exterior_state, equations_1d)
+            if mach < -1
+                @test u_b_1d == u_fs_1d
+            elseif mach > 1
+                @test u_b_1d == u_inner_1d
+            else
+                rho, v1, p = cons2prim(u_b_1d, equations_1d)
+                c = sqrt(equations_1d.gamma * p / rho)
+                v_n = v1 * normal_1d[1]
+                acoustic_factor = 2 * equations_1d.inv_gamma_minus_one
+                @test v_n + acoustic_factor * c ≈ 0.35 + acoustic_factor * c_inner_1d
+                @test v_n - acoustic_factor * c ≈
+                      mach * c_freestream - acoustic_factor * c_freestream
+                ref_entropy = mach > 0 ? p_inner / rho_inner^equations_1d.gamma :
+                              p_freestream / rho_freestream^equations_1d.gamma
+                @test p / rho^equations_1d.gamma ≈ ref_entropy
+            end
+        end
+    end
+
+    let equations_3d = CompressibleEulerEquations3D(1.4)
+        normal_3d = SVector(0.6, 0.8, 0.0)
+        tangent1_3d = SVector(-0.8, 0.6, 0.0)
+        tangent2_3d = SVector(0.0, 0.0, 1.0)
+        x_3d = SVector(0.2, 0.4, -0.1)
+        v_inner_3d = 0.35 * normal_3d - 0.15 * tangent1_3d + 0.2 * tangent2_3d
+        u_inner_3d = prim2cons(SVector(rho_inner, v_inner_3d..., p_inner), equations_3d)
+        c_inner_3d = sqrt(equations_3d.gamma * p_inner / rho_inner)
+        for mach in (-1.5, -0.5, 0.0, 0.5, 1.5)
+            v_fs_3d = iszero(mach) ? zero(normal_3d) :
+                      mach * c_freestream * normal_3d + 0.25 * tangent1_3d -
+                      0.1 * tangent2_3d
+            u_fs_3d = prim2cons(SVector(rho_freestream, v_fs_3d..., p_freestream),
+                                equations_3d)
+            bc_3d = BoundaryConditionFarField((x, t, equations) -> u_fs_3d)
+            u_b_3d = bc_3d(u_inner_3d, normal_3d, x_3d, t, exterior_state, equations_3d)
+            if mach < -1
+                @test u_b_3d == u_fs_3d
+            elseif mach > 1
+                @test u_b_3d == u_inner_3d
+            else
+                rho, v1, v2, v3, p = cons2prim(u_b_3d, equations_3d)
+                c = sqrt(equations_3d.gamma * p / rho)
+                v = SVector(v1, v2, v3)
+                acoustic_factor = 2 * equations_3d.inv_gamma_minus_one
+                @test dot(v, normal_3d) + acoustic_factor * c ≈
+                      dot(v_inner_3d, normal_3d) + acoustic_factor * c_inner_3d
+                @test dot(v, normal_3d) - acoustic_factor * c ≈
+                      mach * c_freestream - acoustic_factor * c_freestream
+                # The tangential velocity vanishes for `mach == 0`, so the comparison needs
+                # an absolute tolerance to allow for round-off errors of the projection.
+                if mach > 0
+                    @test isapprox(dot(v, tangent1_3d), dot(v_inner_3d, tangent1_3d);
+                                   atol = 10 * eps())
+                    @test isapprox(dot(v, tangent2_3d), dot(v_inner_3d, tangent2_3d);
+                                   atol = 10 * eps())
+                    @test p / rho^equations_3d.gamma ≈
+                          p_inner / rho_inner^equations_3d.gamma
+                else
+                    @test isapprox(dot(v, tangent1_3d), dot(v_fs_3d, tangent1_3d);
+                                   atol = 10 * eps())
+                    @test isapprox(dot(v, tangent2_3d), dot(v_fs_3d, tangent2_3d);
+                                   atol = 10 * eps())
+                    @test p / rho^equations_3d.gamma ≈
+                          p_freestream / rho_freestream^equations_3d.gamma
+                end
+            end
+        end
+    end
+end
+
+@testitem "Unit: get_boundary_outer_state for BoundaryConditionFarField" setup=[
+    Setup, UnitTests
+] tags=[:misc_part1] begin
+    equations = CompressibleEulerEquations2D(1.4)
+    freestream(x, t, equations) = prim2cons(SVector(1.0, 0.3, -0.2, 1.0), equations)
+    boundary_condition = BoundaryConditionFarField(freestream)
+    u_freestream = freestream(SVector(0.0, 0.0), 0.0, equations)
+    u_inner = u_freestream + SVector(0.05, -0.02, 0.03, 0.1)
+    solver = DGSEM(polydeg = 2, surface_flux = flux_lax_friedrichs)
+
+    # TreeMesh
+    mesh_tree = TreeMesh((-1.0, -1.0), (1.0, 1.0); initial_refinement_level = 1,
+                         periodicity = false)
+    bcs_tuple = (x_neg = boundary_condition, x_pos = boundary_condition,
+                 y_neg = boundary_condition, y_pos = boundary_condition)
+    cache_tree = SemidiscretizationHyperbolic(mesh_tree, equations, freestream, solver;
+                                              boundary_conditions = bcs_tuple).cache
+    @test Trixi.get_boundary_outer_state(u_inner, 0.0, boundary_condition, 1, 1,
+                                         mesh_tree, equations, solver, cache_tree,
+                                         1, 1, 1) ≈
+          Trixi.far_field_state(u_inner, u_freestream, SVector(-1.0, 0.0), equations)
+    @test Trixi.get_boundary_outer_state(u_inner, 0.0, boundary_condition, 1, 2,
+                                         mesh_tree, equations, solver, cache_tree,
+                                         3, 1, 1) ≈
+          Trixi.far_field_state(u_inner, u_freestream, SVector(1.0, 0.0), equations)
+
+    # StructuredMesh with orientation-reversing mapping
+    mapping_rev(xi, eta) = SVector(eta + 0.1 * xi^2, xi + 0.1 * xi * eta)
+    mesh_struct = StructuredMesh((2, 2), mapping_rev; periodicity = false)
+    cache_struct = SemidiscretizationHyperbolic(mesh_struct, equations, freestream, solver;
+                                                boundary_conditions = bcs_tuple).cache
+    Ja1 = Trixi.get_contravariant_vector(1, cache_struct.elements.contravariant_vectors,
+                                         1, 1, 1)
+    sign_jac = sign(cache_struct.elements.inverse_jacobian[1, 1, 1])
+    outward_normal = -(sign_jac * Ja1) / norm(Ja1)
+    @test Trixi.get_boundary_outer_state(u_inner, 0.0, boundary_condition, Ja1, 1,
+                                         mesh_struct, equations, solver, cache_struct,
+                                         1, 1, 1) ≈
+          Trixi.far_field_state(u_inner, u_freestream, outward_normal, equations)
+
+    # P4estMesh
+    mapping(x, y) = SVector(x + 0.1 * x * y, y + 0.1 * x^2)
+    mesh_p4est = P4estMesh((2, 2); polydeg = 2, mapping, periodicity = false)
+    cache_p4est = SemidiscretizationHyperbolic(mesh_p4est, equations, freestream, solver;
+                                               boundary_conditions = boundary_condition).cache
+    normal_direction = SVector(-1.0, 0.25)
+    @test Trixi.get_boundary_outer_state(u_inner, 0.0, boundary_condition,
+                                         normal_direction, mesh_p4est, equations, solver,
+                                         cache_p4est, 1, 1, 1) ≈
+          Trixi.far_field_state(u_inner, u_freestream,
+                                normal_direction / norm(normal_direction), equations)
+end
+
 @testitem "Unit: boundary_condition_do_nothing" setup=[Setup, UnitTests] tags=[:misc_part1] begin
     rho, v1, v2, p = 1.0, 0.1, 0.2, 0.3, 2.0
 
@@ -6818,6 +7026,60 @@ end
     end
 end
 
+@testitem "Unit: trixi_adapt with BoundaryConditionFarField" setup=[Setup] tags=[:misc_part1] begin
+    using Adapt: Adapt
+
+    # Freestream value function with mutable data, which `trixi_adapt` copies
+    struct FreestreamValueArray{V}
+        u::V
+    end
+    Adapt.@adapt_structure FreestreamValueArray
+    function (freestream::FreestreamValueArray)(x, t, equations)
+        return SVector(freestream.u[1], freestream.u[2], freestream.u[3],
+                       freestream.u[4])
+    end
+
+    mesh = P4estMesh((2, 2), polydeg = 1,
+                     coordinates_min = (-1.0, -1.0), coordinates_max = (1.0, 1.0),
+                     periodicity = false, initial_refinement_level = 1)
+    equations = CompressibleEulerEquations2D(1.4)
+    solver = DGSEM(polydeg = 2, surface_flux = flux_lax_friedrichs)
+    u_x = collect(prim2cons(SVector(1.0, 0.3, -0.2, 1.0), equations))
+    u_y = collect(prim2cons(SVector(1.1, 0.2, 0.1, 0.9), equations))
+    boundary_condition_x = BoundaryConditionFarField(FreestreamValueArray(u_x))
+    boundary_condition_y = BoundaryConditionFarField(FreestreamValueArray(u_y))
+    boundary_conditions = (; x_neg = boundary_condition_x, x_pos = boundary_condition_x,
+                           y_neg = boundary_condition_y, y_pos = boundary_condition_y)
+    semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition_constant,
+                                        solver;
+                                        boundary_conditions = boundary_conditions)
+    semi32 = trixi_adapt(semi; real_type = Float32)
+
+    container = semi.boundary_conditions
+    container32 = semi32.boundary_conditions
+    @test all(bc -> eltype(bc.boundary_value_function.u) == Float32,
+              container32.boundary_condition_types)
+    # `reinit!` (called after AMR) identifies the boundary conditions via `===`
+    for (name, boundary_condition) in pairs(container.boundary_conditions)
+        j = findfirst(bc -> bc === boundary_condition,
+                      container.boundary_condition_types)
+        @test container32.boundary_conditions[name] ===
+              container32.boundary_condition_types[j]
+    end
+    Trixi.reinit!(container32, semi32.cache)
+    @test container32.boundary_indices == container.boundary_indices
+    @test container32.boundary_symbol_indices == container.boundary_symbol_indices
+
+    u_ode = compute_coefficients(0.0, semi)
+    du_ode = similar(u_ode)
+    u_ode32 = compute_coefficients(0.0f0, semi32)
+    du_ode32 = similar(u_ode32)
+    Trixi.rhs_hyperbolic!(du_ode, u_ode, semi, 0.0)
+    Trixi.rhs_hyperbolic!(du_ode32, u_ode32, semi32, 0.0f0)
+    @test eltype(du_ode32) == Float32
+    @test isapprox(du_ode32, du_ode; rtol = 10 * eps(Float32))
+end
+
 @testitem "Unit: PassiveTracerEquations entropy-conservative and entropy-stable fluxes" setup=[
     Setup,
     UnitTests
@@ -8397,6 +8659,47 @@ end
     loopinfos = filter(x -> Meta.isexpr(x, :loopinfo), code)
     @test length(loopinfos) == 2
     @test all(x -> Symbol("julia.simdloop") in x.args, loopinfos)
+end
+
+@testitem "Unit: trixi_timeit_ext synchronization" setup=[Setup, UnitTests] tags=[:misc_part1] begin
+    using Trixi: TimerOutputs
+    # Backend counting the calls to `synchronize`
+    struct CountingBackend <: Trixi.KernelAbstractions.Backend end
+    const num_synchronize = Ref(0)
+    function Trixi.KernelAbstractions.synchronize(::CountingBackend)
+        num_synchronize[] += 1
+        return nothing
+    end
+
+    function timed_sum(backend, timer_output, x)
+        return Trixi.@trixi_timeit_ext backend timer_output "sum" begin
+            x + 1
+        end
+    end
+
+    timer_output = TimerOutputs.TimerOutput()
+
+    # Enabled timer: synchronize and record the timings
+    @test timed_sum(CountingBackend(), timer_output, 1) == 2
+    @test num_synchronize[] == 1
+    @test TimerOutputs.ncalls(timer_output["sum"]) == 1
+
+    # No backend: nothing to synchronize
+    @test timed_sum(nothing, timer_output, 2) == 3
+    @test num_synchronize[] == 1
+    @test TimerOutputs.ncalls(timer_output["sum"]) == 2
+
+    # Disabled timer: neither synchronize nor record the timings
+    TimerOutputs.disable_timer!(timer_output)
+    @test timed_sum(CountingBackend(), timer_output, 3) == 4
+    @test num_synchronize[] == 1
+    @test TimerOutputs.ncalls(timer_output["sum"]) == 2
+
+    # Enabled again
+    TimerOutputs.enable_timer!(timer_output)
+    @test timed_sum(CountingBackend(), timer_output, 4) == 5
+    @test num_synchronize[] == 2
+    @test TimerOutputs.ncalls(timer_output["sum"]) == 3
 end
 
 @testitem "Unit: ode_norm and ode_unstable_check" setup=[Setup, UnitTests] tags=[
