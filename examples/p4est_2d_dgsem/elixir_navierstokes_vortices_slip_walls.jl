@@ -4,8 +4,9 @@ using Trixi
 ###############################################################################
 # semidiscretization of the compressible Navier-Stokes equations
 
-# Decaying array of vortices in a channel with free-slip walls, i.e., the parabolic `Slip`
-# boundary condition, at the top and bottom.
+# Two decaying counter-rotating vortices in a channel with free-slip walls, i.e., the
+# parabolic `Slip` boundary condition, at the top and bottom. Due to the periodicity in
+# x-direction, they form one period of an infinite row of counter-rotating vortices.
 # The velocity field
 #   v1 =    A sin(2 pi x) cos(pi y) exp(-nu k^2 t),
 #   v2 = -2 A cos(2 pi x) sin(pi y) exp(-nu k^2 t),
@@ -19,14 +20,13 @@ using Trixi
 # computation and a vanishing normal viscous stress in the divergence of the viscous fluxes)
 # yields eigenvalues of the parabolic operator with positive real parts proportional to the viscosity.
 # For small viscosities, the inviscid slip wall flux of the hyperbolic part damps (shifts) these modes.
-# However, the full discretization becomes unstable for viscosity-dominated cases,
-# such as this setup with `mu() = 0.1`, independent of the time step.
-# The stability of the parabolic operator can be checked by computing its spectrum via `jacobian_ad_forward_parabolic`.
+# However, the full discretization becomes unstable for viscosity-dominated cases, independent of the time step.
 
+gamma() = 1.4
 prandtl_number() = 0.72
-mu() = 1.0e-2
+mu() = 0.1
 
-equations = CompressibleEulerEquations2D(1.4)
+equations = CompressibleEulerEquations2D(gamma())
 equations_parabolic = CompressibleNavierStokesDiffusion2D(equations, mu = mu(),
                                                           Prandtl = prandtl_number(),
                                                           gradient_variables = GradientVariablesPrimitive())
@@ -35,7 +35,7 @@ equations_parabolic = CompressibleNavierStokesDiffusion2D(equations, mu = mu(),
 # for gamma = 1.4 and rho = 1.0, p = 1.0.
 amplitude() = 0.1
 
-function initial_condition_vortex_array(x, t, equations)
+function initial_condition_vortices(x, t, equations)
     RealT = eltype(x)
     rho = one(RealT)
     p = one(RealT)
@@ -50,7 +50,7 @@ function initial_condition_vortex_array(x, t, equations)
 
     return prim2cons(SVector(rho, v1, v2, p), equations)
 end
-initial_condition = initial_condition_vortex_array
+initial_condition = initial_condition_vortices
 
 solver = DGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs)
 
@@ -92,7 +92,7 @@ analysis_callback = AnalysisCallback(semi, interval = analysis_interval,
 
 alive_callback = AliveCallback(analysis_interval = analysis_interval)
 
-stepsize_callback = StepsizeCallback(cfl = 0.5, cfl_parabolic = 0.25)
+stepsize_callback = StepsizeCallback(cfl = 0.5, cfl_parabolic = 0.125)
 
 callbacks = CallbackSet(summary_callback,
                         analysis_callback,

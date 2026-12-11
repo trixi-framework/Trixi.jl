@@ -2293,26 +2293,26 @@ end
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
 end
 
-@testitem "Parabolic2D: elixir_navierstokes_vortex_array_slip_walls.jl" setup=[
+@testitem "Parabolic2D: elixir_navierstokes_vortices_slip_walls.jl" setup=[
     Setup,
     Parabolic2D
 ] tags=[:parabolic_part2] begin
     using LinearAlgebra: eigvals
 
     @test_trixi_include(joinpath(EXAMPLES_DIR, "p4est_2d_dgsem",
-                                 "elixir_navierstokes_vortex_array_slip_walls.jl"),
+                                 "elixir_navierstokes_vortices_slip_walls.jl"),
                         trees_per_dimension=(4, 4), tspan=(0.0, 0.25),
                         l2=[
-                            0.005955520046049926,
-                            0.000824099292977227,
-                            0.004490315855454869,
-                            0.020610850871267766
+                            0.001967189892319825,
+                            0.00017092264640266807,
+                            0.00029480381171124065,
+                            0.008299576157937007
                         ],
                         linf=[
-                            0.011190472857400047,
-                            0.0019643208134750845,
-                            0.006961581479069278,
-                            0.03925417306839263
+                            0.0035316934372217057,
+                            0.0003105332691689597,
+                            0.0005791713850256092,
+                            0.016079850647412908
                         ])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
