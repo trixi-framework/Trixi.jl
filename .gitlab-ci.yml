@@ -182,7 +182,7 @@ default:
     CHECK: bench-threads
     SERIES: euler_source_terms/threads
     SUITE: Threads
-    SCHEDULER_PARAMETERS: "-A $HPC_ACCOUNT -p $CPU_PARTITION -N 1 -n 1 -c 192 --exclusive --mem=0 -t 00:15:00"
+    SCHEDULER_PARAMETERS: "-A $HPC_ACCOUNT -p $CPU_PARTITION -N 1 -n 1 -c 192 --exclusive --mem=0 -t 00:08:00"
   parallel:
     matrix:
       - COUNT: ["1", "8", "24", "48", "96", "192"]
@@ -199,7 +199,7 @@ default:
     CHECK: bench-mpi
     SERIES: euler_source_terms/ranks
     SUITE: MPI
-    SCHEDULER_PARAMETERS: "-A $HPC_ACCOUNT -p $CPU_PARTITION -N $NODES --ntasks-per-node=192 -c 1 --exclusive --mem=0 -t 00:15:00"
+    SCHEDULER_PARAMETERS: "-A $HPC_ACCOUNT -p $CPU_PARTITION -N $NODES --ntasks-per-node=192 -c 1 --exclusive --mem=0 -t 00:08:00"
   parallel:
     matrix:
       - COUNT: ["8", "24", "48", "96", "192"]
@@ -220,7 +220,7 @@ default:
     SERIES: taylor_green_vortex/gpus
     SUITE: GPU
     OMPI_MCA_opal_cuda_support: "1"
-    SCHEDULER_PARAMETERS: "-A $HPC_ACCOUNT -p $GPU_PARTITION --gres=gpu:h100:2 -N 1 -n 2 -c 24 --mem=180G -t 00:15:00"
+    SCHEDULER_PARAMETERS: "-A $HPC_ACCOUNT -p $GPU_PARTITION --gres=gpu:h100:$COUNT -N 1 -n $COUNT -c 24 --mem-per-gpu=90G -t 00:08:00"
   parallel:
     matrix:
       - COUNT: ["1", "2"]
