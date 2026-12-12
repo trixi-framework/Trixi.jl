@@ -13,5 +13,10 @@
     "verdict": "success",
     "summary": "Benchmark suite MPI 1.13 PID.\n\n| Measurement | Current | Baseline | Unit | Ratio | Status |\n| --- | --- | --- | --- | --- | --- |\n| euler_source_terms/ranks=192 | 1.0986492913363226e-07 | unavailable | s | unavailable | no baseline |\n| euler_source_terms/ranks=24 | 1.5365004250349636e-07 | unavailable | s | unavailable | no baseline |\n| euler_source_terms/ranks=384 | 1.9668049525453897e-07 | unavailable | s | unavailable | no baseline |\n| euler_source_terms/ranks=48 | 1.4563887545350636e-07 | unavailable | s | unavailable | no baseline |\n| euler_source_terms/ranks=8 | 1.4865480442197305e-07 | unavailable | s | unavailable | no baseline |\n| euler_source_terms/ranks=96 | 1.3423934836720022e-07 | unavailable | s | unavailable | no baseline |\n\nBaseline commit none, initial measurement.\n\nMeasured commit a86977aa32c6f896f71bb960e0736ed5a9c3220e, benchmark result success.\n\nWarning threshold 130%, failure threshold 200%.\n",
     "warnings": 0
+  },
+  "10376/168955/Threads 1.10 PID": {
+    "verdict": "success",
+    "summary": "Benchmark suite Threads 1.10 PID.\n\n| Measurement | Current | Baseline | Unit | Ratio | Status |\n| --- | --- | --- | --- | --- | --- |\n| euler_source_terms/threads=1 | 5.52849599647522e-08 | unavailable | s | unavailable | no baseline |\n| euler_source_terms/threads=192 | 3.221774927187106e-07 | unavailable | s | unavailable | no baseline |\n| euler_source_terms/threads=24 | 1.5500122522498547e-07 | unavailable | s | unavailable | no baseline |\n| euler_source_terms/threads=48 | 1.6328146470926575e-07 | unavailable | s | unavailable | no baseline |\n| euler_source_terms/threads=8 | 1.4745263765590398e-07 | unavailable | s | unavailable | no baseline |\n| euler_source_terms/threads=96 | 2.1172523327756004e-07 | unavailable | s | unavailable | no baseline |\n\nBaseline commit none, initial measurement.\n\nMeasured commit a86977aa32c6f896f71bb960e0736ed5a9c3220e, benchmark result success.\n\nWarning threshold 130%, failure threshold 200%.\n",
+    "warnings": 0
   }
 }
