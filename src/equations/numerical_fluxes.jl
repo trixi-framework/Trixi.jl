@@ -650,7 +650,8 @@ function flux_nonconservative_fjordholm_etal end
     FluxUpwind(splitting)
 
 A numerical flux `f(u_left, u_right) = f⁺(u_left) + f⁻(u_right)` based on
-flux vector splitting.
+flux vector splitting. For a `normal_direction`, the `splitting` is evaluated with the
+unit normal vector and the result is multiplied by `norm(normal_direction)`.
 
 [`SurfaceIntegralUpwind(splitting)`](@ref SurfaceIntegralUpwind) is a shortcut for
 the [`SurfaceIntegralStrongForm`](@ref) with `FluxUpwind(splitting)`
@@ -671,9 +672,16 @@ end
                                        normal_direction::AbstractVector,
                                        equations::AbstractEquations{2})
     @unpack splitting = numflux
-    f_tilde_m = splitting(u_rr, Val{:minus}(), normal_direction, equations)
-    f_tilde_p = splitting(u_ll, Val{:plus}(), normal_direction, equations)
-    return f_tilde_m + f_tilde_p
+
+    # The dissipation of most splittings does not scale with the length of the
+    # `normal_direction`. Thus, we evaluate them with the unit normal vector and
+    # scale the result back.
+    norm_ = norm(normal_direction)
+    normal_vector = normal_direction / norm_
+
+    f_tilde_m = splitting(u_rr, Val{:minus}(), normal_vector, equations)
+    f_tilde_p = splitting(u_ll, Val{:plus}(), normal_vector, equations)
+    return (f_tilde_m + f_tilde_p) * norm_
 end
 
 Base.show(io::IO, f::FluxUpwind) = print(io, "FluxUpwind(", f.splitting, ")")

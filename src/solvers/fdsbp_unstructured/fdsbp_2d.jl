@@ -147,6 +147,18 @@ function calc_volume_integral!(backend::Nothing, du, u,
     return nothing
 end
 
+# Maximum length of the contravariant vectors Ja^index at the nodes of an element
+@inline function max_norm_contravariant_vectors(index, contravariant_vectors,
+                                                dg::FDSBP, element)
+    max_norm = zero(eltype(contravariant_vectors))
+    for j in eachnode(dg), i in eachnode(dg)
+        Ja = get_contravariant_vector(index, contravariant_vectors, i, j, element)
+        max_norm = max(max_norm, norm(Ja))
+    end
+
+    return max_norm
+end
+
 # 2D volume integral contributions for `VolumeIntegralUpwind`.
 # Note that the plus / minus notation of the operators does not refer to the
 # upwind / downwind directions of the fluxes.
@@ -201,10 +213,20 @@ function calc_volume_integral!(backend::Nothing, du, u,
         # basis vectors. Thus, we do not use a broadcasting operation like
         #   @. f_minus_plus_element = splitting(u_element, 1, equations)
         # in the Cartesian case but loop over all nodes.
+        #
+        # The dissipation of most splittings does not scale with the length of the
+        # `normal_direction`. Thus, we evaluate them with contravariant vectors of
+        # length at most one and scale the result back. The scaling factor must be
+        # constant in each element: The length of the contravariant vectors is not a
+        # polynomial on general elements. Normalizing them at each node would thus break
+        # free-stream preservation since D^- and D^+ would not be exact for the split
+        # fluxes of a constant state.
+        scaling = max_norm_contravariant_vectors(1, contravariant_vectors, dg, element)
         for j in eachnode(dg), i in eachnode(dg)
             # contravariant vectors computed with central D matrix
             Ja1 = get_contravariant_vector(1, contravariant_vectors, i, j, element)
-            f_minus_plus_element[i, j] = splitting(u_element[i, j], Ja1, equations)
+            f_minus, f_plus = splitting(u_element[i, j], Ja1 / scaling, equations)
+            f_minus_plus_element[i, j] = (scaling * f_minus, scaling * f_plus)
         end
 
         for j in eachnode(dg)
@@ -215,10 +237,12 @@ function calc_volume_integral!(backend::Nothing, du, u,
         end
 
         # y direction
+        scaling = max_norm_contravariant_vectors(2, contravariant_vectors, dg, element)
         for j in eachnode(dg), i in eachnode(dg)
             # contravariant vectors computed with central D matrix
             Ja2 = get_contravariant_vector(2, contravariant_vectors, i, j, element)
-            f_minus_plus_element[i, j] = splitting(u_element[i, j], Ja2, equations)
+            f_minus, f_plus = splitting(u_element[i, j], Ja2 / scaling, equations)
+            f_minus_plus_element[i, j] = (scaling * f_minus, scaling * f_plus)
         end
 
         for i in eachnode(dg)
