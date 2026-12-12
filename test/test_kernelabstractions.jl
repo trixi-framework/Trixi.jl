@@ -38,6 +38,13 @@ end
     fill!(du_ode, convert(eltype(du_ode), NaN))
     Trixi.rhs_hyperbolic!(du_ode, u_ode, semi, first(ode.tspan))
     @test all(isfinite, du_ode)
+
+    # `ode_norm` and `ode_unstable_check` reduce on the backend of `u_ode`
+    @test Trixi.trixi_backend(u_ode) isa KernelAbstractions.CPU
+    @test ode_norm(u_ode, first(ode.tspan)) ≈ ode_norm(Array(u_ode), first(ode.tspan))
+    @test !ode_unstable_check(one(eltype(u_ode)), u_ode, semi, first(ode.tspan))
+    fill!(view(u_ode, lastindex(u_ode):lastindex(u_ode)), convert(eltype(u_ode), NaN))
+    @test ode_unstable_check(one(eltype(u_ode)), u_ode, semi, first(ode.tspan))
 end
 
 @testitem "KernelAbstractions CPU 2D: elixir_advection_basic.jl Float32" setup=[
@@ -582,6 +589,31 @@ end
     fill!(du_ode, convert(eltype(du_ode), NaN))
     Trixi.rhs_parabolic!(du_ode, u_ode, semi, first(ode.tspan))
     @test all(isfinite, du_ode)
+
+    mesh, equations, solver, cache = Trixi.mesh_equations_solver_cache(semi)
+    (; equations_parabolic) = semi
+    dt = Trixi.max_dt(Trixi.wrap_array(ode.u0, semi), first(ode.tspan), mesh,
+                      Trixi.have_constant_diffusivity(equations_parabolic), equations,
+                      equations_parabolic, solver, cache)
+    @test isapprox(dt, 0.6026785714285666, rtol = 1.0e-12)
+end
+
+@testitem "KernelAbstractions CPU 2D: elixir_advection_diffusion_nonperiodic_curved.jl" setup=[
+    Setup,
+    KernelAbstractionsExamples
+] tags=[:kernelabstractions] begin
+    # Constant diffusivity on a curved mesh
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "p4est_2d_dgsem",
+                                 "elixir_advection_diffusion_nonperiodic_curved.jl"),
+                        tspan=(0.0, 0.0))
+    @test Trixi.trixi_backend(ode.u0) isa Trixi.KernelAbstractions.CPU
+
+    mesh, equations, solver, cache = Trixi.mesh_equations_solver_cache(semi)
+    (; equations_parabolic) = semi
+    dt = Trixi.max_dt(Trixi.wrap_array(ode.u0, semi), first(ode.tspan), mesh,
+                      Trixi.have_constant_diffusivity(equations_parabolic), equations,
+                      equations_parabolic, solver, cache)
+    @test isapprox(dt, 0.005600668213814502, rtol = 1.0e-12)
 end
 
 @testitem "KernelAbstractions CPU 2D: elixir_navierstokes_lid_driven_cavity.jl" setup=[
@@ -1238,6 +1270,46 @@ end
     @test all(isfinite, du_ode)
 end
 
+@testitem "KernelAbstractions CPU 3D: elixir_advectionconservative_diffusion_nonperiodic.jl" setup=[
+    Setup,
+    KernelAbstractionsExamples
+] tags=[:kernelabstractions] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "p4est_3d_dgsem",
+                                 "elixir_advectionconservative_diffusion_nonperiodic.jl"),
+                        tspan=(0.0, 0.1),
+                        # Expected errors are exactly the same as in the parabolic test!
+                        l2=[0.0041950763210371915], linf=[0.057507386584005046])
+    # The elixir adapts `semi` before creating the ODE problem
+    @test semi === ode.p
+    @test ode.u0 isa Array
+    @test Trixi.trixi_backend(ode.u0) isa Trixi.KernelAbstractions.CPU
+    @test semi.cache.aux_vars.aux isa Array
+
+    # Ensure that the RHS computation overwrites existing data in `du` correctly.
+    u_ode = copy(ode.u0)
+    du_ode = similar(u_ode)
+    fill!(du_ode, convert(eltype(du_ode), NaN))
+    Trixi.rhs_hyperbolic!(du_ode, u_ode, semi, first(ode.tspan))
+    @test all(isfinite, du_ode)
+    fill!(du_ode, convert(eltype(du_ode), NaN))
+    Trixi.rhs_parabolic!(du_ode, u_ode, semi, first(ode.tspan))
+    @test all(isfinite, du_ode)
+end
+
+@testitem "KernelAbstractions CPU 3D: auxiliary variables in the parabolic terms" setup=[
+    Setup,
+    ParabolicAuxDiffusion3D
+] tags=[:kernelabstractions] begin
+    semi = semidiscretization_parabolic_aux_3d(mesh)
+    u_ode = compute_coefficients(0.0, semi)
+    @test Trixi.trixi_backend(u_ode) isa Trixi.KernelAbstractions.CPU
+    du_ode = similar(u_ode)
+    Trixi.rhs_parabolic!(du_ode, u_ode, semi, 0.0)
+    du = GC.@preserve du_ode Array(Trixi.wrap_array(du_ode, semi))
+    x = semi.cache.elements.node_coordinates
+    @test isapprox(du[1, :, :, :, :], 2 .+ 4 .* x[1, :, :, :, :], atol = 1.0e-12)
+end
+
 @testitem "KernelAbstractions CPU 3D: elixir_navierstokes_convergence.jl" setup=[
     Setup,
     KernelAbstractionsExamples
@@ -1276,4 +1348,29 @@ end
     fill!(du_ode, convert(eltype(du_ode), NaN))
     Trixi.rhs_parabolic!(du_ode, u_ode, semi, first(ode.tspan))
     @test all(isfinite, du_ode)
+
+    mesh, equations, solver, cache = Trixi.mesh_equations_solver_cache(semi)
+    (; equations_parabolic) = semi
+    dt = Trixi.max_dt(Trixi.wrap_array(ode.u0, semi), first(ode.tspan), mesh,
+                      Trixi.have_constant_diffusivity(equations_parabolic), equations,
+                      equations_parabolic, solver, cache)
+    @test isapprox(dt, 0.4017857142856942, rtol = 1.0e-12)
+end
+
+@testitem "KernelAbstractions CPU 3D: elixir_advection_diffusion_nonperiodic.jl" setup=[
+    Setup,
+    KernelAbstractionsExamples
+] tags=[:kernelabstractions] begin
+    # Constant diffusivity
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "p4est_3d_dgsem",
+                                 "elixir_advection_diffusion_nonperiodic.jl"),
+                        tspan=(0.0, 0.0))
+    @test Trixi.trixi_backend(ode.u0) isa Trixi.KernelAbstractions.CPU
+
+    mesh, equations, solver, cache = Trixi.mesh_equations_solver_cache(semi)
+    (; equations_parabolic) = semi
+    dt = Trixi.max_dt(Trixi.wrap_array(ode.u0, semi), first(ode.tspan), mesh,
+                      Trixi.have_constant_diffusivity(equations_parabolic), equations,
+                      equations_parabolic, solver, cache)
+    @test isapprox(dt, 0.015500439682961184, rtol = 1.0e-12)
 end

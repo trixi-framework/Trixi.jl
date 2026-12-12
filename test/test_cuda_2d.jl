@@ -65,6 +65,13 @@ end
     fill!(du_ode, convert(eltype(du_ode), NaN))
     Trixi.rhs_hyperbolic!(du_ode, u_ode, semi, first(ode.tspan))
     @test all(isfinite, du_ode)
+
+    # `ode_norm` and `ode_unstable_check` reduce on the backend of `u_ode`
+    @test Trixi.trixi_backend(u_ode) isa CUDABackend
+    @test ode_norm(u_ode, first(ode.tspan)) ≈ ode_norm(Array(u_ode), first(ode.tspan))
+    @test !ode_unstable_check(one(eltype(u_ode)), u_ode, semi, first(ode.tspan))
+    fill!(view(u_ode, lastindex(u_ode):lastindex(u_ode)), convert(eltype(u_ode), NaN))
+    @test ode_unstable_check(one(eltype(u_ode)), u_ode, semi, first(ode.tspan))
 end
 
 @testitem "CUDA 2D: elixir_euler_source_terms.jl native" setup=[Setup, CUDA2DExamples] tags=[:CUDA] begin
@@ -470,6 +477,13 @@ end
     fill!(du_ode, convert(eltype(du_ode), NaN))
     Trixi.rhs_parabolic!(du_ode, u_ode, semi, first(ode.tspan))
     @test all(isfinite, du_ode)
+
+    mesh, equations, solver, cache = Trixi.mesh_equations_solver_cache(semi)
+    (; equations_parabolic) = semi
+    dt = Trixi.max_dt(Trixi.wrap_array(ode.u0, semi), first(ode.tspan), mesh,
+                      Trixi.have_constant_diffusivity(equations_parabolic), equations,
+                      equations_parabolic, solver, cache)
+    @test isapprox(dt, 0.6026785714285666, rtol = 1.0e-12)
 end
 
 @testitem "CUDA 2D: elixir_navierstokes_lid_driven_cavity.jl Float64 / CUDA" setup=[

@@ -185,6 +185,8 @@ end
         @test eltype(eltype(@inferred splitting_lax_friedrichs(u, orientation,
                                                                equations))) ==
               RealT
+        splitting = SplittingGlobalLaxFriedrichs(one(RealT))
+        @test eltype(eltype(@inferred splitting(u, orientation, equations))) == RealT
 
         @test typeof(@inferred max_abs_speed_naive(u_ll, u_rr, orientation, equations)) ==
               RealT
@@ -444,6 +446,8 @@ end
         @test eltype(eltype(@inferred splitting_lax_friedrichs(u, normal_direction,
                                                                equations))) ==
               RealT
+        splitting = SplittingGlobalLaxFriedrichs(one(RealT))
+        @test eltype(eltype(@inferred splitting(u, normal_direction, equations))) == RealT
 
         @test typeof(@inferred max_abs_speed_naive(u_ll, u_rr, normal_direction,
                                                    equations)) ==
@@ -488,6 +492,8 @@ end
             @test eltype(eltype(@inferred splitting_lax_friedrichs(u, orientation,
                                                                    equations))) ==
                   RealT
+            splitting = SplittingGlobalLaxFriedrichs(one(RealT))
+            @test eltype(eltype(@inferred splitting(u, orientation, equations))) == RealT
 
             @test typeof(@inferred max_abs_speed_naive(u_ll, u_rr, orientation,
                                                        equations)) ==
@@ -1311,6 +1317,37 @@ end
               cons2prim_temperature(u_3d, equations_parabolic_3d)[2:end]
         @test length(Trixi.entropy2velocity_temperature(w_3d, equations_parabolic_3d)) ==
               4
+    end
+end
+
+@testitem "Type stability: Hyperbolic Diffusion constructors" setup=[Setup, TypeStability] tags=[:misc_part1] begin
+    for Equations in (HyperbolicDiffusionEquations1D, HyperbolicDiffusionEquations2D,
+                      HyperbolicDiffusionEquations3D)
+        for RealT in (Float32, Float64, BigFloat)
+            Lr = inv(2 * RealT(pi))
+            equations = @inferred Equations(Lr = Lr)
+
+            @test typeof(equations.Lr) == RealT
+            @test typeof(equations.inv_Tr) == RealT
+            @test typeof(equations.nu) == RealT
+            @test equations.Lr == Lr
+            @test equations.inv_Tr == inv(Lr^2)
+            @test equations.nu == one(RealT)
+
+            equations_nu = @inferred Equations(nu = one(RealT))
+            @test typeof(equations_nu) == typeof(equations)
+            @test equations_nu.Lr == Lr
+        end
+
+        equations = @inferred Equations()
+        @test equations.Lr == inv(2pi)
+        @test equations.nu === 1.0
+        @test typeof(@inferred Equations(nu = 2)) == typeof(equations)
+
+        equations = @inferred Equations(nu = 2.0f0, Lr = 0.25)
+        @test equations.Lr === 0.25
+        @test equations.inv_Tr === 32.0
+        @test equations.nu === 2.0
     end
 end
 
@@ -2416,6 +2453,44 @@ end
         @test adapted isa LaplaceDiffusion3D
         @test typeof(adapted.diffusivity) == Float32
         @test adapted.equations_hyperbolic isa LinearScalarAdvectionEquation3D{Float32}
+    end
+end
+
+@testitem "Type stability: Laplace Diffusion 3D with auxiliary variables" setup=[
+    Setup,
+    TypeStability
+] tags=[:misc_part1] begin
+    for RealT in (Float32, Float64)
+        equations = @inferred ConservativeLinearScalarAdvectionEquation3D()
+        equations_parabolic = @inferred LaplaceDiffusion3D(RealT(0.1), equations)
+
+        x = SVector(zero(RealT), zero(RealT), zero(RealT))
+        t = zero(RealT)
+        u = u_inner = flux_inner = SVector(one(RealT))
+        aux = aux_inner = SVector(one(RealT), RealT(0.5), -RealT(0.5))
+        gradients = (SVector(one(RealT)), SVector(one(RealT)), SVector(one(RealT)))
+        orientations = [1, 2, 3]
+        normal_direction = SVector(one(RealT), zero(RealT), zero(RealT))
+
+        @test @inferred(nauxvariables(equations_parabolic)) == 3
+
+        for orientation in orientations
+            @test eltype(@inferred flux(u, aux, gradients, orientation,
+                                        equations_parabolic)) == RealT
+        end
+
+        boundary_condition_dirichlet = BoundaryConditionDirichlet((x, t, equations) -> SVector(one(eltype(x))))
+        boundary_condition_neumann = BoundaryConditionNeumann((x, t, equations) -> SVector(zero(eltype(x))))
+
+        for boundary_condition in (boundary_condition_dirichlet,
+                                   boundary_condition_neumann),
+            operator_type in (Trixi.Gradient(), Trixi.Divergence())
+
+            @test eltype(@inferred boundary_condition(flux_inner, u_inner, aux_inner,
+                                                      normal_direction, x, t,
+                                                      operator_type,
+                                                      equations_parabolic)) == RealT
+        end
     end
 end
 

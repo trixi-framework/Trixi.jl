@@ -16,10 +16,46 @@ for human readability.
   advection velocity ([#3438], [#3439]).
 - The flux splitting `splitting_lax_friedrichs` is now also available for
   `CompressibleEulerEquations1D` ([#3489]).
+- The parabolic time step restriction of the `StepsizeCallback` (keyword argument
+  `cfl_parabolic`) on `P4estMesh`s can now be computed on GPUs ([#3479]).
+- The new global Lax-Friedrichs flux splitting `SplittingGlobalLaxFriedrichs` is
+  available for all equations and complements the dissipation
+  `DissipationGlobalLaxFriedrichs` for upwind SBP methods ([#3497]).
+- Mesh and solution files of a `DGMultiMesh` now also store the approximation type of the
+  basis. This allows to correctly load meshes with approximation types other than
+  `Polynomial()`, e.g., `SBP()` on triangles or `GaussSBP()`.
+- Add `@inbounds` statements and their correct propagation through
+  `Base.@propagate_inbounds` for the `BlockFV` solver, together with
+  explicit bounds checks before assuming inbounds access ([#3476]).
+- `SemidiscretizationHyperbolicParabolic` supports auxiliary variables via the keyword
+  argument `aux_field` for `P4estMesh{3}`es, also with MPI or on GPUs. They are
+  passed to both the hyperbolic and the parabolic terms, i.e., to the gradient variable
+  transformation, the parabolic fluxes, the parabolic boundary conditions, the
+  parabolic source terms, and `max_diffusivity`, right after the solution `u`, e.g.,
+  `flux(u, aux, gradients, orientation, equations_parabolic)`. `LaplaceDiffusion3D`
+  supports equations with auxiliary variables ([#3477]).
+- `trixi_adapt` now also adapts the boundary value functions of a
+  `BoundaryConditionDirichlet` and a `BoundaryConditionNeumann`, e.g., to `Float32` for
+  a callable struct with its own `Adapt.adapt_structure` method ([#3509]).
+- `ParabolicFormulationLocalDG` is now supported for `DGMulti` solvers, i.e., the
+  alternating one-sided LDG fluxes for the gradient and the divergence are available
+  on `DGMultiMesh` ([#3324]).
+- Experimental support for continuous Galerkin spectral element methods via the new
+  solver `CGSEM`, which reuses the DGSEM kernels and assembles the element-local
+  residuals at shared nodes. It supports conforming `P4estMesh`es in 2D with the weak
+  form, flux differencing, pure LGL finite volume, and Hennemann-Gassner shock-capturing
+  volume integrals, weakly imposed boundary conditions, source terms, and parabolic
+  terms of a `SemidiscretizationHyperbolicParabolic` (with element-local gradients), see
+  `examples/p4est_2d_cgsem/` ([#3469], [#3470]).
+- The experimental solver `CGSEM` now supports equations with nonconservative terms,
+  e.g., the ideal GLM-MHD equations together with the `GlmSpeedCallback` ([#3514]).
+- The experimental solver `CGSEM` now supports auxiliary variables of the hyperbolic
+  terms, passed via the keyword argument `aux_field` of `SemidiscretizationHyperbolic`
+  ([#3516]).
 
 #### Changed
 - The time derivative `du` is no longer reset to zero at the beginning of
-  `rhs_hyperbolic!` for the DGSEM, FDSBP, and BlockFV solvers.
+  `rhs_hyperbolic!` for the DGSEM, CGSEM, FDSBP, and BlockFV solvers.
   Instead, the volume integral overwrites `du` with its contribution,
   which avoids an additional pass over the memory.
   This affects packages extending or calling the internal volume integral kernels:
@@ -29,8 +65,37 @@ for human readability.
   the kernel must overwrite all values of `du` in the given element;
   if it is `Trixi.False()`, the kernel adds its contribution.
   Custom methods of `calc_volume_integral!` must overwrite `du` as well.
+- Creating a semidiscretization on a `P4estMeshView` of a nonconforming parent mesh
+  throws an `ArgumentError` instead of using the mortars of the parent mesh with the
+  element indices of the view, which could lead to wrong results or out-of-bounds
+  accesses ([#3513]).
 - Fixes non-periodic boundary conditions for `FDSBP` solvers on `TreeMesh{1}` and
   `TreeMesh{2}`, which failed with a `MethodError` since v0.15.7 ([#3490]).
+- `SurfaceIntegralUpwind(splitting)` now returns the equivalent
+  `SurfaceIntegralStrongForm(FluxUpwind(splitting))` instead of a separate type, so it
+  also supports non-periodic boundary conditions. Results change at round-off level ([#3498]).
+- Upwind SBP methods (`FDSBP` with upwind operators, `VolumeIntegralUpwind`,
+  `SurfaceIntegralUpwind`, `FluxUpwind`, and the flux splittings) are no longer marked as
+  experimental ([#3503]).
+- The default reference length of `HyperbolicDiffusionEquations1D`,
+  `HyperbolicDiffusionEquations2D`, and `HyperbolicDiffusionEquations3D` now uses
+  the floating-point type of `nu`, avoiding promotion of `Float32` diffusion
+  coefficients to `Float64` when `Lr` is omitted. The default `nu` is now
+  the integer `1`, so specifying only `Lr` also preserves its real type ([#3484]).
+- `DGMultiMesh` is now a subtype of `AbstractMesh`. The new abstract type
+  `AbstractTensorProductMesh <: AbstractMesh` is the supertype of all other mesh types
+  (`TreeMesh`, `StructuredMesh`, `UnstructuredMesh2D`, `P4estMesh`, `T8codeMesh`, ...)
+  and is used for methods assuming the tensor-product data layout of `DGSEM`, `FDSBP`,
+  and `BlockFV`. Custom mesh types defined in other packages that rely on these methods
+  should subtype `AbstractTensorProductMesh` instead of `AbstractMesh` ([#3504]).
+- `ode_default_options()` now also returns `internalnorm = ode_norm` and
+  `unstable_check = ode_unstable_check` without MPI. Both compute their reductions with
+  multiple threads on CPUs and with the KernelAbstractions.jl backend of the solution
+  otherwise (e.g., on GPUs). `ode_unstable_check` now checks whether the solution has
+  non-finite entries as the default check of OrdinaryDiffEq.jl does, also with MPI, where
+  it previously only checked whether the time step is `NaN`. Results of error-based
+  adaptive time stepping without MPI change at round-off level and should be faster
+  with multiple threads and default settings ([#3510]).
 
 #### Deprecated
 
@@ -122,6 +187,8 @@ for human readability.
 #### Added
 - `PositivityPreservingLimiterZhangShu` now supports `DGMulti` solvers with `SBP()`
   approximation types, e.g., on triangles ([#3450]).
+- `PositivityPreservingLimiterLiuZhang` now supports `DGMulti` solvers with `SBP()`
+  approximation types, e.g., on triangles ([#3452]).
 - Auxiliary variables, i.e., spatially varying but time-independent fields stored at
   every node such as a prescribed background flow. Whether equations use auxiliary
   variables is a fixed property of their type given by `nauxvariables(equations)`;
@@ -536,7 +603,7 @@ Moreover, some internal functions have been renamed accordingly, including the r
   by passing an appropriate data type as keyword argument `storage_type` to
   `semidiscretize`. See the
   [heterogeneous](https://trixi-framework.github.io/TrixiDocumentation/dev/heterogeneous/)
-  section for some instructions on how to port kernels. This is however still preliminaray
+  section for some instructions on how to port kernels. This is however still preliminary
   and will change.
   GPU kernels are currently CI-tested on NVIDIA GPUs in a buildkite workflow using
   `TRIXI_TEST=CUDA` ([#2590]).
@@ -687,7 +754,7 @@ This enables in particular adaptive mesh refinement for that solver-mesh combina
   [TrixiShallowWater.jl](https://github.com/trixi-framework/TrixiShallowWater.jl/).
   This also affects the related functions `hydrostatic_reconstruction_audusse_etal`,
   `flux_nonconservative_audusse_etal`, and `FluxHydrostaticReconstruction`. ([#2379])
-- The additional `ìnitial_cache` entries in the caches of `SemidiscretizationHyperbolic`
+- The additional `initial_cache` entries in the caches of `SemidiscretizationHyperbolic`
   and `SemidiscretizationHyperbolicParabolic`, and the corresponding keyword arguments of
   their constructors have been removed. ([#2399])
 
@@ -751,7 +818,7 @@ This enables in particular adaptive mesh refinement for that solver-mesh combina
   floating point numbers in their respective (full) precision.
   Previously, only the first 8 digits were printed to file.
   Furthermore, the names of the printed fields are now only separated by a single white space,
-  in contrast to before where this were multiple, depending on the actual name of the printed data.
+  in contrast to before where these were multiple, depending on the actual name of the printed data.
 - The boundary conditions for non-conservative equations can now be defined separately from the conservative part.
   The `surface_flux_functions` tuple is now passed directly to the boundary condition call,
   returning a tuple with boundary condition values for both the conservative and non-conservative parts ([#2200]).

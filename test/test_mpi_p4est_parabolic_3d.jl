@@ -105,6 +105,25 @@ end
     @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1500)
 end
 
+@testitem "P4estMesh MPI 3D Parabolic: elixir_advectionconservative_diffusion_nonperiodic.jl" setup=[
+    Setup,
+    MPIP4estMesh3DParabolic
+] tags=[:mpi, :mpi_skip_windows] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR,
+                                 "elixir_advectionconservative_diffusion_nonperiodic.jl"),
+                        tspan=(0.0, 0.1),
+                        # Expected errors are exactly the same as in serial
+                        l2=[0.0041950763210371915], linf=[0.057507386584005046])
+    # The auxiliary variables of the remote elements are received from the neighbor ranks
+    (; aux_mpi_interface) = semi.cache.aux_vars
+    @test Trixi.MPI.Allreduce(size(aux_mpi_interface, 5), +, Trixi.mpi_comm()) > 0
+    @test !any(isnan, aux_mpi_interface)
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1500)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1500)
+end
+
 @testitem "P4estMesh MPI 3D Parabolic: parabolic time step" setup=[
     Setup,
     MPIP4estMesh3DParabolic
@@ -238,7 +257,7 @@ end
     for (solver_parabolic, l2, linf) in ((ParabolicFormulationBassiRebay1(),
                                           2.091902504167327, 0.07073239461943763),
                                          (ParabolicFormulationLocalDG(),
-                                          2.104735120239687, 0.08380451253452917))
+                                          2.105397693695556, 0.08429407510235712))
         mesh = P4estMeshCubedSphere(2, 2, 0.5, 0.5, polydeg = 3)
         semi = SemidiscretizationHyperbolicParabolic(mesh,
                                                      (equations, equations_parabolic),
