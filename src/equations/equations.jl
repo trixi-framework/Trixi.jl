@@ -147,6 +147,18 @@ See also: [`rotate_to_x`](@ref)
 function rotate_from_x end
 
 """
+    AbstractBoundaryConditionOuterState
+
+Abstract supertype of boundary conditions that compute an outer state at the boundary,
+which is passed together with the inner state to the numerical surface flux, e.g.,
+[`BoundaryConditionDirichlet`](@ref) and [`BoundaryConditionFarField`](@ref).
+Subtypes need to implement the internal function `boundary_outer_state`, which is called
+with the boundary condition, the inner state `u_inner`, the same mesh-dependent
+orientation/normal arguments as the boundary condition itself, `x`, `t`, and `equations`.
+"""
+abstract type AbstractBoundaryConditionOuterState end
+
+"""
     BoundaryConditionDirichlet(boundary_value_function)
 
 Create a Dirichlet boundary condition that uses the function `boundary_value_function`
@@ -164,18 +176,39 @@ where `x` specifies the coordinates, `t` is the current time, and `equation` is 
 julia> BoundaryConditionDirichlet(initial_condition_convergence_test)
 ```
 """
-struct BoundaryConditionDirichlet{B}
+struct BoundaryConditionDirichlet{B} <: AbstractBoundaryConditionOuterState
     boundary_value_function::B
 end
 
-# Dirichlet-type boundary condition for use with TreeMesh or StructuredMesh
-@inline function (boundary_condition::BoundaryConditionDirichlet)(u_inner,
-                                                                  orientation_or_normal,
-                                                                  direction,
-                                                                  x, t,
-                                                                  surface_flux_function,
-                                                                  equations)
-    u_boundary = boundary_condition.boundary_value_function(x, t, equations)
+# @eval due to @muladd
+@eval Adapt.@adapt_structure(BoundaryConditionDirichlet)
+
+# Exterior state of a `BoundaryConditionDirichlet` for use with TreeMesh or StructuredMesh
+@inline function boundary_outer_state(boundary_condition::BoundaryConditionDirichlet,
+                                      u_inner, orientation_or_normal, direction, x, t,
+                                      equations)
+    return boundary_condition.boundary_value_function(x, t, equations)
+end
+
+# Exterior state of a `BoundaryConditionDirichlet` for use with UnstructuredMesh2D,
+# P4estMesh, or T8codeMesh
+@inline function boundary_outer_state(boundary_condition::BoundaryConditionDirichlet,
+                                      u_inner, normal_direction::AbstractVector, x, t,
+                                      equations)
+    return boundary_condition.boundary_value_function(x, t, equations)
+end
+
+# Boundary conditions with an outer state (e.g., Dirichlet) for use with TreeMesh or
+# StructuredMesh
+@inline function (boundary_condition::AbstractBoundaryConditionOuterState)(u_inner,
+                                                                           orientation_or_normal,
+                                                                           direction,
+                                                                           x, t,
+                                                                           surface_flux_function,
+                                                                           equations)
+    u_boundary = boundary_outer_state(boundary_condition, u_inner,
+                                      orientation_or_normal, direction, x, t,
+                                      equations)
 
     # Calculate boundary flux
     if iseven(direction) # u_inner is "left" of boundary, u_boundary is "right" of boundary
@@ -189,17 +222,19 @@ end
     return flux
 end
 
-# Dirichlet-type boundary condition for use with TreeMesh or StructuredMesh
-# passing a tuple of surface flux functions for nonconservative terms
-@inline function (boundary_condition::BoundaryConditionDirichlet)(u_inner,
-                                                                  orientation_or_normal,
-                                                                  direction,
-                                                                  x, t,
-                                                                  surface_flux_functions::Tuple,
-                                                                  equations)
+# Boundary conditions with an outer state (e.g., Dirichlet) for use with TreeMesh or
+# StructuredMesh passing a tuple of surface flux functions for nonconservative terms
+@inline function (boundary_condition::AbstractBoundaryConditionOuterState)(u_inner,
+                                                                           orientation_or_normal,
+                                                                           direction,
+                                                                           x, t,
+                                                                           surface_flux_functions::Tuple,
+                                                                           equations)
     surface_flux_function, nonconservative_flux_function = surface_flux_functions
 
-    u_boundary = boundary_condition.boundary_value_function(x, t, equations)
+    u_boundary = boundary_outer_state(boundary_condition, u_inner,
+                                      orientation_or_normal, direction, x, t,
+                                      equations)
 
     # Calculate boundary flux
     if iseven(direction) # u_inner is "left" of boundary, u_boundary is "right" of boundary
@@ -219,15 +254,17 @@ end
     return flux, noncons_flux
 end
 
-# Dirichlet-type boundary condition for use with UnstructuredMesh2D
+# Boundary conditions with an outer state (e.g., Dirichlet) for use with
+# UnstructuredMesh2D
 # Note: For unstructured we lose the concept of an "absolute direction"
-@inline function (boundary_condition::BoundaryConditionDirichlet)(u_inner,
-                                                                  normal_direction::AbstractVector,
-                                                                  x, t,
-                                                                  surface_flux_function,
-                                                                  equations)
+@inline function (boundary_condition::AbstractBoundaryConditionOuterState)(u_inner,
+                                                                           normal_direction::AbstractVector,
+                                                                           x, t,
+                                                                           surface_flux_function,
+                                                                           equations)
     # get the external value of the solution
-    u_boundary = boundary_condition.boundary_value_function(x, t, equations)
+    u_boundary = boundary_outer_state(boundary_condition, u_inner,
+                                      normal_direction, x, t, equations)
 
     # Calculate boundary flux
     flux = surface_flux_function(u_inner, u_boundary, normal_direction, equations)
@@ -235,14 +272,17 @@ end
     return flux
 end
 
-# Dirichlet-type boundary condition for equations with auxiliary variables
-@inline function (boundary_condition::BoundaryConditionDirichlet)(u_inner, aux_inner,
-                                                                  normal_direction::AbstractVector,
-                                                                  x, t,
-                                                                  surface_flux_function,
-                                                                  equations)
+# Boundary conditions with an outer state (e.g., Dirichlet) for equations with auxiliary
+# variables
+@inline function (boundary_condition::AbstractBoundaryConditionOuterState)(u_inner,
+                                                                           aux_inner,
+                                                                           normal_direction::AbstractVector,
+                                                                           x, t,
+                                                                           surface_flux_function,
+                                                                           equations)
     # Get the external value of the solution.
-    u_boundary = boundary_condition.boundary_value_function(x, t, equations)
+    u_boundary = boundary_outer_state(boundary_condition, u_inner,
+                                      normal_direction, x, t, equations)
 
     # Calculate boundary flux. There are no separate auxiliary variables outside of the
     # boundary, so the inner ones are used on both sides.
@@ -253,17 +293,19 @@ end
     return flux
 end
 
-# Dirichlet-type boundary condition for equations with auxiliary variables and
-# nonconservative terms passing a tuple of surface flux functions
-@inline function (boundary_condition::BoundaryConditionDirichlet)(u_inner, aux_inner,
-                                                                  normal_direction::AbstractVector,
-                                                                  x, t,
-                                                                  surface_flux_functions::Tuple,
-                                                                  equations)
+# Boundary conditions with an outer state (e.g., Dirichlet) for equations with auxiliary
+# variables and nonconservative terms passing a tuple of surface flux functions
+@inline function (boundary_condition::AbstractBoundaryConditionOuterState)(u_inner,
+                                                                           aux_inner,
+                                                                           normal_direction::AbstractVector,
+                                                                           x, t,
+                                                                           surface_flux_functions::Tuple,
+                                                                           equations)
     surface_flux_function, nonconservative_flux_function = surface_flux_functions
 
     # Get the external value of the solution.
-    u_boundary = boundary_condition.boundary_value_function(x, t, equations)
+    u_boundary = boundary_outer_state(boundary_condition, u_inner,
+                                      normal_direction, x, t, equations)
 
     # Calculate boundary flux. There are no separate auxiliary variables outside of the
     # boundary, so the inner ones are used on both sides.
@@ -277,18 +319,20 @@ end
     return flux, noncons_flux
 end
 
-# Dirichlet-type boundary condition for equations with non-conservative terms for use with UnstructuredMesh2D
-# passing a tuple of surface flux functions for nonconservative terms
+# Boundary conditions with an outer state (e.g., Dirichlet) for equations with
+# nonconservative terms for use with UnstructuredMesh2D passing a tuple of surface flux
+# functions for nonconservative terms
 # Note: For unstructured we lose the concept of an "absolute direction"
-@inline function (boundary_condition::BoundaryConditionDirichlet)(u_inner,
-                                                                  normal_direction::AbstractVector,
-                                                                  x, t,
-                                                                  surface_flux_functions::Tuple,
-                                                                  equations)
+@inline function (boundary_condition::AbstractBoundaryConditionOuterState)(u_inner,
+                                                                           normal_direction::AbstractVector,
+                                                                           x, t,
+                                                                           surface_flux_functions::Tuple,
+                                                                           equations)
     surface_flux_function, nonconservative_flux_function = surface_flux_functions
 
     # get the external value of the solution
-    u_boundary = boundary_condition.boundary_value_function(x, t, equations)
+    u_boundary = boundary_outer_state(boundary_condition, u_inner,
+                                      normal_direction, x, t, equations)
 
     # Calculate boundary flux
     flux = surface_flux_function(u_inner, u_boundary, normal_direction, equations)
@@ -341,6 +385,17 @@ end
     return inner_flux_or_state
 end
 
+# Version for equations with auxiliary variables called by parabolic solvers passing a
+# normal direction
+@inline function (::BoundaryConditionDoNothing)(inner_flux_or_state, u_inner, aux_inner,
+                                                normal_direction::AbstractVector,
+                                                x, t,
+                                                operator_type::Union{Gradient,
+                                                                     Divergence},
+                                                equations)
+    return inner_flux_or_state
+end
+
 # This version can be called by parabolic solvers passing an orientation and a direction
 @inline function (::BoundaryConditionDoNothing)(inner_flux_or_state, u_inner,
                                                 orientation_or_normal_direction,
@@ -366,6 +421,9 @@ where `x` specifies the coordinates, `t` is the current time, and `equation` is 
 struct BoundaryConditionNeumann{B}
     boundary_normal_flux_function::B
 end
+
+# @eval due to @muladd
+@eval Adapt.@adapt_structure(BoundaryConditionNeumann)
 
 """
     NonConservativeLocal()
@@ -503,17 +561,31 @@ and the [`SaveSolutionCallback`](@ref) requires `cons2prim` with this signature.
 
 The number of auxiliary variables is a fixed property of the equations: equations with
 `nauxvariables(equations) > 0` always use auxiliary variables, and their values have to
-be given by the `aux_field` function passed to [`SemidiscretizationHyperbolic`](@ref).
+be given by the `aux_field` function passed to [`SemidiscretizationHyperbolic`](@ref)
+or [`SemidiscretizationHyperbolicParabolic`](@ref).
 For equations without auxiliary variables, no `aux_field` must be passed.
 
-Currently, auxiliary variables are only supported for
-[`SemidiscretizationHyperbolic`](@ref) with [`DGSEM`](@ref) on a [`P4estMesh`](@ref) in 2D
-(serial) and 3D (also with MPI), without AMR. On GPUs, only conforming meshes are
-supported in 3D, and nonconservative terms are only supported with fluxes combining
-the conservative and nonconservative parts, see
+In a [`SemidiscretizationHyperbolicParabolic`](@ref), the parabolic equations receive
+the same auxiliary variables as the hyperbolic equations right after the solution `u`,
+so they must have the same number of auxiliary variables, e.g.,
+```julia
+nauxvariables(::MyParabolicEquations) = 2
+
+flux(u, aux, gradients, orientation, equations_parabolic::MyParabolicEquations) = ...
+```
+
+Currently, auxiliary variables are only supported with [`DGSEM`](@ref) on a
+[`P4estMesh`](@ref) without AMR: for [`SemidiscretizationHyperbolic`](@ref) in 2D
+(serial) and 3D (also with MPI), and for [`SemidiscretizationHyperbolicParabolic`](@ref)
+in 3D (also with MPI).
+On GPUs, only conforming meshes are supported in 3D, and nonconservative terms are only
+supported with fluxes combining the conservative and nonconservative parts, see
 [`Trixi.combine_conservative_and_nonconservative_fluxes`](@ref).
 The boundary conditions [`BoundaryConditionDirichlet`](@ref) and
-[`boundary_condition_do_nothing`](@ref) support auxiliary variables.
+[`boundary_condition_do_nothing`](@ref) support auxiliary variables, the latter also in
+the parabolic terms. In the parabolic terms of [`LaplaceDiffusion3D`](@ref),
+[`BoundaryConditionDirichlet`](@ref) and [`BoundaryConditionNeumann`](@ref) support
+them as well.
 The progress is tracked in https://github.com/trixi-framework/Trixi.jl/issues/3392.
 """
 @inline nauxvariables(::AbstractEquations) = 0
@@ -818,9 +890,11 @@ abstract type AbstractShallowWaterEquations{NDIMS, NVARS} <:
 # CompressibleEulerEquations
 abstract type AbstractCompressibleEulerEquations{NDIMS, NVARS} <:
               AbstractEquations{NDIMS, NVARS} end
-include("compressible_euler_1d.jl")
-include("compressible_euler_2d.jl")
-include("compressible_euler_3d.jl")
+# Ideal-gas CompressibleEulerEquations in 1D, 2D, and 3D. The quasi-1D equations are not
+# a subtype since their conservative variables include the nozzle width.
+abstract type AbstractIdealCompressibleEulerEquations{NDIMS, NVARS} <:
+              AbstractCompressibleEulerEquations{NDIMS, NVARS} end
+include("compressible_euler.jl")
 include("compressible_euler_quasi_1d.jl")
 
 # Non-ideal compressibleEulerEquations

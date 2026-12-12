@@ -8,6 +8,14 @@ for human readability.
 ## Changes in the v0.18 lifecycle
 
 #### Added
+- `DGMulti` solvers accept now also a single boundary condition instead of a `NamedTuple` (for
+  hyperbolic and parabolic boundary conditions), which is then applied to all tagged
+  boundaries of the `DGMultiMesh`. Moreover,
+  `boundary_condition_periodic` can be used in a `NamedTuple` of boundary conditions for
+  boundaries that are connected periodically by the mesh (e.g., with
+  `periodicity = (true, false)`); it throws an error if the mesh is not periodic there.
+- Added `BoundaryConditionFarField` for ideal-gas compressible Euler equations.
+  It reconstructs the far-field state from characteristic Riemann invariants ([#3525]).
 - Auxiliary variables are now also supported for `DGSEM` on (also statically refined)
   serial `P4estMesh{2}`es without AMR, also on GPUs (nonconservative terms only with
   combined conservative and nonconservative fluxes). The new equations
@@ -29,8 +37,43 @@ for human readability.
   `IndicatorHennemannGassner`. The SBP nodes on tetrahedra are provided by
   SummationByParts.jl, which needs to be loaded (`using SummationByParts`) before
   creating the solver.
+- Add `@inbounds` statements and their correct propagation through
+  `Base.@propagate_inbounds` for the `BlockFV` solver, together with
+  explicit bounds checks before assuming inbounds access ([#3476]).
+- `SemidiscretizationHyperbolicParabolic` supports auxiliary variables via the keyword
+  argument `aux_field` for `P4estMesh{3}`es, also with MPI or on GPUs. They are
+  passed to both the hyperbolic and the parabolic terms, i.e., to the gradient variable
+  transformation, the parabolic fluxes, the parabolic boundary conditions, the
+  parabolic source terms, and `max_diffusivity`, right after the solution `u`, e.g.,
+  `flux(u, aux, gradients, orientation, equations_parabolic)`. `LaplaceDiffusion3D`
+  supports equations with auxiliary variables ([#3477]).
+- `trixi_adapt` now also adapts the boundary value functions of a
+  `BoundaryConditionDirichlet` and a `BoundaryConditionNeumann`, e.g., to `Float32` for
+  a callable struct with its own `Adapt.adapt_structure` method ([#3509]).
+- `ParabolicFormulationLocalDG` is now supported for `DGMulti` solvers, i.e., the
+  alternating one-sided LDG fluxes for the gradient and the divergence are available
+  on `DGMultiMesh` ([#3324]).
+- Experimental support for continuous Galerkin spectral element methods via the new
+  solver `CGSEM`, which reuses the DGSEM kernels and assembles the element-local
+  residuals at shared nodes. It supports conforming `P4estMesh`es in 2D with the weak
+  form, flux differencing, pure LGL finite volume, and Hennemann-Gassner shock-capturing
+  volume integrals, weakly imposed boundary conditions, source terms, and parabolic
+  terms of a `SemidiscretizationHyperbolicParabolic` (with element-local gradients), see
+  `examples/p4est_2d_cgsem/` ([#3469], [#3470]).
+- The experimental solver `CGSEM` now supports equations with nonconservative terms,
+  e.g., the ideal GLM-MHD equations together with the `GlmSpeedCallback` ([#3514]).
+- The experimental solver `CGSEM` now supports auxiliary variables of the hyperbolic
+  terms, passed via the keyword argument `aux_field` of `SemidiscretizationHyperbolic`
+  ([#3516]).
 
 #### Changed
+- Timed sections of GPU code no longer synchronize the GPU if the timer is disabled via
+  `Trixi.TimerOutputs.disable_timer!(Trixi.timer())`. Thus, disabling the timer avoids
+  the synchronization overhead without invalidating compiled code ([#3526]).
+- Creating a semidiscretization on a `P4estMeshView` of a nonconforming parent mesh
+  throws an `ArgumentError` instead of using the mortars of the parent mesh with the
+  element indices of the view, which could lead to wrong results or out-of-bounds
+  accesses ([#3513]).
 - Fixes non-periodic boundary conditions for `FDSBP` solvers on `TreeMesh{1}` and
   `TreeMesh{2}`, which failed with a `MethodError` since v0.15.7 ([#3490]).
 - `SurfaceIntegralUpwind(splitting)` now returns the equivalent
@@ -39,6 +82,25 @@ for human readability.
 - Upwind SBP methods (`FDSBP` with upwind operators, `VolumeIntegralUpwind`,
   `SurfaceIntegralUpwind`, `FluxUpwind`, and the flux splittings) are no longer marked as
   experimental ([#3503]).
+- The default reference length of `HyperbolicDiffusionEquations1D`,
+  `HyperbolicDiffusionEquations2D`, and `HyperbolicDiffusionEquations3D` now uses
+  the floating-point type of `nu`, avoiding promotion of `Float32` diffusion
+  coefficients to `Float64` when `Lr` is omitted. The default `nu` is now
+  the integer `1`, so specifying only `Lr` also preserves its real type ([#3484]).
+- `DGMultiMesh` is now a subtype of `AbstractMesh`. The new abstract type
+  `AbstractTensorProductMesh <: AbstractMesh` is the supertype of all other mesh types
+  (`TreeMesh`, `StructuredMesh`, `UnstructuredMesh2D`, `P4estMesh`, `T8codeMesh`, ...)
+  and is used for methods assuming the tensor-product data layout of `DGSEM`, `FDSBP`,
+  and `BlockFV`. Custom mesh types defined in other packages that rely on these methods
+  should subtype `AbstractTensorProductMesh` instead of `AbstractMesh` ([#3504]).
+- `ode_default_options()` now also returns `internalnorm = ode_norm` and
+  `unstable_check = ode_unstable_check` without MPI. Both compute their reductions with
+  multiple threads on CPUs and with the KernelAbstractions.jl backend of the solution
+  otherwise (e.g., on GPUs). `ode_unstable_check` now checks whether the solution has
+  non-finite entries as the default check of OrdinaryDiffEq.jl does, also with MPI, where
+  it previously only checked whether the time step is `NaN`. Results of error-based
+  adaptive time stepping without MPI change at round-off level and should be faster
+  with multiple threads and default settings ([#3510]).
 
 #### Deprecated
 
@@ -130,6 +192,8 @@ for human readability.
 #### Added
 - `PositivityPreservingLimiterZhangShu` now supports `DGMulti` solvers with `SBP()`
   approximation types, e.g., on triangles ([#3450]).
+- `PositivityPreservingLimiterLiuZhang` now supports `DGMulti` solvers with `SBP()`
+  approximation types, e.g., on triangles ([#3452]).
 - Auxiliary variables, i.e., spatially varying but time-independent fields stored at
   every node such as a prescribed background flow. Whether equations use auxiliary
   variables is a fixed property of their type given by `nauxvariables(equations)`;

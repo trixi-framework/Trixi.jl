@@ -6,11 +6,12 @@
 #! format: noindent
 
 """
-    StructuredMeshView{NDIMS, RealT <: Real} <: AbstractMesh{NDIMS}
+    StructuredMeshView{NDIMS, RealT <: Real} <: AbstractTensorProductMesh{NDIMS}
 
 A view on a structured curved mesh.
 """
-mutable struct StructuredMeshView{NDIMS, RealT <: Real} <: AbstractMesh{NDIMS}
+mutable struct StructuredMeshView{NDIMS, RealT <: Real} <:
+               AbstractTensorProductMesh{NDIMS}
     const parent::StructuredMesh{NDIMS, RealT}
     const cells_per_dimension::NTuple{NDIMS, Int}
     const mapping::Any # Not relevant for performance
@@ -48,8 +49,8 @@ function StructuredMeshView(parent::StructuredMesh{NDIMS, RealT};
     coordinates_max = parent.mapping.coordinates_min .+ deltas .* indices_max
     mapping = coordinates2mapping(coordinates_min, coordinates_max)
     mapping_as_string = """
-        coordinates_min = $coordinates_min
-        coordinates_max = $coordinates_max
+        coordinates_min = $(coords_to_str(coordinates_min))
+        coordinates_max = $(coords_to_str(coordinates_max))
         mapping = coordinates2mapping(coordinates_min, coordinates_max)
         """
 
@@ -73,7 +74,6 @@ function isperiodic(mesh::StructuredMeshView, dimension)
             indices_max[dimension] == size(parent, dimension))
 end
 
-@inline Base.ndims(::StructuredMeshView{NDIMS}) where {NDIMS} = NDIMS
 @inline Base.real(::StructuredMeshView{NDIMS, RealT}) where {NDIMS, RealT} = RealT
 function Base.size(mesh::StructuredMeshView)
     @unpack indices_min, indices_max = mesh
@@ -126,6 +126,8 @@ function save_mesh_file(mesh::StructuredMeshView, output_directory; system = "",
         attributes(file)["mesh_type"] = get_name(mesh)
         attributes(file)["ndims"] = ndims(mesh)
         attributes(file)["size"] = collect(size(mesh))
+        periodicity = ntuple(d -> isperiodic(mesh, d), ndims(mesh))
+        attributes(file)["periodicity"] = collect(periodicity)
         attributes(file)["mapping"] = mesh.mapping_as_string
         return nothing
     end

@@ -63,25 +63,7 @@ function SemidiscretizationHyperbolic(mesh, equations, initial_condition, solver
     @assert ndims(mesh) == ndims(equations)
 
     cache = create_cache_hyperbolic(mesh, equations, solver, RealT, uEltype)
-
-    # Whether auxiliary variables are used is a fixed property of the `equations`.
-    # They are only stored for equations with `nauxvariables(equations) > 0`. Otherwise,
-    # the `aux_vars` field is absent from the `cache`, which keeps every simulation without
-    # auxiliary variables completely unaffected.
-    if nauxvariables(equations) > 0
-        if aux_field === nothing
-            throw(ArgumentError("`$(nameof(typeof(equations)))` has " *
-                                "$(nauxvariables(equations)) auxiliary variables, " *
-                                "so an `aux_field` must be passed, " *
-                                "see `nauxvariables`"))
-        end
-        aux_vars = init_aux_vars(mesh, equations, solver, cache, aux_field)
-        cache = (; cache..., aux_vars)
-    elseif aux_field !== nothing
-        throw(ArgumentError("`aux_field` was passed but " *
-                            "`$(nameof(typeof(equations)))` does not have any " *
-                            "auxiliary variables, see `nauxvariables`"))
-    end
+    cache = (; cache..., create_cache_aux(mesh, equations, solver, cache, aux_field)...)
 
     _boundary_conditions = digest_boundary_conditions(boundary_conditions, mesh, solver,
                                                       cache)
@@ -100,6 +82,29 @@ function SemidiscretizationHyperbolic(mesh, equations, initial_condition, solver
                                                                        source_terms,
                                                                        solver, cache,
                                                                        performance_counter)
+end
+
+# Whether auxiliary variables are used is a fixed property of the `equations`.
+# They are only stored for equations with `nauxvariables(equations) > 0`. Otherwise,
+# the `aux_vars` field is absent from the `cache`, which keeps every simulation without
+# auxiliary variables completely unaffected.
+function create_cache_aux(mesh, equations, solver, cache, aux_field)
+    if nauxvariables(equations) > 0
+        if aux_field === nothing
+            throw(ArgumentError("`$(nameof(typeof(equations)))` has " *
+                                "$(nauxvariables(equations)) auxiliary variables, " *
+                                "so an `aux_field` must be passed, " *
+                                "see `nauxvariables`"))
+        end
+        aux_vars = init_aux_vars(mesh, equations, solver, cache, aux_field)
+        return (; aux_vars)
+    elseif aux_field !== nothing
+        throw(ArgumentError("`aux_field` was passed but " *
+                            "`$(nameof(typeof(equations)))` does not have any " *
+                            "auxiliary variables, see `nauxvariables`"))
+    end
+
+    return (;)
 end
 
 # @eval due to @muladd
@@ -517,6 +522,36 @@ function Base.show(io::IO, ::MIME"text/plain", semi::SemidiscretizationHyperboli
         end
         summary_line(io, "solver", semi.solver |> typeof |> nameof)
         summary_line(io, "total #DOFs per field", ndofsglobal(semi))
+        summary_footer(io)
+    end
+end
+
+# CGSEM stores the solution element-locally like DGSEM, which `ndofsglobal` tracks across
+# MPI ranks. The summary shows both this number and the number of unique C0 nodes.
+function Base.show(io::IO, ::MIME"text/plain",
+                   semi::SemidiscretizationHyperbolic{<:Any, <:Any, <:Any, <:Any, <:Any,
+                                                      <:CGSEM})
+    @nospecialize semi # reduce precompilation time
+
+    if get(io, :compact, false)
+        show(io, semi)
+    else
+        summary_header(io, "SemidiscretizationHyperbolic")
+        summary_line(io, "#spatial dimensions", ndims(semi.equations))
+        summary_line(io, "mesh", semi.mesh)
+        summary_line(io, "equations", semi.equations |> typeof |> nameof)
+        summary_line(io, "initial condition", semi.initial_condition)
+
+        print_boundary_conditions(io, semi)
+
+        summary_line(io, "source terms", semi.source_terms)
+        if nauxvariables(semi.equations) > 0
+            summary_line(io, "auxiliary variables", semi.cache.aux_vars.aux_field)
+        end
+        summary_line(io, "solver", semi.solver |> typeof |> nameof)
+        summary_line(io, "total DGSEM #DOFs per field", ndofsglobal(semi))
+        summary_line(io, "total unique CGSEM #DOFs per field",
+                     nnodes_unique(semi.cache.assembly))
         summary_footer(io)
     end
 end

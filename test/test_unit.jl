@@ -1472,6 +1472,214 @@ end
     @test Trixi.gibbs_free_energy(V, T, eos) ≈ e_h + p_h * V - T * s_h
 end
 
+@testitem "Unit: Euler characteristic far-field boundary" setup=[
+    Setup, UnitTests
+] tags=[:misc_part1] begin
+    equations = CompressibleEulerEquations2D(1.4)
+    normal = SVector(0.6, 0.8)
+    tangent = SVector(-0.8, 0.6)
+    x = SVector(0.2, 0.4)
+    t = 0.1
+    rho_inner, p_inner = 1.1, 0.9
+    v_inner = 0.35 * normal - 0.15 * tangent
+    u_inner = prim2cons(SVector(rho_inner, v_inner..., p_inner), equations)
+    c_inner = sqrt(equations.gamma * p_inner / rho_inner)
+    rho_freestream, p_freestream = 0.8, 0.75
+    c_freestream = sqrt(equations.gamma * p_freestream / rho_freestream)
+
+    # Inspect the exterior state supplied to the numerical flux.
+    exterior_state(u_ll, u_rr, normal, equations) = u_rr
+
+    for mach in (-1.5, -0.5, 0.0, 0.5, 1.5)
+        v_freestream = iszero(mach) ? zero(normal) :
+                       mach * c_freestream * normal + 0.25 * tangent
+        u_freestream = prim2cons(SVector(rho_freestream, v_freestream..., p_freestream),
+                                 equations)
+        boundary_condition = BoundaryConditionFarField((x, t, equations) -> u_freestream)
+        u_boundary = boundary_condition(u_inner, normal, x, t, exterior_state, equations)
+
+        if mach < -1
+            @test u_boundary == u_freestream
+        elseif mach > 1
+            @test u_boundary == u_inner
+        else
+            rho, v1, v2, p = cons2prim(u_boundary, equations)
+            c = sqrt(equations.gamma * p / rho)
+            v = SVector(v1, v2)
+            acoustic_factor = 2 * equations.inv_gamma_minus_one
+            @test dot(v, normal) + acoustic_factor * c ≈
+                  dot(v_inner, normal) + acoustic_factor * c_inner
+            @test dot(v, normal) - acoustic_factor * c ≈
+                  mach * c_freestream - acoustic_factor * c_freestream
+
+            # The tangential velocity vanishes for `mach == 0`, so the comparison needs an
+            # absolute tolerance to allow for round-off errors of the projection.
+            if mach > 0
+                @test isapprox(dot(v, tangent), dot(v_inner, tangent); atol = 10 * eps())
+                @test p / rho^equations.gamma ≈ p_inner / rho_inner^equations.gamma
+            else
+                @test isapprox(dot(v, tangent), dot(v_freestream, tangent);
+                               atol = 10 * eps())
+                @test p / rho^equations.gamma ≈
+                      p_freestream / rho_freestream^equations.gamma
+            end
+        end
+
+        surface_flux = flux_lax_friedrichs
+        @test boundary_condition(u_inner, 3 * normal, x, t, surface_flux, equations) ≈
+              3 * surface_flux(u_inner, u_boundary, normal, equations)
+
+        # A non-symmetric numerical flux detects a swapped pair of states.
+        for orientation in (1, 2), side in (-1, 1)
+            direction = 2 * orientation - (side == -1)
+            axis = orientation == 1 ? SVector(1.0, 0.0) : SVector(0.0, 1.0)
+            expected = side * boundary_condition(u_inner, side * axis, x, t,
+                                          surface_flux, equations)
+            @test boundary_condition(u_inner, orientation, direction, x, t,
+                                     surface_flux, equations) ≈ expected
+
+            expected_curved = side * boundary_condition(u_inner, side * 3 * normal, x, t,
+                                                 surface_flux, equations)
+            @test boundary_condition(u_inner, 3 * normal, direction, x, t,
+                                     surface_flux, equations) ≈ expected_curved
+        end
+    end
+
+    # 1D and 3D characteristic far-field reconstruction across supersonic/subsonic regimes
+    let equations_1d = CompressibleEulerEquations1D(1.4)
+        normal_1d = SVector(-1.0)
+        x_1d = SVector(0.2)
+        u_inner_1d = prim2cons(SVector(rho_inner, -0.35, p_inner), equations_1d)
+        c_inner_1d = sqrt(equations_1d.gamma * p_inner / rho_inner)
+        for mach in (-1.5, -0.5, 0.0, 0.5, 1.5)
+            v_fs_1d = mach * c_freestream * normal_1d
+            u_fs_1d = prim2cons(SVector(rho_freestream, v_fs_1d..., p_freestream),
+                                equations_1d)
+            bc_1d = BoundaryConditionFarField((x, t, equations) -> u_fs_1d)
+            u_b_1d = bc_1d(u_inner_1d, normal_1d, x_1d, t, exterior_state, equations_1d)
+            if mach < -1
+                @test u_b_1d == u_fs_1d
+            elseif mach > 1
+                @test u_b_1d == u_inner_1d
+            else
+                rho, v1, p = cons2prim(u_b_1d, equations_1d)
+                c = sqrt(equations_1d.gamma * p / rho)
+                v_n = v1 * normal_1d[1]
+                acoustic_factor = 2 * equations_1d.inv_gamma_minus_one
+                @test v_n + acoustic_factor * c ≈ 0.35 + acoustic_factor * c_inner_1d
+                @test v_n - acoustic_factor * c ≈
+                      mach * c_freestream - acoustic_factor * c_freestream
+                ref_entropy = mach > 0 ? p_inner / rho_inner^equations_1d.gamma :
+                              p_freestream / rho_freestream^equations_1d.gamma
+                @test p / rho^equations_1d.gamma ≈ ref_entropy
+            end
+        end
+    end
+
+    let equations_3d = CompressibleEulerEquations3D(1.4)
+        normal_3d = SVector(0.6, 0.8, 0.0)
+        tangent1_3d = SVector(-0.8, 0.6, 0.0)
+        tangent2_3d = SVector(0.0, 0.0, 1.0)
+        x_3d = SVector(0.2, 0.4, -0.1)
+        v_inner_3d = 0.35 * normal_3d - 0.15 * tangent1_3d + 0.2 * tangent2_3d
+        u_inner_3d = prim2cons(SVector(rho_inner, v_inner_3d..., p_inner), equations_3d)
+        c_inner_3d = sqrt(equations_3d.gamma * p_inner / rho_inner)
+        for mach in (-1.5, -0.5, 0.0, 0.5, 1.5)
+            v_fs_3d = iszero(mach) ? zero(normal_3d) :
+                      mach * c_freestream * normal_3d + 0.25 * tangent1_3d -
+                      0.1 * tangent2_3d
+            u_fs_3d = prim2cons(SVector(rho_freestream, v_fs_3d..., p_freestream),
+                                equations_3d)
+            bc_3d = BoundaryConditionFarField((x, t, equations) -> u_fs_3d)
+            u_b_3d = bc_3d(u_inner_3d, normal_3d, x_3d, t, exterior_state, equations_3d)
+            if mach < -1
+                @test u_b_3d == u_fs_3d
+            elseif mach > 1
+                @test u_b_3d == u_inner_3d
+            else
+                rho, v1, v2, v3, p = cons2prim(u_b_3d, equations_3d)
+                c = sqrt(equations_3d.gamma * p / rho)
+                v = SVector(v1, v2, v3)
+                acoustic_factor = 2 * equations_3d.inv_gamma_minus_one
+                @test dot(v, normal_3d) + acoustic_factor * c ≈
+                      dot(v_inner_3d, normal_3d) + acoustic_factor * c_inner_3d
+                @test dot(v, normal_3d) - acoustic_factor * c ≈
+                      mach * c_freestream - acoustic_factor * c_freestream
+                # The tangential velocity vanishes for `mach == 0`, so the comparison needs
+                # an absolute tolerance to allow for round-off errors of the projection.
+                if mach > 0
+                    @test isapprox(dot(v, tangent1_3d), dot(v_inner_3d, tangent1_3d);
+                                   atol = 10 * eps())
+                    @test isapprox(dot(v, tangent2_3d), dot(v_inner_3d, tangent2_3d);
+                                   atol = 10 * eps())
+                    @test p / rho^equations_3d.gamma ≈
+                          p_inner / rho_inner^equations_3d.gamma
+                else
+                    @test isapprox(dot(v, tangent1_3d), dot(v_fs_3d, tangent1_3d);
+                                   atol = 10 * eps())
+                    @test isapprox(dot(v, tangent2_3d), dot(v_fs_3d, tangent2_3d);
+                                   atol = 10 * eps())
+                    @test p / rho^equations_3d.gamma ≈
+                          p_freestream / rho_freestream^equations_3d.gamma
+                end
+            end
+        end
+    end
+end
+
+@testitem "Unit: get_boundary_outer_state for BoundaryConditionFarField" setup=[
+    Setup, UnitTests
+] tags=[:misc_part1] begin
+    equations = CompressibleEulerEquations2D(1.4)
+    freestream(x, t, equations) = prim2cons(SVector(1.0, 0.3, -0.2, 1.0), equations)
+    boundary_condition = BoundaryConditionFarField(freestream)
+    u_freestream = freestream(SVector(0.0, 0.0), 0.0, equations)
+    u_inner = u_freestream + SVector(0.05, -0.02, 0.03, 0.1)
+    solver = DGSEM(polydeg = 2, surface_flux = flux_lax_friedrichs)
+
+    # TreeMesh
+    mesh_tree = TreeMesh((-1.0, -1.0), (1.0, 1.0); initial_refinement_level = 1,
+                         periodicity = false)
+    bcs_tuple = (x_neg = boundary_condition, x_pos = boundary_condition,
+                 y_neg = boundary_condition, y_pos = boundary_condition)
+    cache_tree = SemidiscretizationHyperbolic(mesh_tree, equations, freestream, solver;
+                                              boundary_conditions = bcs_tuple).cache
+    @test Trixi.get_boundary_outer_state(u_inner, 0.0, boundary_condition, 1, 1,
+                                         mesh_tree, equations, solver, cache_tree,
+                                         1, 1, 1) ≈
+          Trixi.far_field_state(u_inner, u_freestream, SVector(-1.0, 0.0), equations)
+    @test Trixi.get_boundary_outer_state(u_inner, 0.0, boundary_condition, 1, 2,
+                                         mesh_tree, equations, solver, cache_tree,
+                                         3, 1, 1) ≈
+          Trixi.far_field_state(u_inner, u_freestream, SVector(1.0, 0.0), equations)
+
+    # StructuredMesh with orientation-reversing mapping
+    mapping_rev(xi, eta) = SVector(eta + 0.1 * xi^2, xi + 0.1 * xi * eta)
+    mesh_struct = StructuredMesh((2, 2), mapping_rev; periodicity = false)
+    cache_struct = SemidiscretizationHyperbolic(mesh_struct, equations, freestream, solver;
+                                                boundary_conditions = bcs_tuple).cache
+    Ja1 = Trixi.get_contravariant_vector(1, cache_struct.elements.contravariant_vectors,
+                                         1, 1, 1)
+    sign_jac = sign(cache_struct.elements.inverse_jacobian[1, 1, 1])
+    outward_normal = -(sign_jac * Ja1) / norm(Ja1)
+    @test Trixi.get_boundary_outer_state(u_inner, 0.0, boundary_condition, Ja1, 1,
+                                         mesh_struct, equations, solver, cache_struct,
+                                         1, 1, 1) ≈
+          Trixi.far_field_state(u_inner, u_freestream, outward_normal, equations)
+
+    # P4estMesh
+    mapping(x, y) = SVector(x + 0.1 * x * y, y + 0.1 * x^2)
+    mesh_p4est = P4estMesh((2, 2); polydeg = 2, mapping, periodicity = false)
+    cache_p4est = SemidiscretizationHyperbolic(mesh_p4est, equations, freestream, solver;
+                                               boundary_conditions = boundary_condition).cache
+    normal_direction = SVector(-1.0, 0.25)
+    @test Trixi.get_boundary_outer_state(u_inner, 0.0, boundary_condition,
+                                         normal_direction, mesh_p4est, equations, solver,
+                                         cache_p4est, 1, 1, 1) ≈
+          Trixi.far_field_state(u_inner, u_freestream,
+                                normal_direction / norm(normal_direction), equations)
+end
+
 @testitem "Unit: boundary_condition_do_nothing" setup=[Setup, UnitTests] tags=[:misc_part1] begin
     rho, v1, v2, p = 1.0, 0.1, 0.2, 0.3, 2.0
 
@@ -5627,6 +5835,197 @@ end
     @test_throws MethodError TreeMesh((-1.0,), (1.0,); kwargs...)
 end
 
+@testitem "Unit: load_mesh_serial reconstructs StructuredMesh mapping" setup=[
+    Setup, UnitTests] tags=[:misc_part1] begin
+    mktempdir() do dir
+        # Mapping stored as a function definition with an arbitrary name, as
+        # obtained from `mapping2string` for named mapping functions (e.g.
+        # `mapping_left` in `elixir_lbm_eulerpolytropic_coupled.jl`). Here,
+        # `mapping_as_string` is passed explicitly since `CodeTracking` cannot
+        # resolve function definitions in local scopes.
+        mapping_as_string = """
+        function mapping_left(xi, eta)
+            return SVector(2 * xi - 1, eta)
+        end
+        """
+        mapping = (xi, eta) -> SVector(2 * xi - 1, eta)
+        mesh = StructuredMesh((2, 2), mapping; periodicity = (false, true),
+                              mapping_as_string = mapping_as_string)
+        mesh_file = Trixi.save_mesh_file(mesh, dir)
+
+        loaded = Trixi.load_mesh_serial(mesh_file; RealT = Float64)
+        @test size(loaded) == size(mesh)
+        @test loaded.periodicity == mesh.periodicity
+        # Call through `invokelatest` since the reconstructed mapping was just eval'ed
+        @test Base.invokelatest(loaded.mapping, 0.5, 0.25) ≈ SVector(0.0, 0.25)
+
+        # Mapping stored as a function named `mapping`
+        mapping_as_string = """
+        function mapping(xi, eta)
+            return SVector(2 * xi + 1, eta)
+        end
+        """
+        mapping = (xi, eta) -> SVector(2 * xi + 1, eta)
+        mesh = StructuredMesh((2, 2), mapping; periodicity = (false, true),
+                              mapping_as_string = mapping_as_string)
+        mesh_file = Trixi.save_mesh_file(mesh, dir)
+
+        loaded = Trixi.load_mesh_serial(mesh_file; RealT = Float64)
+        @test Base.invokelatest(loaded.mapping, -0.5, 0.25) ≈ SVector(0.0, 0.25)
+
+        # Mapping stored as a code string assigning the mapping to a variable,
+        # as created for `transfinite_mapping` or `coordinates2mapping`
+        mesh = StructuredMesh((2, 2), (-2.0, -1.0), (0.0, 1.0),
+                              periodicity = (false, true))
+        mesh_file = Trixi.save_mesh_file(mesh, dir)
+
+        loaded = Trixi.load_mesh_serial(mesh_file; RealT = Float64)
+        @test Base.invokelatest(loaded.mapping, 0.0, 0.0) ≈ SVector(-1.0, 0.0)
+        @test Base.invokelatest(loaded.mapping, -1.0, -1.0) ≈ SVector(-2.0, -1.0)
+
+        # Mapping stored as a short-form function definition with an arbitrary name
+        mapping_as_string = "mapping_right(xi, eta) = SVector(2 * xi + 3, eta)"
+        mapping = (xi, eta) -> SVector(2 * xi + 3, eta)
+        mesh = StructuredMesh((2, 2), mapping; periodicity = (false, true),
+                              mapping_as_string = mapping_as_string)
+        mesh_file = Trixi.save_mesh_file(mesh, dir)
+
+        loaded = Trixi.load_mesh_serial(mesh_file; RealT = Float64)
+        @test Base.invokelatest(loaded.mapping, -1.0, 0.25) ≈ SVector(1.0, 0.25)
+
+        # Mapping stored as a long-form function definition with a `where`
+        # clause, as obtained from `mapping2string` for parameterized mappings
+        mapping_as_string = """
+        function mapping(xi::T, eta::T) where {T}
+            return SVector(2 * xi - 1, eta)
+        end
+        """
+        mapping = (xi, eta) -> SVector(2 * xi - 1, eta)
+        mesh = StructuredMesh((2, 2), mapping; periodicity = (false, true),
+                              mapping_as_string = mapping_as_string)
+        mesh_file = Trixi.save_mesh_file(mesh, dir)
+
+        loaded = Trixi.load_mesh_serial(mesh_file; RealT = Float64)
+        @test Base.invokelatest(loaded.mapping, 0.5, 0.25) ≈ SVector(0.0, 0.25)
+
+        # Mapping stored as a short-form function definition with a `where` clause
+        mapping_as_string = "mapping2(xi::T, eta::T) where {T} = SVector(2 * xi - 1, eta)"
+        mapping = (xi, eta) -> SVector(2 * xi - 1, eta)
+        mesh = StructuredMesh((2, 2), mapping; periodicity = (false, true),
+                              mapping_as_string = mapping_as_string)
+        mesh_file = Trixi.save_mesh_file(mesh, dir)
+
+        loaded = Trixi.load_mesh_serial(mesh_file; RealT = Float64)
+        @test Base.invokelatest(loaded.mapping, 0.5, 0.25) ≈ SVector(0.0, 0.25)
+
+        # Mapping stored as a macro-prefixed function definition
+        mapping_as_string = """
+        @inline function mapping(xi, eta)
+            return SVector(2 * xi - 1, eta)
+        end
+        """
+        mapping = (xi, eta) -> SVector(2 * xi - 1, eta)
+        mesh = StructuredMesh((2, 2), mapping; periodicity = (false, true),
+                              mapping_as_string = mapping_as_string)
+        mesh_file = Trixi.save_mesh_file(mesh, dir)
+
+        loaded = Trixi.load_mesh_serial(mesh_file; RealT = Float64)
+        @test Base.invokelatest(loaded.mapping, 0.5, 0.25) ≈ SVector(0.0, 0.25)
+
+        # A mapping named `mapping` defined anywhere in the code takes
+        # precedence over the mapping defined by the last expression,
+        # see the `StructuredMesh` docs
+        mapping_as_string = """
+        function mapping(xi, eta)
+            return SVector(0.0, 0.0)
+        end
+        mapping_right(xi, eta) = SVector(2 * xi - 1, eta)
+        """
+        mapping = (xi, eta) -> SVector(2 * xi - 1, eta)
+        mesh = StructuredMesh((2, 2), mapping; periodicity = (false, true),
+                              mapping_as_string = mapping_as_string)
+        mesh_file = Trixi.save_mesh_file(mesh, dir)
+
+        loaded = Trixi.load_mesh_serial(mesh_file; RealT = Float64)
+        @test Base.invokelatest(loaded.mapping, 0.5, 0.25) ≈ SVector(0.0, 0.0)
+
+        # Mesh file created from a `StructuredMeshView` is reconstructed as a
+        # plain `StructuredMesh` over the extent of the view (the parent mesh
+        # is not part of the file). The view is periodic in a direction if
+        # the parent mesh is periodic there and the view spans the full
+        # direction
+        parent = StructuredMesh((4, 4), (-1.0, -1.0), (1.0, 1.0); periodicity = true)
+        view = StructuredMeshView(parent; indices_min = (1, 1), indices_max = (2, 4))
+        mesh_file = Trixi.save_mesh_file(view, dir)
+
+        loaded = Trixi.load_mesh_serial(mesh_file; RealT = Float64)
+        @test typeof(loaded) <: StructuredMesh
+        @test size(loaded) == (2, 4)
+        @test loaded.periodicity == (false, true)
+        @test Base.invokelatest(loaded.mapping, 0.0, 0.0) ≈ SVector(-0.5, 0.0)
+
+        # Mesh files of a `StructuredMeshView` without the `periodicity`
+        # attribute are reconstructed as non-periodic meshes
+        mesh_file_no_periodicity = joinpath(dir, "mesh_no_periodicity.h5")
+        Trixi.h5open(mesh_file_no_periodicity, "w") do file
+            Trixi.attributes(file)["mesh_type"] = "StructuredMeshView"
+            Trixi.attributes(file)["ndims"] = 2
+            Trixi.attributes(file)["size"] = collect((2, 4))
+            Trixi.attributes(file)["mapping"] = view.mapping_as_string
+        end
+
+        loaded = Trixi.load_mesh_serial(mesh_file_no_periodicity; RealT = Float64)
+        @test !any(loaded.periodicity)
+        @test size(loaded) == (2, 4)
+
+        # Mesh files from a `StructuredMesh` without the `periodicity`
+        # attribute are invalid
+        invalid_mesh_file = joinpath(dir, "mesh_invalid.h5")
+        Trixi.h5open(invalid_mesh_file, "w") do file
+            Trixi.attributes(file)["mesh_type"] = "StructuredMesh"
+            Trixi.attributes(file)["ndims"] = 2
+            Trixi.attributes(file)["size"] = collect((2, 2))
+            Trixi.attributes(file)["mapping"] = view.mapping_as_string
+        end
+
+        @test_throws KeyError Trixi.load_mesh_serial(invalid_mesh_file;
+                                                     RealT = Float64)
+    end
+
+    # Name extraction from semicolon-separated and nested statements
+    @test Trixi.mapping_name_from_code("a = 1; begin b = 2; my_map = a + b end") ===
+          :my_map
+
+    # A mapping named `mapping` defined anywhere takes precedence over the
+    # mapping defined by the last expression, see the `StructuredMesh` docs
+    @test Trixi.mapping_name_from_code("mapping(xi, eta) = SVector(xi, eta)\nmapping_left(xi, eta) = SVector(xi, eta)") ===
+          :mapping
+
+    # Name extraction from `where` clauses, return-type annotations, and macros
+    @test Trixi.mapping_name_from_code("""
+    function mapping(xi::T, eta::T) where {T}
+        return SVector(xi, eta)
+    end
+    """) === :mapping
+    @test Trixi.mapping_name_from_code("mapping2(xi::T) where {T} = SVector(xi)") ===
+          :mapping2
+    @test Trixi.mapping_name_from_code("""
+    @inline function mapping(xi, eta)
+        return SVector(xi, eta)
+    end
+    """) === :mapping
+    @test Trixi.mapping_name_from_code("""
+    function mapping(xi)::SVector
+        return SVector(xi)
+    end
+    """) === :mapping
+
+    # Invalid code strings cannot be turned into a mapping
+    @test_throws ErrorException Trixi.mapping_name_from_code("")
+    @test_throws ErrorException Trixi.mapping_name_from_code("# only a comment")
+    @test_throws ErrorException Trixi.mapping_name_from_code("1 + 1")
+end
+
 @testitem "Unit: calc_depressed_cubic_roots three-root branch" setup=[Setup, UnitTests] tags=[
     :misc_part1
 ] begin
@@ -6411,6 +6810,163 @@ end
     end
 end
 
+@testitem "Unit: trixi_adapt with BoundaryConditionDirichlet and BoundaryConditionNeumann" setup=[Setup] tags=[:misc_part1] begin
+    using Adapt: Adapt
+
+    # Boundary value function with data that `trixi_adapt` converts
+    struct BoundaryValueConstant{RealT}
+        u::RealT
+    end
+    function Adapt.adapt_structure(::Trixi.TrixiAdaptor{<:Any, RealT},
+                                   boundary_value::BoundaryValueConstant) where {RealT}
+        return BoundaryValueConstant(convert(RealT, boundary_value.u))
+    end
+    (boundary_value::BoundaryValueConstant)(x, t, equations) = SVector(boundary_value.u)
+
+    mesh = P4estMesh((2, 2), polydeg = 1,
+                     coordinates_min = (-1.0, -1.0), coordinates_max = (1.0, 1.0),
+                     periodicity = false)
+    equations = LinearScalarAdvectionEquation2D(1.0, 1.0)
+    equations_parabolic = LaplaceDiffusion2D(0.1, equations)
+    solver = DGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs)
+    boundary_condition = BoundaryConditionDirichlet(BoundaryValueConstant(1.0))
+    boundary_conditions = (; x_neg = boundary_condition, x_pos = boundary_condition,
+                           y_neg = boundary_condition, y_pos = boundary_condition)
+    boundary_condition_parabolic = BoundaryConditionNeumann(BoundaryValueConstant(0.0))
+    boundary_conditions_parabolic = (; x_neg = boundary_condition_parabolic,
+                                     x_pos = boundary_condition_parabolic,
+                                     y_neg = boundary_condition_parabolic,
+                                     y_pos = boundary_condition_parabolic)
+    semi = SemidiscretizationHyperbolicParabolic(mesh, (equations, equations_parabolic),
+                                                 initial_condition_constant, solver;
+                                                 boundary_conditions = (boundary_conditions,
+                                                                        boundary_conditions_parabolic))
+
+    semi32 = trixi_adapt(semi; real_type = Float32)
+    (boundary_condition32,) = semi32.boundary_conditions.boundary_condition_types
+    @test boundary_condition32.boundary_value_function.u isa Float32
+    (boundary_condition_parabolic32,) = semi32.boundary_conditions_parabolic.boundary_condition_types
+    @test boundary_condition_parabolic32.boundary_normal_flux_function.u isa Float32
+end
+
+@testitem "Unit: trixi_adapt with boundary conditions containing arrays" setup=[Setup] tags=[:misc_part1] begin
+    using Adapt: Adapt
+
+    # Boundary value function with mutable data, which `trixi_adapt` copies
+    struct BoundaryValueArray{V}
+        u::V
+    end
+    Adapt.@adapt_structure BoundaryValueArray
+    (boundary_value::BoundaryValueArray)(x, t, equations) = SVector(boundary_value.u[1])
+    boundary_data(bc::BoundaryConditionDirichlet) = bc.boundary_value_function.u
+    boundary_data(bc::BoundaryConditionNeumann) = bc.boundary_normal_flux_function.u
+
+    mesh = P4estMesh((2, 2), polydeg = 1,
+                     coordinates_min = (-1.0, -1.0), coordinates_max = (1.0, 1.0),
+                     periodicity = false, initial_refinement_level = 1)
+    equations = LinearScalarAdvectionEquation2D(1.0, 1.0)
+    equations_parabolic = LaplaceDiffusion2D(0.1, equations)
+    solver = DGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs)
+    boundary_condition_x = BoundaryConditionDirichlet(BoundaryValueArray([1.0]))
+    boundary_condition_y = BoundaryConditionDirichlet(BoundaryValueArray([2.0]))
+    boundary_conditions = (; x_neg = boundary_condition_x, x_pos = boundary_condition_x,
+                           y_neg = boundary_condition_y, y_pos = boundary_condition_y)
+    boundary_condition_parabolic = BoundaryConditionNeumann(BoundaryValueArray([0.5]))
+    boundary_conditions_parabolic = (; x_neg = boundary_condition_parabolic,
+                                     x_pos = boundary_condition_parabolic,
+                                     y_neg = boundary_condition_parabolic,
+                                     y_pos = boundary_condition_parabolic)
+    semi = SemidiscretizationHyperbolicParabolic(mesh, (equations, equations_parabolic),
+                                                 initial_condition_constant, solver;
+                                                 boundary_conditions = (boundary_conditions,
+                                                                        boundary_conditions_parabolic))
+    semi32 = trixi_adapt(semi; real_type = Float32)
+
+    for (container, container32) in ((semi.boundary_conditions,
+                                      semi32.boundary_conditions),
+                                     (semi.boundary_conditions_parabolic,
+                                      semi32.boundary_conditions_parabolic))
+        @test all(boundary_condition -> eltype(boundary_data(boundary_condition)) ==
+                                        Float32,
+                  container32.boundary_condition_types)
+        # `reinit!` (called after AMR) identifies the boundary conditions via `===`
+        for (name, boundary_condition) in pairs(container.boundary_conditions)
+            j = findfirst(bc -> bc === boundary_condition,
+                          container.boundary_condition_types)
+            @test container32.boundary_conditions[name] ===
+                  container32.boundary_condition_types[j]
+        end
+        Trixi.reinit!(container32, semi32.cache)
+        @test container32.boundary_indices == container.boundary_indices
+        @test container32.boundary_symbol_indices == container.boundary_symbol_indices
+    end
+
+    u_ode = compute_coefficients(0.0, semi)
+    du_ode = similar(u_ode)
+    u_ode32 = compute_coefficients(0.0f0, semi32)
+    du_ode32 = similar(u_ode32)
+    for rhs! in (Trixi.rhs_hyperbolic!, Trixi.rhs_parabolic!)
+        rhs!(du_ode, u_ode, semi, 0.0)
+        rhs!(du_ode32, u_ode32, semi32, 0.0f0)
+        @test eltype(du_ode32) == Float32
+        @test isapprox(du_ode32, du_ode; rtol = 10 * eps(Float32))
+    end
+end
+
+@testitem "Unit: trixi_adapt with BoundaryConditionFarField" setup=[Setup] tags=[:misc_part1] begin
+    using Adapt: Adapt
+
+    # Freestream value function with mutable data, which `trixi_adapt` copies
+    struct FreestreamValueArray{V}
+        u::V
+    end
+    Adapt.@adapt_structure FreestreamValueArray
+    function (freestream::FreestreamValueArray)(x, t, equations)
+        return SVector(freestream.u[1], freestream.u[2], freestream.u[3],
+                       freestream.u[4])
+    end
+
+    mesh = P4estMesh((2, 2), polydeg = 1,
+                     coordinates_min = (-1.0, -1.0), coordinates_max = (1.0, 1.0),
+                     periodicity = false, initial_refinement_level = 1)
+    equations = CompressibleEulerEquations2D(1.4)
+    solver = DGSEM(polydeg = 2, surface_flux = flux_lax_friedrichs)
+    u_x = collect(prim2cons(SVector(1.0, 0.3, -0.2, 1.0), equations))
+    u_y = collect(prim2cons(SVector(1.1, 0.2, 0.1, 0.9), equations))
+    boundary_condition_x = BoundaryConditionFarField(FreestreamValueArray(u_x))
+    boundary_condition_y = BoundaryConditionFarField(FreestreamValueArray(u_y))
+    boundary_conditions = (; x_neg = boundary_condition_x, x_pos = boundary_condition_x,
+                           y_neg = boundary_condition_y, y_pos = boundary_condition_y)
+    semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition_constant,
+                                        solver;
+                                        boundary_conditions = boundary_conditions)
+    semi32 = trixi_adapt(semi; real_type = Float32)
+
+    container = semi.boundary_conditions
+    container32 = semi32.boundary_conditions
+    @test all(bc -> eltype(bc.boundary_value_function.u) == Float32,
+              container32.boundary_condition_types)
+    # `reinit!` (called after AMR) identifies the boundary conditions via `===`
+    for (name, boundary_condition) in pairs(container.boundary_conditions)
+        j = findfirst(bc -> bc === boundary_condition,
+                      container.boundary_condition_types)
+        @test container32.boundary_conditions[name] ===
+              container32.boundary_condition_types[j]
+    end
+    Trixi.reinit!(container32, semi32.cache)
+    @test container32.boundary_indices == container.boundary_indices
+    @test container32.boundary_symbol_indices == container.boundary_symbol_indices
+
+    u_ode = compute_coefficients(0.0, semi)
+    du_ode = similar(u_ode)
+    u_ode32 = compute_coefficients(0.0f0, semi32)
+    du_ode32 = similar(u_ode32)
+    Trixi.rhs_hyperbolic!(du_ode, u_ode, semi, 0.0)
+    Trixi.rhs_hyperbolic!(du_ode32, u_ode32, semi32, 0.0f0)
+    @test eltype(du_ode32) == Float32
+    @test isapprox(du_ode32, du_ode; rtol = 10 * eps(Float32))
+end
+
 @testitem "Unit: PassiveTracerEquations entropy-conservative and entropy-stable fluxes" setup=[
     Setup,
     UnitTests
@@ -6755,6 +7311,80 @@ end
         @test Trixi.get_aux_surface_node_vars(nothing, equations_no_aux, typeof(solver),
                                               1, 1, 1) === ()
     end
+
+    @timed_testset "SemidiscretizationHyperbolicParabolic" begin
+        equations_parabolic = LaplaceDiffusion3D(0.1, equations)
+        equations_parabolic_no_aux = LaplaceDiffusion3D(0.1, equations_no_aux)
+        @test nauxvariables(equations_parabolic) == 3
+        @test Trixi.auxvarnames(equations_parabolic) == ("a1", "a2", "a3")
+        @test nauxvariables(equations_parabolic_no_aux) == 0
+        boundary_conditions = (boundary_condition_periodic, boundary_condition_periodic)
+
+        @test_throws ArgumentError SemidiscretizationHyperbolicParabolic(mesh,
+                                                                         (equations,
+                                                                          equations_parabolic),
+                                                                         initial_condition,
+                                                                         solver;
+                                                                         boundary_conditions)
+        @test_throws ArgumentError SemidiscretizationHyperbolicParabolic(mesh,
+                                                                         (equations_no_aux,
+                                                                          equations_parabolic_no_aux),
+                                                                         initial_condition,
+                                                                         solver;
+                                                                         boundary_conditions,
+                                                                         aux_field)
+        # The parabolic terms receive the auxiliary variables of the hyperbolic terms
+        @test_throws ArgumentError SemidiscretizationHyperbolicParabolic(mesh,
+                                                                         (equations,
+                                                                          equations_parabolic_no_aux),
+                                                                         initial_condition,
+                                                                         solver;
+                                                                         boundary_conditions,
+                                                                         aux_field)
+
+        semi = SemidiscretizationHyperbolicParabolic(mesh,
+                                                     (equations, equations_parabolic),
+                                                     initial_condition, solver;
+                                                     boundary_conditions, aux_field)
+        @test occursin("auxiliary variables",
+                       sprint(show, MIME"text/plain"(), semi))
+
+        # `remake` evaluates the same `aux_field` again by default
+        semi_remade = Trixi.remake(semi)
+        @test Trixi.get_aux_field(semi_remade.cache) === aux_field
+        @test semi_remade.cache.aux_vars.aux == semi.cache.aux_vars.aux
+
+        # `remake` is used to compute Jacobians via automatic differentiation
+        A, _ = linear_structure_parabolic(semi)
+        @test jacobian_ad_forward_parabolic(semi) ≈ Matrix(A)
+    end
+
+    @timed_testset "Parabolic boundary conditions" begin
+        # The boundary values of `LaplaceDiffusion3D` do not depend on the auxiliary
+        # variables
+        equations_parabolic = LaplaceDiffusion3D(0.1, equations)
+        flux_inner = SVector(5.0)
+        u = SVector(2.0)
+        aux = SVector(3.0, -1.0, 0.5)
+        normal_direction = SVector(0.0, 2.0, 0.0)
+        x = SVector(0.1, 0.2, 0.3)
+        t = 0.5
+
+        boundary_value(x, t, equations) = SVector(x[1] + t)
+        boundary_condition = BoundaryConditionDirichlet(boundary_value)
+        @test boundary_condition(flux_inner, u, aux, normal_direction, x, t,
+                                 Trixi.Gradient(), equations_parabolic) ≈ SVector(0.6)
+        @test boundary_condition(flux_inner, u, aux, normal_direction, x, t,
+                                 Trixi.Divergence(), equations_parabolic) == flux_inner
+
+        # The prescribed normal flux is scaled by `norm(normal_direction)`
+        boundary_normal_flux(x, t, equations) = SVector(x[2] - t)
+        boundary_condition = BoundaryConditionNeumann(boundary_normal_flux)
+        @test boundary_condition(flux_inner, u, aux, normal_direction, x, t,
+                                 Trixi.Gradient(), equations_parabolic) == flux_inner
+        @test boundary_condition(flux_inner, u, aux, normal_direction, x, t,
+                                 Trixi.Divergence(), equations_parabolic) ≈ SVector(-0.6)
+    end
 end
 
 @testitem "Unit: FluxTurbo with auxiliary variables" setup=[Setup, UnitTests] tags=[:misc_part1] begin
@@ -6878,6 +7508,12 @@ end
                                         Trixi.Gradient(), equations_parabolic) ==
           flux_inner
     @test boundary_condition_do_nothing(flux_inner, nothing, outward_direction, x, t,
+                                        Trixi.Divergence(), equations_parabolic) ==
+          flux_inner
+    @test boundary_condition_do_nothing(flux_inner, u, aux, outward_direction, x, t,
+                                        Trixi.Gradient(), equations_parabolic) ==
+          flux_inner
+    @test boundary_condition_do_nothing(flux_inner, u, aux, outward_direction, x, t,
                                         Trixi.Divergence(), equations_parabolic) ==
           flux_inner
 
@@ -7709,6 +8345,105 @@ end
                                                                        dg_, cache_)
         end
     end
+
+    # `VolumeIntegralFiniteVolume` of `BlockFV` checks its thread-local flux buffers and,
+    # on the `P4estMesh`, the face geometry of the FV cells, which is also checked by the
+    # interface and boundary fluxes
+    function test_check_axes_blockfv(semi)
+        mesh, equations, dg, cache = Trixi.mesh_equations_solver_cache(semi)
+        (; volume_integral, surface_integral) = dg
+        @test volume_integral isa VolumeIntegralFiniteVolume
+        @test Trixi.check_axes_volume_integrals(mesh, equations, volume_integral,
+                                                dg, cache) === nothing
+        @test (@allocated Trixi.check_axes_volume_integrals(mesh, equations,
+                                                            volume_integral,
+                                                            dg, cache)) == 0
+        nonconservative_terms = Trixi.have_nonconservative_terms(equations)
+
+        # `u` does not keep `u_ode` alive
+        u_ode = Trixi.compute_coefficients(0.0, semi)
+        u = Trixi.wrap_array(u_ode, semi)
+        GC.@preserve u_ode begin
+            du = zero(u)
+            du_wrong = similar(du, size(du)[1:(end - 1)]..., size(du, ndims(du)) - 1)
+            @test Trixi.calc_volume_integral!(nothing, du, u, mesh,
+                                              nonconservative_terms, equations,
+                                              volume_integral, dg, cache) === nothing
+            @test_throws DimensionMismatch Trixi.calc_volume_integral!(nothing,
+                                                                       du_wrong, u,
+                                                                       mesh,
+                                                                       nonconservative_terms,
+                                                                       equations,
+                                                                       volume_integral,
+                                                                       dg, cache)
+            @test Trixi.calc_surface_integral!(nothing, du, u, mesh, equations,
+                                               surface_integral, dg, cache) === nothing
+            @test_throws DimensionMismatch Trixi.calc_surface_integral!(nothing,
+                                                                        du_wrong, u,
+                                                                        mesh, equations,
+                                                                        surface_integral,
+                                                                        dg, cache)
+        end
+
+        # Too few thread-local buffers
+        for name in (:fstar_threaded, :fstar_x_threaded, :fstar_y_threaded)
+            haskey(cache, name) || continue
+            cache_wrong = merge(cache, (; name => cache[name][1:(end - 1)]))
+            @test_throws DimensionMismatch Trixi.check_axes_volume_integrals(mesh,
+                                                                             equations,
+                                                                             volume_integral,
+                                                                             dg,
+                                                                             cache_wrong)
+        end
+
+        # Face geometry of the FV cells for a wrong number of elements
+        if mesh isa P4estMesh
+            @test Trixi.nboundaries(dg, cache) > 0
+            @test Trixi.check_axes_blockfv_geometry(mesh, dg, cache) === nothing
+            (; surface_flux_values) = cache.elements
+            for name in (:normal_x, :normal_y, :midpoint_x, :midpoint_y)
+                A = cache[name]
+                A_wrong = similar(A, size(A)[1:(end - 1)]..., size(A, ndims(A)) - 1)
+                cache_wrong = merge(cache, (; name => A_wrong))
+                @test_throws DimensionMismatch Trixi.check_axes_volume_integrals(mesh,
+                                                                                 equations,
+                                                                                 volume_integral,
+                                                                                 dg,
+                                                                                 cache_wrong)
+                @test_throws DimensionMismatch Trixi.calc_interface_flux!(nothing,
+                                                                          surface_flux_values,
+                                                                          mesh,
+                                                                          nonconservative_terms,
+                                                                          equations,
+                                                                          surface_integral,
+                                                                          dg,
+                                                                          cache_wrong)
+                @test_throws DimensionMismatch Trixi.calc_boundary_flux!(nothing,
+                                                                         cache_wrong, 0.0,
+                                                                         semi.boundary_conditions,
+                                                                         mesh, equations,
+                                                                         surface_integral,
+                                                                         dg)
+            end
+        end
+
+        return nothing
+    end
+
+    for (mesh_name, elixir) in (("TreeMesh{1}",
+                                 joinpath("tree_1d_blockfv", "elixir_advection_basic.jl")),
+                                ("TreeMesh{2}",
+                                 joinpath("tree_2d_blockfv",
+                                          "elixir_euler_vortex_mortar.jl")),
+                                ("P4estMesh{2}",
+                                 joinpath("p4est_2d_blockfv",
+                                          "elixir_euler_source_term_nonperiodic.jl")))
+        trixi_include(@__MODULE__, joinpath(examples_dir(), elixir); sol = nothing)
+        @testset "BlockFV, $mesh_name" begin
+            # The elixir defines new methods, so we need the latest world age
+            Base.invokelatest(test_check_axes_blockfv, semi)
+        end
+    end
 end
 
 @testitem "Unit: check_axes of the storage of indicators" setup=[Setup, UnitTests] tags=[:misc_part1] begin
@@ -7811,4 +8546,190 @@ end
     loopinfos = filter(x -> Meta.isexpr(x, :loopinfo), code)
     @test length(loopinfos) == 2
     @test all(x -> Symbol("julia.simdloop") in x.args, loopinfos)
+end
+
+@testitem "Unit: trixi_timeit_ext synchronization" setup=[Setup, UnitTests] tags=[:misc_part1] begin
+    using Trixi: TimerOutputs
+    # Backend counting the calls to `synchronize`
+    struct CountingBackend <: Trixi.KernelAbstractions.Backend end
+    const num_synchronize = Ref(0)
+    function Trixi.KernelAbstractions.synchronize(::CountingBackend)
+        num_synchronize[] += 1
+        return nothing
+    end
+
+    function timed_sum(backend, timer_output, x)
+        return Trixi.@trixi_timeit_ext backend timer_output "sum" begin
+            x + 1
+        end
+    end
+
+    timer_output = TimerOutputs.TimerOutput()
+
+    # Enabled timer: synchronize and record the timings
+    @test timed_sum(CountingBackend(), timer_output, 1) == 2
+    @test num_synchronize[] == 1
+    @test TimerOutputs.ncalls(timer_output["sum"]) == 1
+
+    # No backend: nothing to synchronize
+    @test timed_sum(nothing, timer_output, 2) == 3
+    @test num_synchronize[] == 1
+    @test TimerOutputs.ncalls(timer_output["sum"]) == 2
+
+    # Disabled timer: neither synchronize nor record the timings
+    TimerOutputs.disable_timer!(timer_output)
+    @test timed_sum(CountingBackend(), timer_output, 3) == 4
+    @test num_synchronize[] == 1
+    @test TimerOutputs.ncalls(timer_output["sum"]) == 2
+
+    # Enabled again
+    TimerOutputs.enable_timer!(timer_output)
+    @test timed_sum(CountingBackend(), timer_output, 4) == 5
+    @test num_synchronize[] == 2
+    @test TimerOutputs.ncalls(timer_output["sum"]) == 3
+end
+
+@testitem "Unit: ode_norm and ode_unstable_check" setup=[Setup, UnitTests] tags=[
+    :misc_part1,
+    :threaded
+] begin
+    using Trixi: Trixi, ode_norm, ode_unstable_check, SVector, StructArray, VectorOfArray
+    using Measurements: Measurements, ±
+    DiffEqBase = Trixi.DiffEqBase
+    t = 0.5
+
+    @test ode_default_options() == (; save_everystep = false, internalnorm = ode_norm,
+           unstable_check = ode_unstable_check)
+
+    # Sizes below and above the minimal chunk size of the multithreaded reduction
+    for RealT in (Float64, Float32), n in (1, 7, 2048, 10_001, 100_003)
+        u = RealT.(sin.(1:n))
+        dt = RealT(0.1)
+        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u, t)
+        @test (@inferred ode_norm(u, t)) isa RealT
+        @test !(@inferred ode_unstable_check(dt, u, nothing, t))
+        for value in (RealT(NaN), RealT(Inf), RealT(-Inf)),
+            i in unique((1, div(n, 2) + 1, n))
+
+            v = copy(u)
+            v[i] = value
+            @test ode_unstable_check(dt, v, nothing, t)
+        end
+    end
+
+    # Large finite values are not unstable, but a `NaN` time step is
+    @test !ode_unstable_check(0.1, fill(floatmax(Float64), 10_001), nothing, t)
+    @test ode_unstable_check(NaN, [1.0, 2.0], nothing, t)
+
+    # Scalars
+    @test ode_norm(-2.0, t) == 2.0
+    @test !ode_unstable_check(0.1, 1.0, nothing, t)
+    @test ode_unstable_check(0.1, Inf, nothing, t)
+
+    # Arrays of `SVector`s and `VectorOfArray`s of `StructArray`s as used by `DGMulti`
+    let u = [SVector(1.0, -2.0), SVector(0.5, -0.1)]
+        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u, t)
+        @test !(@inferred ode_unstable_check(0.1, u, nothing, t))
+        u[2] = SVector(0.5, NaN)
+        @test ode_unstable_check(0.1, u, nothing, t)
+    end
+    let u = VectorOfArray(StructArray{SVector{3, Float64}}((sin.(reshape(1:20, 4, 5)),
+                                                            cos.(reshape(1:20, 4, 5)),
+                                                            ones(4, 5))))
+        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u, t)
+        @test !ode_unstable_check(0.1, u, nothing, t)
+        parent(u)[2, 3] = SVector(1.0, -Inf, 0.0)
+        @test ode_unstable_check(0.1, u, nothing, t)
+    end
+
+    # Nested arrays with empty inner arrays and other array types from
+    # RecursiveArrayTools.jl
+    let u = VectorOfArray([[1.0, -2.0, 3.0], Float64[]])
+        @test ode_norm(u, t) ≈ sqrt(14 / 3)
+        @test !ode_unstable_check(0.1, u, nothing, t)
+        parent(u)[1][2] = NaN
+        @test ode_unstable_check(0.1, u, nothing, t)
+    end
+    let u = [[1.0, -2.0, 3.0], Float64[]]
+        @test ode_norm(u, t) ≈ sqrt(14 / 3)
+        @test !ode_unstable_check(0.1, u, nothing, t)
+    end
+    let u = Trixi.ArrayPartition([1.0, -2.0], [0.5])
+        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u, t)
+        @test !ode_unstable_check(0.1, u, nothing, t)
+        u.x[2][1] = Inf
+        @test ode_unstable_check(0.1, u, nothing, t)
+    end
+    let u = Trixi.ArrayPartition([1.0, 2.0], [SVector(3.0, 4.0)])
+        @test ode_norm(u, t) ≈ sqrt(30 / 4)
+        @test !ode_unstable_check(0.1, u, nothing, t)
+        u.x[2][1] = SVector(3.0, NaN)
+        @test ode_unstable_check(0.1, u, nothing, t)
+    end
+
+    # The norm of states without entries is zero as in OrdinaryDiffEq.jl
+    for u in (Float64[], VectorOfArray([Float64[], Float64[]]), SVector{3, Float64}[])
+        @test ode_norm(u, t) == DiffEqBase.ODE_DEFAULT_NORM(Float64[], t) == 0
+        @test !ode_unstable_check(0.1, u, nothing, t)
+    end
+    let u = SVector(1.0, -2.0)
+        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u, t)
+        @test !ode_unstable_check(0.1, u, nothing, t)
+        @test ode_unstable_check(0.1, SVector(1.0, NaN), nothing, t)
+    end
+
+    # The partials of dual numbers are included in the norm as in the default
+    # of OrdinaryDiffEq.jl
+    let ForwardDiff = Trixi.ForwardDiff
+        u = [ForwardDiff.Dual(sin(i), cos(i), 2.0 * i) for i in 1:5000]
+        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u, t)
+        @test ode_norm(u, t) isa Float64
+        @test ode_norm(u[3], t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u[3], t)
+        @test !ode_unstable_check(0.1, u, nothing, t)
+        u[2] = ForwardDiff.Dual(NaN, 1.0, 0.0)
+        @test ode_unstable_check(0.1, u, nothing, t)
+        u_nested = [ForwardDiff.Dual{:outer}(ForwardDiff.Dual{:inner}(sin(i), 1.0),
+                                             ForwardDiff.Dual{:inner}(cos(i), 3.0))
+                    for i in 1:10]
+        @test ode_norm(u_nested, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u_nested, t)
+    end
+
+    # Real types that are not `isbits` such as `BigFloat`, also with sizes that would be
+    # reduced with multiple threads
+    for n in (7, 10_001)
+        u = BigFloat.(sin.(1:n))
+        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(u, t)
+        @test ode_norm(u, t) isa BigFloat
+        @test !ode_unstable_check(BigFloat(0.1), u, nothing, t)
+        u[end] = NaN
+        @test ode_unstable_check(BigFloat(0.1), u, nothing, t)
+    end
+
+    # As in OrdinaryDiffEq.jl, the norm uses only the nominal values of `Measurement`s.
+    # The reference value is the norm of the nominal values since the norm of arrays of
+    # `Measurement`s in DiffEqBase.jl versions before v7.22 omits the squares.
+    let u = [sin(i) ± 0.1 * i for i in 1:10_001]
+        @test ode_norm(u, t) ≈ DiffEqBase.ODE_DEFAULT_NORM(Measurements.value.(u), t)
+        @test ode_norm(u, t) isa Float64
+        @test ode_norm(u[2], t) == DiffEqBase.ODE_DEFAULT_NORM(u[2], t)
+        @test !ode_unstable_check(0.1, u, nothing, t)
+        u[end] = NaN ± 0.1
+        @test ode_unstable_check(0.1, u, nothing, t)
+    end
+
+    # Measure inside a function since top-level code boxes the returned `Float64`.
+    # Only the multithreaded CPU reduction is required to be allocation-free;
+    # `AcceleratedKernels.mapreduce` used for KernelAbstractions.jl backends allocates.
+    allocations_ode_norm(u, t) = @allocated ode_norm(u, t)
+    allocations_ode_unstable_check(u, t) = @allocated ode_unstable_check(0.1, u, nothing, t)
+    let u = sin.(1:100_003)
+        if Trixi.trixi_backend(u) === nothing
+            allocations_ode_norm(u, t)
+            allocations_ode_unstable_check(u, t)
+            @test allocations_ode_norm(u, t) == 0
+            @test allocations_ode_unstable_check(u, t) == 0
+        else
+            @test Trixi._PREFERENCE_THREADING === :kernelabstractions
+        end
+    end
 end

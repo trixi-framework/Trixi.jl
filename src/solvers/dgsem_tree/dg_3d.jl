@@ -8,7 +8,7 @@
 # everything related to a DG semidiscretization in 3D,
 # currently limited to Lobatto-Legendre nodes
 
-function create_f_threaded(mesh::AbstractMesh{3}, equations,
+function create_f_threaded(mesh::AbstractTensorProductMesh{3}, equations,
                            dg::DG, uEltype)
     A4d = Array{uEltype, 4}
 
@@ -58,7 +58,7 @@ end
 function check_axes_f_threaded(f1_L_threaded, f1_R_threaded,
                                f2_L_threaded, f2_R_threaded,
                                f3_L_threaded, f3_R_threaded,
-                               mesh::AbstractMesh{3}, equations, dg::DG)
+                               mesh::AbstractTensorProductMesh{3}, equations, dg::DG)
     f1_axes = (eachvariable(equations),
                Base.OneTo(nnodes(dg) + 1), eachnode(dg), eachnode(dg))
     f2_axes = (eachvariable(equations),

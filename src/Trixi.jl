@@ -91,7 +91,7 @@ using OffsetArrays: OffsetArray, OffsetVector
 using P4est
 using T8code
 using RecipesBase: RecipesBase
-using RecursiveArrayTools: VectorOfArray
+using RecursiveArrayTools: VectorOfArray, AbstractVectorOfArray, ArrayPartition
 using Static: Static, One, True, False
 
 @doc """
@@ -280,6 +280,7 @@ export initial_condition_constant,
 export boundary_condition_do_nothing,
        boundary_condition_periodic,
        BoundaryConditionDirichlet,
+       BoundaryConditionFarField,
        BoundaryConditionNeumann,
        boundary_condition_noslip_wall,
        boundary_condition_slip_wall,
@@ -323,6 +324,7 @@ export DG,
        DGSEM, LobattoLegendreBasis, GaussLegendreBasis,
        FDSBP,
        BlockFV, UniformFiniteVolumeBasis, VolumeIntegralFiniteVolume,
+       CGSEM,
        VolumeIntegralWeakForm, VolumeIntegralStrongForm,
        VolumeIntegralFluxDifferencing,
        HalfSweep, FullSweep, FullSweepGlobal, Tuning,

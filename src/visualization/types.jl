@@ -584,7 +584,8 @@ function evaluate_scalar_function_at_nodes(function_to_visualize, u, mesh, equat
 end
 
 function evaluate_scalar_function_at_nodes(function_to_visualize, u,
-                                           mesh::AbstractMesh{2}, equations,
+                                           mesh::AbstractTensorProductMesh{2},
+                                           equations,
                                            dg::Union{<:DGSEM, <:FDSBP}, cache)
 
     # `u` should be an array of size (nvariables, nnodes, nnodes, nelements)
@@ -906,6 +907,16 @@ function PlotData2DTriangulated(u, mesh, equations, dg::BlockFV, cache;
     return PlotData2DTriangulated(x, y, data, t, x_face, y_face, nothing,
                                   variable_names, visualize_point_values(mesh, dg),
                                   groups, 1, 2)
+end
+
+# CGSEM stores the solution element-locally like the DGSEM solver it is built on, so
+# the plot data is created by the DGSEM methods (see `src/solvers/cgsem/cgsem.jl`).
+function PlotData2DTriangulated(u, mesh, equations, solver::CGSEM, cache; kwargs...)
+    return PlotData2DTriangulated(u, mesh, equations, solver.dg, cache; kwargs...)
+end
+
+function ScalarPlotData2D(u, mesh, equations, solver::CGSEM, cache; kwargs...)
+    return ScalarPlotData2D(u, mesh, equations, solver.dg, cache; kwargs...)
 end
 
 # unwrap u if it is VectorOfArray
