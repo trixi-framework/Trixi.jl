@@ -8,6 +8,14 @@ for human readability.
 ## Changes in the v0.18 lifecycle
 
 #### Added
+- `DGMulti` solvers accept now also a single boundary condition instead of a `NamedTuple` (for
+  hyperbolic and parabolic boundary conditions), which is then applied to all tagged
+  boundaries of the `DGMultiMesh`. Moreover,
+  `boundary_condition_periodic` can be used in a `NamedTuple` of boundary conditions for
+  boundaries that are connected periodically by the mesh (e.g., with
+  `periodicity = (true, false)`); it throws an error if the mesh is not periodic there.
+- Added `BoundaryConditionFarField` for ideal-gas compressible Euler equations.
+  It reconstructs the far-field state from characteristic Riemann invariants ([#3525]).
 - Auxiliary variables are now also supported for `DGSEM` on (also statically refined)
   serial `P4estMesh{2}`es without AMR, also on GPUs (nonconservative terms only with
   combined conservative and nonconservative fluxes). The new equations
@@ -65,6 +73,9 @@ for human readability.
   the kernel must overwrite all values of `du` in the given element;
   if it is `Trixi.False()`, the kernel adds its contribution.
   Custom methods of `calc_volume_integral!` must overwrite `du` as well.
+- Timed sections of GPU code no longer synchronize the GPU if the timer is disabled via
+  `Trixi.TimerOutputs.disable_timer!(Trixi.timer())`. Thus, disabling the timer avoids
+  the synchronization overhead without invalidating compiled code ([#3526]).
 - Creating a semidiscretization on a `P4estMeshView` of a nonconforming parent mesh
   throws an `ArgumentError` instead of using the mortars of the parent mesh with the
   element indices of the view, which could lead to wrong results or out-of-bounds
