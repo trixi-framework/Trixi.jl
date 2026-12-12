@@ -38,8 +38,10 @@ Base.@propagate_inbounds function volume_integral_kernel!(du, u, element, MeshT,
     # which are zero. Thus, they do not write `du` at all for a single node, i.e.,
     # `polydeg = 0`, where the flux differencing volume integral vanishes.
     # Since `nnodes(dg)` is a compile-time constant, this check is optimized away.
-    if set_not_add === True() && nnodes(dg) == 1
-        du[.., element] .= zero(eltype(du))
+    if nnodes(dg) == 1
+        if set_not_add === True()
+            du[.., element] .= zero(eltype(du))
+        end
     end
 
     flux_differencing_kernel!(du, u, element, MeshT,

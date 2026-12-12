@@ -1615,6 +1615,12 @@ Base.@propagate_inbounds function multiply_set_or_add_to_node_vars!(u, factor, u
     return nothing
 end
 
+# The runtime version is required since the kernels combine the static `set_not_add`
+# with conditions on the loop indices to mark the first contribution to a node, e.g.,
+# `set_not_add & (i == 1)`. For `set_not_add === True()`, this is a runtime `Bool`
+# (for `False()`, it is still `False()`, so the static method above is used).
+# Avoiding this branch would require peeling the first iterations of the loops in
+# all kernels, duplicating the loop bodies.
 Base.@propagate_inbounds function multiply_set_or_add_to_node_vars!(u, factor, u_node,
                                                                     set_not_add::Bool,
                                                                     equations,
