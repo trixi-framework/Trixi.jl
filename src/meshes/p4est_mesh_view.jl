@@ -6,12 +6,12 @@
 #! format: noindent
 
 """
-    P4estMeshView{NDIMS, NDIMS_AMBIENT, RealT <: Real, Parent} <: AbstractMesh{NDIMS}
+    P4estMeshView{NDIMS, NDIMS_AMBIENT, RealT <: Real, Parent} <: AbstractTensorProductMesh{NDIMS}
 
 A view on a [`P4estMesh`](@ref).
 """
 mutable struct P4estMeshView{NDIMS, NDIMS_AMBIENT, RealT <: Real, Parent} <:
-               AbstractMesh{NDIMS}
+               AbstractTensorProductMesh{NDIMS}
     const parent::Parent
     const cell_ids::Vector{Int}
     unsaved_changes::Bool
@@ -34,7 +34,6 @@ function P4estMeshView(parent::P4estMesh{NDIMS, NDIMS_AMBIENT, RealT},
                                                                       parent.current_filename)
 end
 
-@inline Base.ndims(::P4estMeshView{NDIMS}) where {NDIMS} = NDIMS
 @inline Base.real(::P4estMeshView{NDIMS, NDIMS_AMBIENT, RealT}) where {NDIMS,
 NDIMS_AMBIENT,
 RealT} = RealT
@@ -297,7 +296,7 @@ end
 
 # Does not save the mesh itself to an HDF5 file. Instead saves important attributes
 # of the mesh, like its size and the type of boundary mapping function.
-# Then, within Trixi2Vtk, the P4estMeshView and its node coordinates are reconstructured from
+# Then, within Trixi2Vtk, the P4estMeshView and its node coordinates are reconstructed from
 # these attributes for plotting purposes
 # | Warning: This overwrites any existing mesh file, either for a mesh view or parent mesh.
 function save_mesh_file(mesh::P4estMeshView, output_directory; system = "",
@@ -330,6 +329,4 @@ function save_mesh_file(mesh::P4estMeshView, output_directory; system = "",
 
     return filename
 end
-
-@inline mpi_parallel(mesh::P4estMeshView) = False()
 end # @muladd

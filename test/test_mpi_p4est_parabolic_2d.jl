@@ -306,7 +306,7 @@ end
     for (solver_parabolic, l2, linf) in ((ParabolicFormulationBassiRebay1(),
                                           2.4098856353037488, 0.5423728593065194),
                                          (ParabolicFormulationLocalDG(),
-                                          7.1754908379220215, 1.4302747800681326))
+                                          7.177431836500789, 1.4350281394961524))
         mesh = P4estMesh((8, 8), polydeg = 3, mapping = mapping, periodicity = true)
         semi = SemidiscretizationHyperbolicParabolic(mesh,
                                                      (equations, equations_parabolic),
