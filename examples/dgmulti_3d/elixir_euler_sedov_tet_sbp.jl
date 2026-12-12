@@ -3,9 +3,6 @@ using OrdinaryDiffEqSSPRK
 # enables the corresponding package extension of StartUpDG.jl.
 using SummationByParts: SummationByParts
 using Trixi
-# SummationByParts.jl provides the nodes of the SBP operators on tetrahedra. Loading it
-# enables the corresponding package extension of StartUpDG.jl.
-using SummationByParts: SummationByParts
 
 ###############################################################################
 # semidiscretization of the compressible Euler equations
@@ -64,20 +61,14 @@ dg = DGMulti(basis,
              surface_integral = SurfaceIntegralWeakForm(surface_flux),
              volume_integral = volume_integral)
 
-# One handle for all boundaries
-entire_boundary(x, tol = 50 * eps()) = true
-is_on_boundary = (; entire_boundary = entire_boundary)
-
 cells_per_dimension = (8, 8, 8)
 mesh = DGMultiMesh(dg, cells_per_dimension;
                    coordinates_min = (-1.0, -1.0, -1.0),
                    coordinates_max = (1.0, 1.0, 1.0),
-                   is_on_boundary)
-
-boundary_conditions = (; entire_boundary = boundary_condition_periodic)
+                   periodicity = true)
 
 semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition, dg;
-                                    boundary_conditions = boundary_conditions)
+                                    boundary_conditions = boundary_condition_periodic)
 
 ###############################################################################
 # ODE solvers, callbacks etc.
