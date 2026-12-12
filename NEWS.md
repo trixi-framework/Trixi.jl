@@ -8,6 +8,12 @@ for human readability.
 ## Changes in the v0.18 lifecycle
 
 #### Added
+- `DGMulti` solvers accept now also a single boundary condition instead of a `NamedTuple` (for
+  hyperbolic and parabolic boundary conditions), which is then applied to all tagged
+  boundaries of the `DGMultiMesh`. Moreover,
+  `boundary_condition_periodic` can be used in a `NamedTuple` of boundary conditions for
+  boundaries that are connected periodically by the mesh (e.g., with
+  `periodicity = (true, false)`); it throws an error if the mesh is not periodic there.
 - Added `BoundaryConditionFarField` for ideal-gas compressible Euler equations.
   It reconstructs the far-field state from characteristic Riemann invariants ([#3525]).
 - Auxiliary variables are now also supported for `DGSEM` on (also statically refined)
