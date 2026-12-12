@@ -94,16 +94,18 @@ function calc_error_norms(func, u, t, analyzer,
                           mesh::Union{P4estMeshParallel{2}, T8codeMeshParallel{2}},
                           equations,
                           initial_condition, dg::DGSEM, cache, cache_analysis)
+    return calc_error_norms(func, trixi_backend(u), u, t, analyzer, mesh, equations,
+                            initial_condition, dg, cache, cache_analysis)
+end
+
+function calc_error_norms(func::Func, ::Nothing, u, t, analyzer,
+                          mesh::Union{P4estMeshParallel{2}, T8codeMeshParallel{2}},
+                          equations,
+                          initial_condition, dg::DGSEM, cache,
+                          cache_analysis) where {Func}
     @unpack vandermonde, weights = analyzer
     @unpack node_coordinates, inverse_jacobian = cache.elements
     @unpack u_local, u_tmp1, x_local, x_tmp1, jacobian_local, jacobian_tmp1 = cache_analysis
-
-    # Calculate error norms on the CPU, to ensure the order of summation is the same.
-    if trixi_backend(u) !== nothing
-        node_coordinates = Array(node_coordinates)
-        inverse_jacobian = Array(inverse_jacobian)
-        u = Array(u)
-    end
 
     # Set up data structures
     l2_error = zero_return_type(func, SVector{nvariables(equations), eltype(u)},
@@ -135,6 +137,18 @@ function calc_error_norms(func, u, t, analyzer,
             volume += weights[i] * weights[j] * abs_jacobian_local_ij
         end
     end
+
+    return reduce_error_norms_mpi(l2_error, linf_error, volume)
+end
+
+# GPU version: first, reduce over the elements of this MPI rank, then over all MPI ranks
+function calc_error_norms(func, backend::Backend, u, t, analyzer,
+                          mesh::Union{P4estMeshParallel{2}, T8codeMeshParallel{2}},
+                          equations,
+                          initial_condition, dg::DGSEM, cache, cache_analysis)
+    l2_error, linf_error, volume = calc_error_norms_local(func, backend, u, t, analyzer,
+                                                          mesh, equations,
+                                                          initial_condition, dg, cache)
 
     return reduce_error_norms_mpi(l2_error, linf_error, volume)
 end
