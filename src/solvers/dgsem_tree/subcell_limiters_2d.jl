@@ -347,8 +347,10 @@ end
             #   Note: The Zalesak limiter has to be computed, even if the state is valid, because the correction is
             #         for each interface, not each node
 
-            Qp = max(0, (var_max[i, j, element] - var) / dt)
-            Qm = min(0, (var_min[i, j, element] - var) / dt)
+            # Admissible increment `Qp` and decrement `Qm` of the variable (distances to the
+            # bounds)
+            Qp = max(0, var_max[i, j, element] - var)
+            Qm = min(0, var_min[i, j, element] - var)
 
             # Calculate Pp and Pm
             # Note: Boundaries of antidiffusive_flux1/2 are constant 0, so they make no difference here.
@@ -370,11 +372,14 @@ end
             Pm = inverse_jacobian * Pm
 
             # Compute blending coefficient avoiding division by zero
-            # (as in paper of [Guermond, Nazarov, Popov, Thomas] (4.8))
-            Qp = abs(Qp) /
-                 (abs(Pp) + eps(typeof(Qp)) * 100 * abs(var_max[i, j, element]))
-            Qm = abs(Qm) /
-                 (abs(Pm) + eps(typeof(Qm)) * 100 * abs(var_max[i, j, element]))
+            # (as in paper of [Guermond, Nazarov, Popov, Tomas] (4.8),
+            # (DOI: https://doi.org/10.1137/17M1149961).
+            # The admissible increment/decrement `Qp`/`Qm` and the antidiffusive updates
+            # `Pp * dt` and `Pm * dt` are changes of the variable within one time step, as
+            # is the small parameter `eps_`.
+            eps_ = eps(typeof(Qp)) * 100 * abs(var_max[i, j, element])
+            Qp = abs(Qp) / (abs(Pp * dt) + eps_)
+            Qm = abs(Qm) / (abs(Pm * dt) + eps_)
 
             # Calculate alpha at nodes
             alpha[i, j, element] = max(alpha[i, j, element], 1 - min(1, Qp, Qm))
@@ -457,7 +462,9 @@ end
             # * Kuzmin et al. (2010). "Failsafe flux limiting and constrained data projections for equations of gas dynamics"
             # Note: The Zalesak limiter has to be computed, even if the state is valid, because the correction is
             #       for each interface, not each node
-            Qm = min(0, (var_min[i, j, element] - var) / dt)
+
+            # Admissible decrement of the variable (distance to the bound)
+            Qm = min(0, var_min[i, j, element] - var)
 
             # Calculate Pm
             # Note: Boundaries of antidiffusive_flux1/2 are constant 0, so they make no difference here.
@@ -475,8 +482,11 @@ end
             Pm = inverse_jacobian * Pm
 
             # Compute blending coefficient avoiding division by zero
-            # (as in paper of [Guermond, Nazarov, Popov, Thomas] (4.8))
-            Qm = abs(Qm) / (abs(Pm) + eps(typeof(Qm)) * 100)
+            # (as in paper of [Guermond, Nazarov, Popov, Tomas] (4.8),
+            # (DOI: https://doi.org/10.1137/17M1149961).
+            # The admissible decrement `Qm` and the antidiffusive update `Pm * dt` are
+            # changes of the variable within one time step.
+            Qm = abs(Qm) / (abs(Pm * dt) + eps(typeof(Qm)) * 100)
 
             # Calculate alpha
             alpha[i, j, element] = max(alpha[i, j, element], 1 - Qm)
