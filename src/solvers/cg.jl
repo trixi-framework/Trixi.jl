@@ -24,12 +24,9 @@ function rhs_hyperbolic!(backend::Nothing, du, u, t, mesh::P4estMesh{2}, equatio
                          cache) where {Source}
     (; dg) = solver
 
-    # Reset du
-    @trixi_timeit timer() "reset ∂u/∂t" begin
-        set_zero!(du, dg, cache)
-    end
-
-    # Calculate volume integral
+    # Calculate volume integral, which overwrites `du`. Thus, `du` does not need to
+    # be reset to zero before (see the interface of volume integrals in
+    # `src/solvers/dg.jl`).
     @trixi_timeit timer() "volume integral" begin
         calc_volume_integral!(backend, du, u, mesh,
                               have_nonconservative_terms(equations), equations,
