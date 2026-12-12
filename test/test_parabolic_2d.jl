@@ -2350,14 +2350,10 @@ end
 
     # The parabolic operator with slip walls is stable, i.e., the eigenvalues of its
     # Jacobian (linearized at the initial condition) have nonpositive real parts.
-    # Imposing the normal velocity twice at the walls (mirrored velocity in the gradient
-    # computation and vanishing normal viscous stress) yields eigenvalues with
-    # max(real(eigenvalues)) ≈ 0.32 * maximum(abs, eigenvalues) for this setup.
     eigenvalues = eigvals(jacobian_ad_forward_parabolic(semi))
     @test maximum(real, eigenvalues) < 1.0e-10 * maximum(abs, eigenvalues)
 
-    # The boundary values do not depend on the parabolic scheme, so the same holds for LDG
-    # (with max(real(eigenvalues)) ≈ 0.1 * maximum(abs, eigenvalues) for the old version).
+    # The same holds for LDG
     semi_ldg = SemidiscretizationHyperbolicParabolic(mesh,
                                                      (equations, equations_parabolic),
                                                      initial_condition, solver;

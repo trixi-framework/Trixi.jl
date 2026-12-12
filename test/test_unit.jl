@@ -1315,9 +1315,6 @@ end
 
     # The parabolic operator with slip walls is stable: The eigenvalues of its Jacobian
     # (linearized at a uniform flow parallel to the walls) have nonpositive real parts.
-    # Constraining the normal velocity both in the `Gradient` stage and by a vanishing
-    # normal viscous stress in the `Divergence` stage yields eigenvalues with large
-    # positive real parts proportional to the viscosity.
     heat_bc = Adiabatic((x, t, equations) -> 0.0)
     boundary_condition = BoundaryConditionNavierStokesWall(Slip(), heat_bc)
     for (euler, NavierStokes, prim, trees_per_dimension, periodicity, polydeg) in ((CompressibleEulerEquations2D(1.4),

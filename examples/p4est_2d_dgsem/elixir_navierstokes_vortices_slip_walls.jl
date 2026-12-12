@@ -15,12 +15,8 @@ using Trixi
 # solution of the incompressible linearized Navier-Stokes equations (Stokes equations).
 # Thus, the kinetic energy decays like exp(-2 nu k^2 t).
 # For small amplitudes A (i.e., small Mach numbers), the compressible solution is close to this solution.
-#
-# Imposing the normal velocity at a slip wall twice (by the velocity in the gradient
-# computation and a vanishing normal viscous stress in the divergence of the viscous fluxes)
-# yields eigenvalues of the parabolic operator with positive real parts proportional to the viscosity.
-# For small viscosities, the inviscid slip wall flux of the hyperbolic part damps (shifts) these modes.
-# However, the full discretization becomes unstable for viscosity-dominated cases, independent of the time step.
+# The large viscosity makes the setup viscosity-dominated, which tests the stability of the
+# parabolic `Slip` boundary condition.
 
 gamma() = 1.4
 prandtl_number() = 0.72
