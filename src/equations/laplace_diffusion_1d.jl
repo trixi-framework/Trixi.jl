@@ -106,8 +106,8 @@ end
                                                                 operator_type::Divergence,
                                                                 equations_parabolic::AbstractLaplaceDiffusion)
     # `flux_inner` is the parabolic flux dotted with `normal`, which need not be a
-    # unit vector (it includes the surface scaling on curvilinear meshes). Thus, the
-    # prescribed normal flux must be scaled by `norm(normal)` as well.
+    # unit vector (it includes the surface scaling on curvilinear meshes).
+    # Thus, the prescribed normal flux must be scaled by `norm(normal)` as well.
     return (boundary_condition.boundary_normal_flux_function(x, t, equations_parabolic) *
             norm(normal))
 end

@@ -495,8 +495,8 @@ end
                                                                                       operator_type::Divergence,
                                                                                       equations::CompressibleNavierStokesDiffusion2D)
     # `flux_inner` is the parabolic flux dotted with `normal`, which need not be a
-    # unit vector (it includes the surface scaling on curvilinear meshes). Thus, the
-    # prescribed normal heat flux must be scaled by `norm(normal)` as well.
+    # unit vector (it includes the surface scaling on curvilinear meshes).
+    # Thus, the prescribed normal heat flux must be scaled by `norm(normal)` as well.
     (; boundary_value_normal_flux_function) = boundary_condition.boundary_condition_heat_flux
     normal_heat_flux = boundary_value_normal_flux_function(x, t, equations) *
                        norm(normal)
@@ -579,21 +579,27 @@ end
     return SVector(w_inner[1], -v1 * w4, -v2 * w4, w4)
 end
 
-# Computes the mirror velocity across a symmetry plane which enforces
-# a tangential velocity that is aligned with the symmetry plane, i.e.,
-# which is normal to the `normal_direction`.
-# See also `boundary_condition_slip_wall` and `rotate_to_x`.
-@inline function velocity_symmetry_plane(normal_direction::AbstractVector, v1, v2)
-    norm_ = norm(normal_direction)
-    normal = normal_direction / norm_
-
-    # Compute alignment of velocity with normal direction
+# Velocity at a `Slip` wall in the `Gradient` stage:
+# The interior velocity without its component in the direction of `normal_direction`.
+# Parabolic boundary conditions return
+#   a) numerical trace (`Gradient` stage) or
+#   b) numerical flux (`Divergence` stage),
+# not an exterior state.
+@inline function velocity_tangential(normal_direction::AbstractVector, v1, v2)
+    normal = normal_direction / norm(normal_direction)
     v_normal = v1 * normal[1] + v2 * normal[2]
 
-    v1_outer = v1 - 2 * v_normal * normal[1]
-    v2_outer = v2 - 2 * v_normal * normal[2]
+    return v1 - v_normal * normal[1], v2 - v_normal * normal[2]
+end
 
-    return v1_outer, v2_outer
+# Component of the parabolic momentum flux `flux_inner[2:3]`
+# (i.e., of the viscous traction dotted with `normal_direction`) normal to the wall.
+@inline function traction_normal(flux_inner, normal_direction::AbstractVector,
+                                 equations::CompressibleNavierStokesDiffusion2D)
+    normal = normal_direction / norm(normal_direction)
+    tau_n = flux_inner[2] * normal[1] + flux_inner[3] * normal[2]
+
+    return tau_n * normal[1], tau_n * normal[2]
 end
 
 # Note: This should be used with `boundary_condition_slip_wall` for the hyperbolic (Euler) part.
@@ -605,11 +611,9 @@ end
                                                                                       t,
                                                                                       operator_type::Gradient,
                                                                                       equations::CompressibleNavierStokesDiffusion2D{GradientVariablesPrimitive})
-    v1_outer, v2_outer = velocity_symmetry_plane(normal,
-                                                 u_inner[2],
-                                                 u_inner[3])
+    v1, v2 = velocity_tangential(normal, u_inner[2], u_inner[3])
 
-    return SVector(u_inner[1], v1_outer, v2_outer, u_inner[4])
+    return SVector(u_inner[1], v1, v2, u_inner[4])
 end
 
 # Note: This should be used with `boundary_condition_slip_wall` for the hyperbolic (Euler) part.
@@ -623,18 +627,20 @@ end
                                                                                       operator_type::Divergence,
                                                                                       equations::CompressibleNavierStokesDiffusion2D)
     # `flux_inner` is the parabolic flux dotted with `normal`, which need not be a
-    # unit vector (it includes the surface scaling on curvilinear meshes). Thus, the
-    # prescribed normal heat flux must be scaled by `norm(normal)` as well.
+    # unit vector (it includes the surface scaling on curvilinear meshes).
+    # Thus, the prescribed normal heat flux must be scaled by `norm(normal)` as well.
     (; boundary_value_normal_flux_function) = boundary_condition.boundary_condition_heat_flux
     normal_heat_flux = boundary_value_normal_flux_function(x, t, equations) *
                        norm(normal)
 
-    # Normal stresses should be 0. This implies also that `normal_energy_flux = normal_heat_flux`.
-    # For details, see Section 4.2 of
+    # The tangential viscous stresses vanish and the normal viscous stress is taken from the
+    # interior, so the normal energy flux is the normal heat flux.
+    # This is the numerical flux corresponding to the exterior states of Section 4.2 of
     # "Entropy stable modal discontinuous Galerkin schemes and wall boundary conditions
     #  for the compressible Navier-Stokes equations" by Chan, Lin, Warburton 2022.
     # DOI: 10.1016/j.jcp.2021.110723
-    return SVector(flux_inner[1], 0, 0, normal_heat_flux)
+    tau_n1, tau_n2 = traction_normal(flux_inner, normal, equations)
+    return SVector(flux_inner[1], tau_n1, tau_n2, normal_heat_flux)
 end
 
 # Note: This should be used with `boundary_condition_slip_wall` for the hyperbolic (Euler) part.
@@ -646,13 +652,15 @@ end
                                                                                       t,
                                                                                       operator_type::Gradient,
                                                                                       equations::CompressibleNavierStokesDiffusion2D{GradientVariablesEntropy})
+    # Replace the velocity in the interior entropy variables by its tangential part, see
+    # `velocity_tangential`; the other entropy variables are taken from the interior.
     negative_rho_inv_p = w_inner[4] # w_4 = -rho / p
     v1 = -w_inner[2] / negative_rho_inv_p
     v2 = -w_inner[3] / negative_rho_inv_p
-    v1_outer, v2_outer = velocity_symmetry_plane(normal, v1, v2)
+    v1_wall, v2_wall = velocity_tangential(normal, v1, v2)
 
-    return SVector(w_inner[1], -v1_outer * negative_rho_inv_p,
-                   -v2_outer * negative_rho_inv_p,
+    return SVector(w_inner[1], -v1_wall * negative_rho_inv_p,
+                   -v2_wall * negative_rho_inv_p,
                    negative_rho_inv_p)
 end
 

@@ -96,6 +96,10 @@ for human readability.
   it previously only checked whether the time step is `NaN`. Results of error-based
   adaptive time stepping without MPI change at round-off level and should be faster
   with multiple threads and default settings ([#3510]).
+- Fixed the parabolic velocity boundary condition `Slip` of
+  `BoundaryConditionNavierStokesWall`, which returned the exterior states of Chan, Lin,
+  Warburton (2022) instead of the numerical boundary trace and flux and was therefore
+  unstable ([#3524]).
 
 #### Deprecated
 

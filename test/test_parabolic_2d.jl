@@ -2487,6 +2487,48 @@ end
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
 end
 
+@testitem "Parabolic2D: elixir_navierstokes_vortices_slip_walls.jl" setup=[
+    Setup,
+    Parabolic2D
+] tags=[:parabolic_part2] begin
+    using LinearAlgebra: eigvals
+
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "p4est_2d_dgsem",
+                                 "elixir_navierstokes_vortices_slip_walls.jl"),
+                        trees_per_dimension=(4, 4), tspan=(0.0, 0.25),
+                        l2=[
+                            0.001967189892319825,
+                            0.00017092264640266807,
+                            0.00029480381171124065,
+                            0.008299576157937007
+                        ],
+                        linf=[
+                            0.0035316934372217057,
+                            0.0003105332691689597,
+                            0.0005791713850256092,
+                            0.016079850647412908
+                        ])
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
+
+    # The parabolic operator with slip walls is stable, i.e., the eigenvalues of its
+    # Jacobian (linearized at the initial condition) have nonpositive real parts.
+    eigenvalues = eigvals(jacobian_ad_forward_parabolic(semi))
+    @test maximum(real, eigenvalues) < 1.0e-10 * maximum(abs, eigenvalues)
+
+    # The same holds for LDG
+    semi_ldg = SemidiscretizationHyperbolicParabolic(mesh,
+                                                     (equations, equations_parabolic),
+                                                     initial_condition, solver;
+                                                     boundary_conditions = (boundary_conditions,
+                                                                            boundary_conditions_parabolic),
+                                                     solver_parabolic = ParabolicFormulationLocalDG())
+    eigenvalues = eigvals(jacobian_ad_forward_parabolic(semi_ldg))
+    @test maximum(real, eigenvalues) < 1.0e-10 * maximum(abs, eigenvalues)
+end
+
 @testitem "Parabolic2D: elixir_navierstokes_freestream_ldg.jl" setup=[Setup, Parabolic2D] tags=[:parabolic_part2] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR, "p4est_2d_dgsem",
                                  "elixir_navierstokes_freestream_ldg.jl"),
