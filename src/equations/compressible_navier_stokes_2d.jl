@@ -495,8 +495,8 @@ end
                                                                                       operator_type::Divergence,
                                                                                       equations::CompressibleNavierStokesDiffusion2D)
     # `flux_inner` is the parabolic flux dotted with `normal`, which need not be a
-    # unit vector (it includes the surface scaling on curvilinear meshes). Thus, the
-    # prescribed normal heat flux must be scaled by `norm(normal)` as well.
+    # unit vector (it includes the surface scaling on curvilinear meshes).
+    # Thus, the prescribed normal heat flux must be scaled by `norm(normal)` as well.
     (; boundary_value_normal_flux_function) = boundary_condition.boundary_condition_heat_flux
     normal_heat_flux = boundary_value_normal_flux_function(x, t, equations) *
                        norm(normal)
@@ -581,7 +581,7 @@ end
 
 # Velocity at a `Slip` wall in the `Gradient` stage:
 # The interior velocity without its component in the direction of `normal_direction`.
-# Parabolic boundary conditions return 
+# Parabolic boundary conditions return
 #   a) numerical trace (`Gradient` stage) or
 #   b) numerical flux (`Divergence` stage),
 # not an exterior state.
@@ -627,15 +627,15 @@ end
                                                                                       operator_type::Divergence,
                                                                                       equations::CompressibleNavierStokesDiffusion2D)
     # `flux_inner` is the parabolic flux dotted with `normal`, which need not be a
-    # unit vector (it includes the surface scaling on curvilinear meshes). Thus, the
-    # prescribed normal heat flux must be scaled by `norm(normal)` as well.
+    # unit vector (it includes the surface scaling on curvilinear meshes).
+    # Thus, the prescribed normal heat flux must be scaled by `norm(normal)` as well.
     (; boundary_value_normal_flux_function) = boundary_condition.boundary_condition_heat_flux
     normal_heat_flux = boundary_value_normal_flux_function(x, t, equations) *
                        norm(normal)
 
     # The tangential viscous stresses vanish and the normal viscous stress is taken from the
-    # interior, so the normal energy flux is the normal heat flux. This is the numerical
-    # flux corresponding to the exterior states of Section 4.2 of
+    # interior, so the normal energy flux is the normal heat flux.
+    # This is the numerical flux corresponding to the exterior states of Section 4.2 of
     # "Entropy stable modal discontinuous Galerkin schemes and wall boundary conditions
     #  for the compressible Navier-Stokes equations" by Chan, Lin, Warburton 2022.
     # DOI: 10.1016/j.jcp.2021.110723
