@@ -616,11 +616,12 @@ end
     return SVector(w_inner[1], -v1 * w5, -v2 * w5, -v3 * w5, w5)
 end
 
-# Velocity at a `Slip` wall in the `Gradient` stage: The interior velocity without its
-# component in the direction of `normal_direction`.
-# Parabolic boundary conditions return the numerical trace (`Gradient` stage) or flux
-# (`Divergence` stage), not an exterior state. This is the average of the interior velocity
-# and the exterior (mirrored) velocity of Section 4.2 of Chan, Lin, Warburton (2022).
+# Velocity at a `Slip` wall in the `Gradient` stage:
+# The interior velocity without its component in the direction of `normal_direction`.
+# Parabolic boundary conditions return 
+#   a) numerical trace (`Gradient` stage) or
+#   b) numerical flux (`Divergence` stage),
+# not an exterior state.
 @inline function velocity_tangential(normal_direction::AbstractVector, v1, v2, v3)
     normal = normal_direction / norm(normal_direction)
     v_normal = v1 * normal[1] + v2 * normal[2] + v3 * normal[3]

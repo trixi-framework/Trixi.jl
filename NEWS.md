@@ -93,7 +93,7 @@ for human readability.
 - Fixed the parabolic velocity boundary condition `Slip` of
   `BoundaryConditionNavierStokesWall`, which returned the exterior states of Chan, Lin,
   Warburton (2022) instead of the numerical boundary trace and flux and was therefore
-  unstable. Results of simulations with `Slip` walls change ([#3524]).
+  unstable ([#3524]).
 
 #### Deprecated
 
