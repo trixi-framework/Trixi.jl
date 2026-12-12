@@ -184,7 +184,8 @@ function rhs_parabolic!(backend::Nothing, du, u, t, mesh::P4estMesh{2},
 
     # Calculate boundary fluxes, which contain the Neumann data
     @trixi_timeit timer() "boundary flux" begin
-        calc_boundary_flux_divergence!(cache, t, boundary_conditions_parabolic, mesh,
+        calc_boundary_flux_divergence!(cache, u_transformed, t,
+                                       boundary_conditions_parabolic, mesh,
                                        equations_parabolic, dg.surface_integral, dg)
     end
 
@@ -256,7 +257,8 @@ function calc_gradient!(backend::Nothing, gradients, u_transformed, t,
 
     # Calculate the jumps u^* - u of the gradient variables at the boundaries
     @trixi_timeit timer() "boundary flux" begin
-        calc_boundary_flux_gradient!(cache, t, boundary_conditions_parabolic, mesh,
+        calc_boundary_flux_gradient!(cache, u_transformed, t,
+                                     boundary_conditions_parabolic, mesh,
                                      equations_parabolic, dg.surface_integral, dg)
         calc_boundary_jump_gradient!(cache, mesh, equations_parabolic, solver)
     end
