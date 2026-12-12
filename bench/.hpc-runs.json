@@ -1,0 +1,7 @@
+{
+  "10376/168955/GPU 1.10 PID": {
+    "verdict": "success",
+    "summary": "Benchmark suite GPU 1.10 PID.\n\n| Measurement | Current | Baseline | Unit | Ratio | Status |\n| --- | --- | --- | --- | --- | --- |\n| taylor_green_vortex/gpus=2 | 9.112296352952887e-10 | unavailable | s | unavailable | no baseline |\n\nBaseline commit none, initial measurement.\n\nMeasured commit a86977aa32c6f896f71bb960e0736ed5a9c3220e, benchmark result success.\n\nWarning threshold 120%, failure threshold 200%.\n",
+    "warnings": 0
+  }
+}
