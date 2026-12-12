@@ -18,5 +18,10 @@
     "verdict": "success",
     "summary": "Benchmark suite Threads 1.10 PID.\n\n| Measurement | Current | Baseline | Unit | Ratio | Status |\n| --- | --- | --- | --- | --- | --- |\n| euler_source_terms/threads=1 | 5.52849599647522e-08 | unavailable | s | unavailable | no baseline |\n| euler_source_terms/threads=192 | 3.221774927187106e-07 | unavailable | s | unavailable | no baseline |\n| euler_source_terms/threads=24 | 1.5500122522498547e-07 | unavailable | s | unavailable | no baseline |\n| euler_source_terms/threads=48 | 1.6328146470926575e-07 | unavailable | s | unavailable | no baseline |\n| euler_source_terms/threads=8 | 1.4745263765590398e-07 | unavailable | s | unavailable | no baseline |\n| euler_source_terms/threads=96 | 2.1172523327756004e-07 | unavailable | s | unavailable | no baseline |\n\nBaseline commit none, initial measurement.\n\nMeasured commit a86977aa32c6f896f71bb960e0736ed5a9c3220e, benchmark result success.\n\nWarning threshold 130%, failure threshold 200%.\n",
     "warnings": 0
+  },
+  "10376/168955/Threads 1.13 PID": {
+    "verdict": "success",
+    "summary": "Benchmark suite Threads 1.13 PID.\n\n| Measurement | Current | Baseline | Unit | Ratio | Status |\n| --- | --- | --- | --- | --- | --- |\n| euler_source_terms/threads=1 | 5.738416102091473e-08 | unavailable | s | unavailable | no baseline |\n| euler_source_terms/threads=192 | 3.302847133704794e-07 | unavailable | s | unavailable | no baseline |\n| euler_source_terms/threads=24 | 1.538351321387229e-07 | unavailable | s | unavailable | no baseline |\n| euler_source_terms/threads=48 | 1.6282784986831684e-07 | unavailable | s | unavailable | no baseline |\n| euler_source_terms/threads=8 | 1.449154637554499e-07 | unavailable | s | unavailable | no baseline |\n| euler_source_terms/threads=96 | 2.0558873302944322e-07 | unavailable | s | unavailable | no baseline |\n\nBaseline commit none, initial measurement.\n\nMeasured commit a86977aa32c6f896f71bb960e0736ed5a9c3220e, benchmark result success.\n\nWarning threshold 130%, failure threshold 200%.\n",
+    "warnings": 0
   }
 }
