@@ -36,7 +36,7 @@ for human readability.
   including shock capturing with `VolumeIntegralShockCapturingHG` and
   `IndicatorHennemannGassner`. The SBP nodes on tetrahedra are provided by
   SummationByParts.jl, which needs to be loaded (`using SummationByParts`) before
-  creating the solver.
+  creating the solver ([#3465])
 - Add `@inbounds` statements and their correct propagation through
   `Base.@propagate_inbounds` for the `BlockFV` solver, together with
   explicit bounds checks before assuming inbounds access ([#3476]).
