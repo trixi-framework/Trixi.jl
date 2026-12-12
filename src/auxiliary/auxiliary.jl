@@ -236,6 +236,8 @@ get_name(::Val{x}) where {x} = string(x)
 
 """
     @threaded for ... end
+    @threaded reduction=(op, var) for ... end
+    @threaded reduction=((op1, var1), (op2, var2), ...) for ... end
 
 Semantically the same as `Threads.@threads` when iterating over a `AbstractUnitRange`
 but without guarantee that the underlying implementation uses `Threads.@threads`
@@ -243,6 +245,15 @@ or works for more general `for` loops.
 In particular, there may be an additional check whether only one thread is used
 to reduce the overhead of serial execution or the underlying threading capabilities
 might be provided by other packages such as [Polyester.jl](https://github.com/JuliaSIMD/Polyester.jl).
+The implementation is selected by the threading backend, see
+[`Trixi.set_threading_backend!`](@ref).
+
+With `reduction = (op, var)`, the loop body may update the local variable `var` with
+the reduction operator `op` (one of `+`, `*`, `max`, `min`), e.g., `var = max(var, x)`
+or `var += x`. Each task starts from the neutral element of `op` and the partial results
+are combined with the value of `var` before the loop. The order in which the partial
+results are combined is unspecified. Use a tuple of `(op, var)` tuples to reduce several
+variables at once. With the `:polyester` backend, `var` must be `isbits`.
 
 !!! warn
     This macro does not necessarily work for general `for` loops. For example,
@@ -284,6 +295,144 @@ macro threaded(expr)
     # Use `esc(quote ... end)` for nested macro calls as suggested in
     # https://github.com/JuliaLang/julia/issues/23221
     return esc(expr)
+end
+
+macro threaded(reduction_expr, loop)
+    ops, vars = _threaded_parse_reduction(reduction_expr)
+    if !(loop isa Expr && loop.head === :for)
+        throw(ArgumentError("`@threaded reduction=...` expects a `for` loop"))
+    end
+
+    expr = @static if _PREFERENCE_THREADING === :polyester
+        quote
+            $Trixi.@batch $(reduction_expr) $(loop)
+        end
+    elseif _PREFERENCE_THREADING === :static ||
+           _PREFERENCE_THREADING === :kernelabstractions
+        quote
+            let
+                if $Threads.nthreads() == 1
+                    $(loop)
+                else
+                    $(_threaded_reduction_static(ops, vars, loop))
+                end
+            end
+        end
+    elseif _PREFERENCE_THREADING === :serial
+        quote
+            $(loop)
+        end
+    end
+    return esc(expr)
+end
+
+# Parse `reduction = (op, var)` or `reduction = ((op1, var1), (op2, var2), ...)`
+# as used by `@batch` from Polyester.jl and return the operators and variables.
+function _threaded_parse_reduction(reduction_expr)
+    if !(reduction_expr isa Expr && reduction_expr.head === :(=) &&
+         reduction_expr.args[1] === :reduction)
+        throw(ArgumentError("`@threaded` expects `reduction = (op, var)` before the loop, " *
+                            "got `$(reduction_expr)`"))
+    end
+    spec = reduction_expr.args[2]
+    if !(spec isa Expr && spec.head === :tuple)
+        throw(ArgumentError("invalid reduction specification `$(spec)`"))
+    end
+    pairs = all(x -> x isa Expr && x.head === :tuple, spec.args) ? spec.args : (spec,)
+
+    ops = Symbol[]
+    vars = Symbol[]
+    for pair in pairs
+        if !(length(pair.args) == 2 && pair.args[1] in (:+, :*, :max, :min) &&
+             pair.args[2] isa Symbol)
+            throw(ArgumentError("invalid reduction `$(pair)`, expected `(op, var)` " *
+                                "with `op` one of `+`, `*`, `max`, `min`"))
+        end
+        push!(ops, pair.args[1])
+        push!(vars, pair.args[2])
+    end
+    return ops, vars
+end
+
+# Neutral elements of the supported reduction operators, matching the ones used by
+# Polyester.jl so that the threading backends behave consistently (e.g., for integers).
+# Inside Trixi.jl, `max` and `min` refer to `Trixi.max` and `Trixi.min`, while code
+# outside of Trixi.jl uses the versions from `Base`, so we support both.
+_threaded_reduction_neutral(::typeof(+), x) = zero(x)
+_threaded_reduction_neutral(::typeof(*), x) = one(x)
+function _threaded_reduction_neutral(::Union{typeof(max), typeof(Base.max)}, x)
+    return typemin(typeof(x))
+end
+function _threaded_reduction_neutral(::Union{typeof(min), typeof(Base.min)}, x)
+    return typemax(typeof(x))
+end
+
+# Build a reduction loop based on `Threads.@threads :static`. The iterations are split
+# into one contiguous chunk per thread. Each chunk works on its own copies of the
+# reduction variables, starting from the neutral elements, and stores its partial results
+# in a vector. Afterwards, the partial results are combined with the initial values.
+# The reduction variables are shadowed by `let` inside the threaded loop so that the
+# closure created by `Threads.@threads` neither reads nor assigns them, which would
+# box them and make the code type-unstable.
+function _threaded_reduction_static(ops, vars, loop)
+    loop_spec, body = loop.args
+    if !(loop_spec isa Expr && loop_spec.head === :(=))
+        throw(ArgumentError("`@threaded reduction=...` supports only loops of the form " *
+                            "`for x in iter`"))
+    end
+    loop_var, iter = loop_spec.args
+
+    iter_ = gensym("iter")
+    n = gensym("n")
+    nchunks = gensym("nchunks")
+    chunk = gensym("chunk")
+    k = gensym("k")
+    first_index = gensym("first_index")
+    last_index = gensym("last_index")
+    neutrals = [gensym(string("neutral_", var)) for var in vars]
+    partials = [gensym(string("partials_", var)) for var in vars]
+
+    init = Expr(:block)
+    for (op, var, neutral, partial) in zip(ops, vars, neutrals, partials)
+        push!(init.args,
+              :($neutral = $Trixi._threaded_reduction_neutral($op, $var)),
+              :($partial = Vector{typeof($neutral)}(undef, $nchunks)))
+    end
+
+    shadow = Expr(:block,
+                  [:($var = $neutral) for (var, neutral) in zip(vars, neutrals)]...)
+    store = Expr(:block,
+                 [:($partial[$chunk] = $var) for (var, partial) in zip(vars, partials)]...)
+    combine = Expr(:block)
+    for (op, var, partial) in zip(ops, vars, partials)
+        push!(combine.args,
+              :(for $k in 1:($nchunks)
+                    $var = $op($var, $partial[$k])
+                end))
+    end
+
+    chunk_loop = quote
+        $first_index = firstindex($iter_) + div(($chunk - 1) * $n, $nchunks)
+        $last_index = firstindex($iter_) + div($chunk * $n, $nchunks) - 1
+        for $loop_var in view($iter_, ($first_index):($last_index))
+            $body
+        end
+        $store
+    end
+    # Interpolating the bindings into `let $shadow` does not create a valid `let`
+    # expression, so we build it directly.
+    shadowed_chunk_loop = Expr(:let, shadow, chunk_loop)
+
+    return quote
+        $iter_ = $iter
+        $n = length($iter_)
+        $nchunks = min($Threads.nthreads(), $n)
+        $init
+        $Threads.@threads :static for $chunk in 1:($nchunks)
+            $shadowed_chunk_loop
+        end
+        $combine
+    end
 end
 
 """
