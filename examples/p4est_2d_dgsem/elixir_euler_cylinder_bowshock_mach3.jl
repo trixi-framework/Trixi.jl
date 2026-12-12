@@ -17,6 +17,7 @@ using OrdinaryDiffEqSSPRK
 # - G. Oblapenko and M. Torrilhon (2025)
 #   Entropy-conservative high-order methods for high-enthalpy gas flows.
 #   Computers & Fluids, 2025.
+#   [arXiv: 2403.16882](https://arxiv.org/abs/2403.16882)
 #   [DOI: 10.1016/j.compfluid.2025.106640](https://doi.org/10.1016/j.compfluid.2025.106640)
 #
 # The mapping produces the following geometry & shock (indicated by the asterisks `* `):
@@ -32,10 +33,10 @@ using OrdinaryDiffEqSSPRK
 #        _           *          s
 #       n           *           |
 #      e           *            |
-#     g         Shock          . 
-#     |          *           . 
+#     g         Shock          .
+#     |          *           .
 #    |          *          .  <- x_pos
-#   |          *          .    
+#   |          *          .
 #  |          *         .  (Cylinder)
 #  |_______y_neg_______.
 function mapping_cylinder_shock_fitted(xi_, eta_,
@@ -91,16 +92,14 @@ end
                                                       surface_flux_function,
                                                       equations::CompressibleEulerEquations2D)
     u_boundary = initial_condition_mach3_flow(x, t, equations)
-    flux = Trixi.flux(u_boundary, normal_direction, equations)
-
-    return flux
+    return flux(u_boundary, normal_direction, equations)
 end
 
 # For physical significance of boundary conditions, see sketch at `mapping_cylinder_shock_fitted`
-boundary_conditions = Dict(:x_neg => boundary_condition_supersonic_inflow, # Supersonic inflow
-                           :y_neg => boundary_condition_slip_wall, # Induce symmetry by slip wall
-                           :y_pos => boundary_condition_do_nothing, # Free outflow 
-                           :x_pos => boundary_condition_slip_wall) # Cylinder
+boundary_conditions = (; x_neg = boundary_condition_supersonic_inflow, # Supersonic inflow
+                       y_neg = boundary_condition_slip_wall, # Induce symmetry by slip wall
+                       y_pos = boundary_condition_do_nothing, # Free outflow
+                       x_pos = boundary_condition_slip_wall) # Cylinder
 
 ###############################################################################
 # Equations, mesh and solver
@@ -129,7 +128,7 @@ solver = DGSEM(polydeg = polydeg, surface_flux = surface_flux,
 trees_per_dimension = (25, 25)
 
 cylinder_radius = 0.5
-# Follow from a-priori known shock shape, originally for first qaudrant,
+# Follow from a-priori known shock shape, originally for first quadrant,
 # here transformed to second quadrant, see `mapping_cylinder_shock_fitted`.
 spline_points = [1.32, 1.05, 2.25]
 cylinder_mapping = (xi, eta) -> mapping_cylinder_shock_fitted(xi, eta,
@@ -144,8 +143,7 @@ mesh = P4estMesh(trees_per_dimension,
 solver = DGSEM(polydeg = polydeg, surface_flux = surface_flux,
                volume_integral = volume_integral)
 
-semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition_mach3_flow,
-                                    solver,
+semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition_mach3_flow, solver;
                                     boundary_conditions = boundary_conditions)
 
 ###############################################################################
@@ -184,6 +182,6 @@ stage_limiter! = PositivityPreservingLimiterZhangShu(thresholds = (5.0e-6, 5.0e-
 ###############################################################################
 # Run the simulation
 
-sol = solve(ode, SSPRK33(stage_limiter! = stage_limiter!, thread = Trixi.True());
+sol = solve(ode, SSPRK33(; stage_limiter! = stage_limiter!, thread = Trixi.Threaded());
             dt = 1.6e-5, # Fixed timestep works decent here
             ode_default_options()..., callback = callbacks);

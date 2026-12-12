@@ -9,7 +9,8 @@ mu = 1e-3 # equivalent to Re = 1000
 
 equations = CompressibleEulerEquations2D(1.4)
 equations_parabolic = CompressibleNavierStokesDiffusion2D(equations, mu = mu,
-                                                          Prandtl = prandtl_number())
+                                                          Prandtl = prandtl_number(),
+                                                          gradient_variables = GradientVariablesPrimitive())
 
 # Flow in y-direction to test the symmetry BCs at the left and right boundaries
 function initial_condition_freestream(x, t, equations)
@@ -28,13 +29,12 @@ solver = DGSEM(polydeg = 3, surface_flux = flux_hlle)
 coordinates_min = (0.0, 0.0)
 coordinates_max = (1.0, 1.0)
 trees_per_dimension = (4, 4)
-mesh = P4estMesh(trees_per_dimension,
-                 polydeg = 1, initial_refinement_level = 0,
+mesh = P4estMesh(trees_per_dimension, polydeg = 1,
                  coordinates_min = coordinates_min, coordinates_max = coordinates_max,
                  periodicity = (false, true))
 
-boundary_conditions = Dict(:x_neg => boundary_condition_slip_wall,
-                           :x_pos => boundary_condition_slip_wall)
+boundary_conditions = (; x_neg = boundary_condition_slip_wall,
+                       x_pos = boundary_condition_slip_wall)
 
 # The "Slip" boundary condition rotates all velocities into tangential direction
 # and thus acts as a symmetry plane.
@@ -43,8 +43,8 @@ heat_bc = Adiabatic((x, t, equations_parabolic) -> zero(eltype(x)))
 boundary_condition_y = BoundaryConditionNavierStokesWall(velocity_bc,
                                                          heat_bc)
 
-boundary_conditions_parabolic = Dict(:x_neg => boundary_condition_y,
-                                     :x_pos => boundary_condition_y)
+boundary_conditions_parabolic = (; x_neg = boundary_condition_y,
+                                 x_pos = boundary_condition_y)
 
 semi = SemidiscretizationHyperbolicParabolic(mesh, (equations, equations_parabolic),
                                              initial_condition, solver;
@@ -72,6 +72,7 @@ callbacks = CallbackSet(summary_callback,
 
 ###############################################################################
 
-sol = solve(ode, CarpenterKennedy2N54(williamson_condition = false);
-            dt = 1.0, # solve needs some value here but it will be overwritten by the stepsize_callback
+sol = solve(ode,
+            CarpenterKennedy2N54(williamson_condition = false, thread = Trixi.Threaded());
+            dt = 1, # solve needs some value here but it will be overwritten by the stepsize_callback
             ode_default_options()..., callback = callbacks);

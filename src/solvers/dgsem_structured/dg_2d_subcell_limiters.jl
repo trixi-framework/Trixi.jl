@@ -10,8 +10,8 @@
 #
 # See also `flux_differencing_kernel!`.
 @inline function calcflux_fhat!(fhat1_L, fhat1_R, fhat2_L, fhat2_R, u,
-                                mesh::Union{StructuredMesh{2}, P4estMesh{2}},
-                                nonconservative_terms::False, equations,
+                                ::Type{<:Union{StructuredMesh{2}, P4estMesh{2}}},
+                                have_nonconservative_terms::False, equations,
                                 volume_flux, dg::DGSEM, element, cache)
     (; contravariant_vectors) = cache.elements
     (; weights, derivative_split) = dg.basis
@@ -26,7 +26,7 @@
 
     # To use the symmetry of the `volume_flux`, the split form volume flux is precalculated
     # like in `calc_volume_integral!` for the `VolumeIntegralFluxDifferencing`
-    # and saved in in `flux_temp`.
+    # and saved in `flux_temp`.
 
     # Split form volume flux in orientation 1: x direction
     flux_temp .= zero(eltype(flux_temp))
@@ -60,14 +60,11 @@
     end
 
     # FV-form flux `fhat` in x direction
-    fhat1_L[:, 1, :] .= zero(eltype(fhat1_L))
-    fhat1_L[:, nnodes(dg) + 1, :] .= zero(eltype(fhat1_L))
-    fhat1_R[:, 1, :] .= zero(eltype(fhat1_R))
-    fhat1_R[:, nnodes(dg) + 1, :] .= zero(eltype(fhat1_R))
-
-    for j in eachnode(dg), i in 1:(nnodes(dg) - 1), v in eachvariable(equations)
-        fhat1_L[v, i + 1, j] = fhat1_L[v, i, j] + weights[i] * flux_temp[v, i, j]
-        fhat1_R[v, i + 1, j] = fhat1_L[v, i + 1, j]
+    for j in eachnode(dg), i in 1:(nnodes(dg) - 1)
+        for v in eachvariable(equations)
+            fhat1_L[v, i + 1, j] = fhat1_L[v, i, j] + weights[i] * flux_temp[v, i, j]
+            fhat1_R[v, i + 1, j] = fhat1_L[v, i + 1, j]
+        end
     end
 
     # Split form volume flux in orientation 2: y direction
@@ -96,14 +93,11 @@
     end
 
     # FV-form flux `fhat` in y direction
-    fhat2_L[:, :, 1] .= zero(eltype(fhat2_L))
-    fhat2_L[:, :, nnodes(dg) + 1] .= zero(eltype(fhat2_L))
-    fhat2_R[:, :, 1] .= zero(eltype(fhat2_R))
-    fhat2_R[:, :, nnodes(dg) + 1] .= zero(eltype(fhat2_R))
-
-    for j in 1:(nnodes(dg) - 1), i in eachnode(dg), v in eachvariable(equations)
-        fhat2_L[v, i, j + 1] = fhat2_L[v, i, j] + weights[j] * flux_temp[v, i, j]
-        fhat2_R[v, i, j + 1] = fhat2_L[v, i, j + 1]
+    for j in 1:(nnodes(dg) - 1), i in eachnode(dg)
+        for v in eachvariable(equations)
+            fhat2_L[v, i, j + 1] = fhat2_L[v, i, j] + weights[j] * flux_temp[v, i, j]
+            fhat2_R[v, i, j + 1] = fhat2_L[v, i, j + 1]
+        end
     end
 
     return nothing
@@ -117,12 +111,13 @@ end
 # The calculation of the non-conservative staggered "fluxes" requires non-conservative
 # terms that can be written as a product of local and a symmetric contributions. See, e.g.,
 #
-# - Rueda-Ramírez, Gassner (2023). A Flux-Differencing Formula for Split-Form Summation By Parts
-#   Discretizations of Non-Conservative Systems. https://arxiv.org/pdf/2211.14009.pdf.
+# - Rueda-Ramírez, Gassner (2024). A Flux-Differencing Formula for Split-Form Summation By Parts
+#   Discretizations of Non-Conservative Systems. https://arxiv.org/abs/2211.14009
+#   (DOI: https://doi.org/10.1016/j.jcp.2023.112607).
 #
 @inline function calcflux_fhat!(fhat1_L, fhat1_R, fhat2_L, fhat2_R, u,
-                                mesh::Union{StructuredMesh{2}, P4estMesh{2}},
-                                nonconservative_terms::True, equations,
+                                ::Type{<:Union{StructuredMesh{2}, P4estMesh{2}}},
+                                have_nonconservative_terms::True, equations,
                                 volume_flux::Tuple{F_CONS, F_NONCONS}, dg::DGSEM,
                                 element,
                                 cache) where {
@@ -151,7 +146,7 @@ end
 
     # To use the symmetry of the `volume_flux`, the split form volume flux is precalculated
     # like in `calc_volume_integral!` for the `VolumeIntegralFluxDifferencing`
-    # and saved in in `flux_temp`.
+    # and saved in `flux_temp`.
 
     # Split form volume flux in orientation 1: x direction
     flux_temp .= zero(eltype(flux_temp))
@@ -198,11 +193,6 @@ end
     end
 
     # FV-form flux `fhat` in x direction
-    fhat1_L[:, 1, :] .= zero(eltype(fhat1_L))
-    fhat1_L[:, nnodes(dg) + 1, :] .= zero(eltype(fhat1_L))
-    fhat1_R[:, 1, :] .= zero(eltype(fhat1_R))
-    fhat1_R[:, nnodes(dg) + 1, :] .= zero(eltype(fhat1_R))
-
     fhat_temp[:, 1, :] .= zero(eltype(fhat1_L))
     fhat_noncons_temp[:, :, 1, :] .= zero(eltype(fhat1_L))
 
@@ -281,11 +271,6 @@ end
     end
 
     # FV-form flux `fhat` in y direction
-    fhat2_L[:, :, 1] .= zero(eltype(fhat2_L))
-    fhat2_L[:, :, nnodes(dg) + 1] .= zero(eltype(fhat2_L))
-    fhat2_R[:, :, 1] .= zero(eltype(fhat2_R))
-    fhat2_R[:, :, nnodes(dg) + 1] .= zero(eltype(fhat2_R))
-
     fhat_temp[:, :, 1] .= zero(eltype(fhat1_L))
     fhat_noncons_temp[:, :, :, 1] .= zero(eltype(fhat1_L))
 
@@ -335,8 +320,8 @@ end
 # The calculation of the non-conservative staggered "fluxes" requires non-conservative
 # terms that can be written as a product of local and jump contributions.
 @inline function calcflux_fhat!(fhat1_L, fhat1_R, fhat2_L, fhat2_R, u,
-                                mesh::Union{StructuredMesh{2}, P4estMesh{2}},
-                                nonconservative_terms::True, equations,
+                                ::Type{<:Union{StructuredMesh{2}, P4estMesh{2}}},
+                                have_nonconservative_terms::True, equations,
                                 volume_flux::Tuple{F_CONS, F_NONCONS}, dg::DGSEM,
                                 element,
                                 cache) where {
@@ -365,7 +350,7 @@ end
 
     # To use the symmetry of the `volume_flux`, the split form volume flux is precalculated
     # like in `calc_volume_integral!` for the `VolumeIntegralFluxDifferencing`
-    # and saved in in `flux_temp`.
+    # and saved in `flux_temp`.
 
     # Split form volume flux in orientation 1: x direction
     flux_temp .= zero(eltype(flux_temp))
@@ -396,7 +381,8 @@ end
                                        equations, dg, ii, j)
             for noncons in 1:n_nonconservative_terms(volume_flux_noncons)
                 # We multiply by 0.5 because that is done in other parts of Trixi
-                flux1_noncons = volume_flux_noncons(u_node, u_node_ii, Ja1_avg,
+                flux1_noncons = volume_flux_noncons(u_node, u_node_ii,
+                                                    Ja1_node, Ja1_node_ii,
                                                     equations,
                                                     NonConservativeJump(), noncons)
                 multiply_add_to_node_vars!(flux_noncons_temp,
@@ -412,11 +398,6 @@ end
     end
 
     # FV-form flux `fhat` in x direction
-    fhat1_L[:, 1, :] .= zero(eltype(fhat1_L))
-    fhat1_L[:, nnodes(dg) + 1, :] .= zero(eltype(fhat1_L))
-    fhat1_R[:, 1, :] .= zero(eltype(fhat1_R))
-    fhat1_R[:, nnodes(dg) + 1, :] .= zero(eltype(fhat1_R))
-
     fhat_temp[:, 1, :] .= zero(eltype(fhat1_L))
     fhat_noncons_temp[:, :, 1, :] .= zero(eltype(fhat1_L))
 
@@ -464,10 +445,10 @@ end
             u_i = get_node_vars(u, equations, dg, i, j, element)
             Ja1_node_i = get_contravariant_vector(1, contravariant_vectors, i, j,
                                                   element)
-            Ja1_avg = 0.5f0 * (Ja1_node_0 + Ja1_node_i)
 
             for noncons in 1:n_nonconservative_terms(volume_flux_noncons)
-                phi_jump = volume_flux_noncons(u_0, u_i, Ja1_avg, equations,
+                phi_jump = volume_flux_noncons(u_0, u_i, Ja1_node_0, Ja1_node_i,
+                                               equations,
                                                NonConservativeJump(), noncons)
 
                 for v in eachvariable(equations)
@@ -480,10 +461,9 @@ end
         u_N = get_node_vars(u, equations, dg, nnodes(dg), j, element)
         Ja1_node_N = get_contravariant_vector(1, contravariant_vectors, nnodes(dg), j,
                                               element)
-        Ja1_avg = 0.5f0 * (Ja1_node_0 + Ja1_node_N)
 
         for noncons in 1:n_nonconservative_terms(volume_flux_noncons)
-            phi_jump = volume_flux_noncons(u_0, u_N, Ja1_avg, equations,
+            phi_jump = volume_flux_noncons(u_0, u_N, Ja1_node_0, Ja1_node_N, equations,
                                            NonConservativeJump(), noncons)
 
             for v in eachvariable(equations)
@@ -518,7 +498,8 @@ end
                                        equations, dg, i, jj)
             for noncons in 1:n_nonconservative_terms(volume_flux_noncons)
                 # We multiply by 0.5 because that is done in other parts of Trixi
-                flux2_noncons = volume_flux_noncons(u_node, u_node_jj, Ja2_avg,
+                flux2_noncons = volume_flux_noncons(u_node, u_node_jj,
+                                                    Ja2_node, Ja2_node_jj,
                                                     equations,
                                                     NonConservativeJump(), noncons)
                 multiply_add_to_node_vars!(flux_noncons_temp,
@@ -534,11 +515,6 @@ end
     end
 
     # FV-form flux `fhat` in y direction
-    fhat2_L[:, :, 1] .= zero(eltype(fhat2_L))
-    fhat2_L[:, :, nnodes(dg) + 1] .= zero(eltype(fhat2_L))
-    fhat2_R[:, :, 1] .= zero(eltype(fhat2_R))
-    fhat2_R[:, :, nnodes(dg) + 1] .= zero(eltype(fhat2_R))
-
     fhat_temp[:, :, 1] .= zero(eltype(fhat1_L))
     fhat_noncons_temp[:, :, :, 1] .= zero(eltype(fhat1_L))
 
@@ -586,10 +562,10 @@ end
             u_j = get_node_vars(u, equations, dg, i, j, element)
             Ja2_node_j = get_contravariant_vector(2, contravariant_vectors, i, j,
                                                   element)
-            Ja2_avg = 0.5f0 * (Ja2_node_0 + Ja2_node_j)
 
             for noncons in 1:n_nonconservative_terms(volume_flux_noncons)
-                phi_jump = volume_flux_noncons(u_0, u_j, Ja2_avg, equations,
+                phi_jump = volume_flux_noncons(u_0, u_j, Ja2_node_0, Ja2_node_j,
+                                               equations,
                                                NonConservativeJump(), noncons)
 
                 for v in eachvariable(equations)
@@ -602,10 +578,10 @@ end
         u_N = get_node_vars(u, equations, dg, i, nnodes(dg), element)
         Ja2_node_N = get_contravariant_vector(2, contravariant_vectors, i, nnodes(dg),
                                               element)
-        Ja2_avg = 0.5f0 * (Ja2_node_0 + Ja2_node_N)
 
         for noncons in 1:n_nonconservative_terms(volume_flux_noncons)
-            phi_jump = volume_flux_noncons(u_0, u_N, Ja2_avg, equations,
+            phi_jump = volume_flux_noncons(u_0, u_N, Ja2_node_0, Ja2_node_N,
+                                           equations,
                                            NonConservativeJump(), noncons)
 
             for v in eachvariable(equations)

@@ -36,7 +36,7 @@ cells_per_dimension = (32, 64)
 # In the `StepsizeCallback`, though, the less diffusive `max_abs_speeds` is employed which is consistent with `max_abs_speed`.
 # Thus, we exchanged in PR#2458 the default wave speed used in the LLF flux to `max_abs_speed`.
 # To ensure that every example still runs we specify explicitly `FluxLaxFriedrichs(max_abs_speed_naive)`.
-# We remark, however, that the now default `max_abs_speed` is in general recommended due to compliance with the 
+# We remark, however, that the now default `max_abs_speed` is in general recommended due to compliance with the
 # `StepsizeCallback` (CFL-Condition) and less diffusion.
 surface_flux = (FluxLaxFriedrichs(max_abs_speed_naive), flux_nonconservative_powell)
 volume_flux = (flux_hindenlang_gassner, flux_nonconservative_powell)
@@ -56,14 +56,20 @@ mesh1 = StructuredMesh(cells_per_dimension,
                        periodicity = (false, true))
 
 coupling_function1 = (x, u, equations_other, equations_own) -> u
-boundary_conditions1 = (x_neg = BoundaryConditionCoupled(2, (:end, :i_forward), Float64,
+boundary_conditions1 = (x_neg = BoundaryConditionCoupled(2,
+                                                         (NodeIndex.End,
+                                                          NodeIndex.IForward),
+                                                         Float64,
                                                          coupling_function1),
-                        x_pos = BoundaryConditionCoupled(2, (:begin, :i_forward), Float64,
+                        x_pos = BoundaryConditionCoupled(2,
+                                                         (NodeIndex.Begin,
+                                                          NodeIndex.IForward),
+                                                         Float64,
                                                          coupling_function1),
                         y_neg = boundary_condition_periodic,
                         y_pos = boundary_condition_periodic)
 
-semi1 = SemidiscretizationHyperbolic(mesh1, equations, initial_condition1, solver,
+semi1 = SemidiscretizationHyperbolic(mesh1, equations, initial_condition1, solver;
                                      boundary_conditions = boundary_conditions1)
 
 ###########
@@ -79,14 +85,20 @@ mesh2 = StructuredMesh(cells_per_dimension,
                        periodicity = (false, true))
 
 coupling_function2 = (x, u, equations_other, equations_own) -> u
-boundary_conditions2 = (x_neg = BoundaryConditionCoupled(1, (:end, :i_forward), Float64,
+boundary_conditions2 = (x_neg = BoundaryConditionCoupled(1,
+                                                         (NodeIndex.End,
+                                                          NodeIndex.IForward),
+                                                         Float64,
                                                          coupling_function2),
-                        x_pos = BoundaryConditionCoupled(1, (:begin, :i_forward), Float64,
+                        x_pos = BoundaryConditionCoupled(1,
+                                                         (NodeIndex.Begin,
+                                                          NodeIndex.IForward),
+                                                         Float64,
                                                          coupling_function2),
                         y_neg = boundary_condition_periodic,
                         y_pos = boundary_condition_periodic)
 
-semi2 = SemidiscretizationHyperbolic(mesh2, equations, initial_condition2, solver,
+semi2 = SemidiscretizationHyperbolic(mesh2, equations, initial_condition2, solver;
                                      boundary_conditions = boundary_conditions2)
 
 # Create a semidiscretization that bundles all the semidiscretizations.
@@ -129,6 +141,7 @@ callbacks = CallbackSet(summary_callback,
 ###############################################################################
 # run the simulation
 
-sol = solve(ode, CarpenterKennedy2N54(williamson_condition = false);
+sol = solve(ode,
+            CarpenterKennedy2N54(williamson_condition = false, thread = Trixi.Threaded());
             dt = 0.01, # solve needs some value here but it will be overwritten by the stepsize_callback
             ode_default_options()..., callback = callbacks);

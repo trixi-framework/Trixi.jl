@@ -135,10 +135,14 @@ end
     See also [`Trixi.set_log_type!`](@ref).
     """
     @inline log(x::Real) = x < zero(x) ? oftype(x, NaN) : Base.log(x)
-
     @inline log(x::Float64) = ccall("llvm.log.f64", llvmcall, Float64, (Float64,), x)
     @inline log(x::Float32) = ccall("llvm.log.f32", llvmcall, Float32, (Float32,), x)
     @inline log(x::Float16) = ccall("llvm.log.f16", llvmcall, Float16, (Float16,), x)
+
+    # This is required for performance specializations like `FluxTurbo`.
+    # The LoopVectorization.jl ecosystem does not throw an error but
+    # already creates `NaN`s.
+    @inline log(x::AbstractSIMD) = Base.log(x)
 end
 
 """
@@ -205,6 +209,20 @@ Given ε = 1.0e-4, we use the following algorithm.
     end
 end
 
+# This is required for performance specializations like `FluxTurbo`.
+@inline function ln_mean(x::AbstractSIMD, y::AbstractSIMD)
+    RealT = eltype(x)
+    epsilon_f2 = convert(RealT, 1.0e-4)
+    f2 = (x * (x - 2 * y) + y * y) / (x * (x + 2 * y) + y * y) # f2 = f^2
+    return ifelse(f2 < epsilon_f2,
+                  (x + y) / @evalpoly(f2,
+                            convert(RealT, 2),
+                            convert(RealT, 2 / 3),
+                            convert(RealT, 2 / 5),
+                            convert(RealT, 2 / 7)),
+                  (y - x) / log(y / x))
+end
+
 """
     Trixi.inv_ln_mean(x::Real, y::Real)
 
@@ -229,6 +247,20 @@ multiplication.
     else
         return log(y / x) / (y - x)
     end
+end
+
+# This is required for performance specializations like `FluxTurbo`.
+@inline function inv_ln_mean(x::AbstractSIMD, y::AbstractSIMD)
+    RealT = eltype(x)
+    epsilon_f2 = convert(RealT, 1.0e-4)
+    f2 = (x * (x - 2 * y) + y * y) / (x * (x + 2 * y) + y * y) # f2 = f^2
+    return ifelse(f2 < epsilon_f2,
+                  @evalpoly(f2,
+                            convert(RealT, 2),
+                            convert(RealT, 2 / 3),
+                            convert(RealT, 2 / 5),
+                            convert(RealT, 2 / 7)) / (x + y),
+                  log(y / x) / (y - x))
 end
 
 # `Base.max` and `Base.min` perform additional checks for signed zeros and `NaN`s
@@ -411,16 +443,17 @@ Given ε = 1.0e-4, we use the following algorithm.
 - Andrew R. Winters, Christof Czernik, Moritz B. Schily & Gregor J. Gassner (2020)
   Entropy stable numerical approximations for the isothermal and polytropic
   Euler equations
+  [arXiv: 1907.03287](https://arxiv.org/abs/1907.03287)
   [DOI: 10.1007/s10543-019-00789-w](https://doi.org/10.1007/s10543-019-00789-w)
 - Agner Fog.
   Lists of instruction latencies, throughputs and micro-operation breakdowns
   for Intel, AMD, and VIA CPUs.
   [https://www.agner.org/optimize/instruction_tables.pdf](https://www.agner.org/optimize/instruction_tables.pdf)
 """
-@inline stolarsky_mean(x::Real, y::Real, gamma::Real) = stolarsky_mean(promote(x, y,
-                                                                               gamma)...)
+@inline stolarsky_mean(x::Real, y::Real, gamma::Real) = stolarsky_mean(promote(x, y)...,
+                                                                       gamma)
 
-@inline function stolarsky_mean(x::RealT, y::RealT, gamma::RealT) where {RealT <: Real}
+@inline function stolarsky_mean(x::RealT, y::RealT, gamma::Real) where {RealT <: Real}
     epsilon_f2 = convert(RealT, 1.0e-4)
     f2 = (x * (x - 2 * y) + y * y) / (x * (x + 2 * y) + y * y) # f2 = f^2
     if f2 < epsilon_f2
@@ -430,8 +463,33 @@ Given ε = 1.0e-4, we use the following algorithm.
         c3 = convert(RealT, -1 / 21) * (2 * gamma * (gamma - 2) - 9) * c2
         return 0.5f0 * (x + y) * @evalpoly(f2, 1, c1, c2, c3)
     else
-        return (gamma - 1) / gamma * (y^gamma - x^gamma) /
-               (y^(gamma - 1) - x^(gamma - 1))
+        if gamma isa Integer
+            yg = y^(gamma - 1)
+            xg = x^(gamma - 1)
+        else
+            yg = exp((gamma - 1) * log(y)) # equivalent to y^(gamma - 1) but faster for non-integers
+            xg = exp((gamma - 1) * log(x)) # equivalent to x^(gamma - 1) but faster for non-integers
+        end
+        return (gamma - 1) * (yg * y - xg * x) / (gamma * (yg - xg))
     end
+end
+
+# Note: This is not a limiter, instead a helper for the `superbee` limiter.
+@inline function maxmod(sl, sr)
+    return 0.5f0 * (sign(sl) + sign(sr)) * max(abs(sl), abs(sr))
+end
+
+# Regularized approximation to the ratio a / b, which is numerically stable
+# for b close to zero and approaches zero as b -> 0.
+@inline regularized_ratio(a, b) = a * b / (eps(typeof(b)) + b^2)
+
+# Stable evaluation of a - sqrt(b) via (a^2 - b) / (a + sqrt(b)).
+# If a ≈ sqrt(b), catastrophic cancellation can occur when
+# evaluating a - sqrt(b) directly.
+# See for example the section on Catastrophic Cancellation in:
+# https://acme.byu.edu/00000179-d4cb-d26e-a37b-fffb577b0000/conditioning-stability-pdf
+# Used in `project_to_admissible_set` as part of `PositivityPreservingLimiterLiuZhang`.
+@inline function a_minus_sqrt_b_rationalized(a, b, sqrt_b)
+    return (a * a - b) / (a + sqrt_b)
 end
 end # @muladd

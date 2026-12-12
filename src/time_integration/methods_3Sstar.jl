@@ -42,7 +42,7 @@ struct HypDiffN3Erk3Sstar52 <: SimpleAlgorithm3Sstar
                     1.0221535725056414E+00, 1.4280257701954349E+00,
                     7.1581334196229851E-01)
 
-        new(gamma1, gamma2, gamma3, beta, delta, c)
+        return new(gamma1, gamma2, gamma3, beta, delta, c)
     end
 end
 
@@ -51,6 +51,7 @@ end
 
 - Parsani, Ketcheson, Deconinck (2013)
   Optimized explicit RK schemes for the spectral difference method applied to wave propagation problems
+  [arXiv: 1207.5830](https://arxiv.org/abs/1207.5830)
   [DOI: 10.1137/120885899](https://doi.org/10.1137/120885899)
 """
 struct ParsaniKetchesonDeconinck3Sstar94 <: SimpleAlgorithm3Sstar
@@ -93,7 +94,7 @@ struct ParsaniKetchesonDeconinck3Sstar94 <: SimpleAlgorithm3Sstar
                     1.6659419385562171E+00, 9.7152778807463247E-01,
                     9.0515694340066954E-01)
 
-        new(gamma1, gamma2, gamma3, beta, delta, c)
+        return new(gamma1, gamma2, gamma3, beta, delta, c)
     end
 end
 
@@ -102,6 +103,7 @@ end
 
 - Parsani, Ketcheson, Deconinck (2013)
   Optimized explicit RK schemes for the spectral difference method applied to wave propagation problems
+  [arXiv: 1207.5830](https://arxiv.org/abs/1207.5830)
   [DOI: 10.1137/120885899](https://doi.org/10.1137/120885899)
 """
 struct ParsaniKetchesonDeconinck3Sstar32 <: SimpleAlgorithm3Sstar
@@ -126,11 +128,12 @@ struct ParsaniKetchesonDeconinck3Sstar32 <: SimpleAlgorithm3Sstar
         c = SVector(0.0000000000000000E+00, 7.2366074728360086E-01,
                     5.9236433182015646E-01)
 
-        new(gamma1, gamma2, gamma3, beta, delta, c)
+        return new(gamma1, gamma2, gamma3, beta, delta, c)
     end
 end
 
-mutable struct SimpleIntegrator3Sstar{RealT <: Real, uType, Params, Sol, F, Alg,
+mutable struct SimpleIntegrator3Sstar{RealT <: Real, uType <: AbstractVector,
+                                      Params, Sol, F, Alg,
                                       SimpleIntegratorOptions} <: AbstractTimeIntegrator
     u::uType
     du::uType
@@ -142,8 +145,8 @@ mutable struct SimpleIntegrator3Sstar{RealT <: Real, uType, Params, Sol, F, Alg,
     iter::Int # current number of time step (iteration)
     p::Params # will be the semidiscretization from Trixi.jl
     sol::Sol # faked
-    f::F # `rhs!` of the semidiscretization
-    alg::Alg # SimpleAlgorithm3Sstar
+    const f::F # right-hand side of the semidiscretization
+    const alg::Alg # SimpleAlgorithm3Sstar
     opts::SimpleIntegratorOptions
     finalstep::Bool # added for convenience
 end
@@ -155,6 +158,7 @@ function init(ode::ODEProblem, alg::SimpleAlgorithm3Sstar;
     u_tmp1 = similar(u)
     u_tmp2 = similar(u)
     t = first(ode.tspan)
+    t, dt = promote(t, dt)
     iter = 0
     integrator = SimpleIntegrator3Sstar(u, du, u_tmp1, u_tmp2, t, dt, zero(dt), iter,
                                         ode.p,
@@ -219,7 +223,7 @@ function get_tmp_cache(integrator::SimpleIntegrator3Sstar)
 end
 
 # some algorithms from DiffEq like FSAL-ones need to be informed when a callback has modified u
-u_modified!(integrator::SimpleIntegrator3Sstar, ::Bool) = false
+derivative_discontinuity!(integrator::SimpleIntegrator3Sstar, ::Bool) = false
 
 # stop the time integration
 function terminate!(integrator::SimpleIntegrator3Sstar)

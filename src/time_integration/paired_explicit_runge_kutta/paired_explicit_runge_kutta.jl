@@ -17,10 +17,10 @@ abstract type AbstractPairedExplicitRKSingle <: AbstractPairedExplicitRK end
 # This struct is needed to fake https://github.com/SciML/OrdinaryDiffEq.jl/blob/0c2048a502101647ac35faabd80da8a5645beac7/src/integrators/type.jl#L1
 mutable struct PairedExplicitRKOptions{Callback, TStops}
     callback::Callback # callbacks; used in Trixi
-    adaptive::Bool # whether the algorithm is adaptive (false)
+    const adaptive::Bool # whether the algorithm is adaptive (false)
     dtmax::Float64 # ignored
-    maxiters::Int # maximal number of time steps
-    tstops::TStops # tstops from https://diffeq.sciml.ai/v6.8/basics/common_solver_opts/#Output-Control-1; ignored
+    const maxiters::Int # maximal number of time steps
+    tstops::TStops # tstops from https://docs.sciml.ai/DiffEqDocs/stable/basics/common_solver_opts/; ignored
 end
 
 function PairedExplicitRKOptions(callback, tspan; maxiters = typemax(Int), kwargs...)
@@ -30,10 +30,11 @@ function PairedExplicitRKOptions(callback, tspan; maxiters = typemax(Int), kwarg
     # We add 2 * last(tspan) because add_tstop!(integrator, t) is only called by DiffEqCallbacks.jl if tstops contains a time that is larger than t
     # (https://github.com/SciML/DiffEqCallbacks.jl/blob/025dfe99029bd0f30a2e027582744528eb92cd24/src/iterative_and_periodic.jl#L92)
     push!(tstops_internal, 2 * last(tspan))
-    PairedExplicitRKOptions{typeof(callback), typeof(tstops_internal)}(callback,
-                                                                       false, Inf,
-                                                                       maxiters,
-                                                                       tstops_internal)
+    return PairedExplicitRKOptions{typeof(callback), typeof(tstops_internal)}(callback,
+                                                                              false,
+                                                                              Inf,
+                                                                              maxiters,
+                                                                              tstops_internal)
 end
 
 abstract type AbstractPairedExplicitRKIntegrator <: AbstractTimeIntegrator end
@@ -135,7 +136,7 @@ end
 get_tmp_cache(integrator::AbstractPairedExplicitRKIntegrator) = (integrator.u_tmp,)
 
 # some algorithms from DiffEq like FSAL-ones need to be informed when a callback has modified u
-u_modified!(integrator::AbstractPairedExplicitRKIntegrator, ::Bool) = false
+derivative_discontinuity!(integrator::AbstractPairedExplicitRKIntegrator, ::Bool) = false
 
 # stop the time integration
 function terminate!(integrator::AbstractPairedExplicitRKIntegrator)

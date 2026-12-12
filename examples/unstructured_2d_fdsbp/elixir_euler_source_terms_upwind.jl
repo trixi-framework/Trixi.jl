@@ -1,6 +1,3 @@
-# !!! warning "Experimental implementation (upwind SBP)"
-#     This is an experimental feature and may change in future releases.
-
 using OrdinaryDiffEqSSPRK
 using Trixi
 
@@ -15,10 +12,10 @@ source_term = source_terms_convergence_test
 
 boundary_condition_eoc = BoundaryConditionDirichlet(initial_condition)
 
-boundary_conditions = Dict(:Top => boundary_condition_eoc,
-                           :Bottom => boundary_condition_eoc,
-                           :Right => boundary_condition_eoc,
-                           :Left => boundary_condition_eoc)
+boundary_conditions = (; Top = boundary_condition_eoc,
+                       Bottom = boundary_condition_eoc,
+                       Right = boundary_condition_eoc,
+                       Left = boundary_condition_eoc)
 
 ###############################################################################
 # Get the Upwind FDSBP approximation space
@@ -81,5 +78,6 @@ callbacks = CallbackSet(summary_callback,
 ###############################################################################
 # run the simulation
 
-sol = solve(ode, SSPRK43(), abstol = 1.0e-6, reltol = 1.0e-6;
+sol = solve(ode, SSPRK43(thread = Trixi.Threaded());
+            abstol = 1.0e-6, reltol = 1.0e-6,
             ode_default_options()..., callback = callbacks)

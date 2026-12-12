@@ -35,7 +35,7 @@ end
 
 @inline function Base.put!(counter::PerformanceCounter, runtime::Real)
     counter.ncalls_since_readout += 1
-    counter.runtime += runtime
+    return counter.runtime += runtime
 end
 
 @inline ncalls(counter::PerformanceCounter) = counter.ncalls_since_readout
@@ -83,6 +83,56 @@ end
 end
 
 """
+    @trixi_timeit_ext backend timer() "some label" expression
+
+This macro is an extension of [`@trixi_timeit`](@ref) that also synchronizes the given `backend` after executing the given `expression`.
+This is useful to get accurate timing measurements for GPU backends, where the execution of kernels is asynchronous.
+The synchronization ensures that all GPU operations are completed before the timer is stopped.
+The synchronization is skipped if timings are disabled, either via
+`TrixiBase.disable_debug_timings()` (or the corresponding preference of TrixiBase.jl)
+or via `TimerOutputs.disable_timer!(timer())`.
+
+See also [`@trixi_timeit`](@ref).
+"""
+macro trixi_timeit_ext(backend, timer_output, label, expr)
+    # Evaluate `timer_output` only once, since it is required to check whether the
+    # timer is enabled
+    to = gensym("timer_output")
+    expr = quote
+        local val = $(esc(expr))
+        if $(esc(backend)) !== nothing && $(TrixiBase).timeit_debug_enabled() &&
+           $to.enabled
+            $(KernelAbstractions.synchronize)($(esc(backend)))
+        end
+        val
+    end
+    return quote
+        local $to = $(esc(timer_output))
+        @trixi_timeit($to, $(esc(label)), $(expr))
+    end
+end
+
+# Compatibility shim for `AcceleratedKernels.mapreduce`, which takes the `backend` as
+# positional argument in AcceleratedKernels.jl v0.4 but as keyword argument in v0.5.
+# We support both versions since AcceleratedKernels.jl v0.5 is required for
+# KernelAbstractions.jl v0.10, while some GPU backends still require
+# KernelAbstractions.jl v0.9 (as of October 2026) and thus AcceleratedKernels.jl v0.4.
+# Since `f` and `op` are only passed through, Julia would not specialize on them
+# without the type parameters `F` and `Op`.
+# TODO: Remove this shim once we require AcceleratedKernels.jl v0.5.
+@static if pkgversion(AcceleratedKernels) >= v"0.5"
+    @inline function mapreduce_accelerated(f::F, op::Op, src, backend;
+                                           kwargs...) where {F, Op}
+        return AcceleratedKernels.mapreduce(f, op, src; backend, kwargs...)
+    end
+else
+    @inline function mapreduce_accelerated(f::F, op::Op, src, backend;
+                                           kwargs...) where {F, Op}
+        return AcceleratedKernels.mapreduce(f, op, src, backend; kwargs...)
+    end
+end
+
+"""
     examples_dir()
 
 Return the directory where the example files provided with Trixi.jl are located. If Trixi.jl is
@@ -122,7 +172,7 @@ Return the path to an example elixir that can be used to quickly see Trixi.jl in
 [`TreeMesh`](@ref). See also [`examples_dir`](@ref) and [`get_examples`](@ref).
 """
 function default_example()
-    joinpath(examples_dir(), "tree_2d_dgsem", "elixir_advection_basic.jl")
+    return joinpath(examples_dir(), "tree_2d_dgsem", "elixir_advection_basic.jl")
 end
 
 """
@@ -133,24 +183,21 @@ Return the path to an example elixir that can be used to quickly see Trixi.jl in
 given in the Trixi.jl documentation regarding unstructured meshes.
 """
 function default_example_unstructured()
-    joinpath(examples_dir(), "unstructured_2d_dgsem", "elixir_euler_basic.jl")
+    return joinpath(examples_dir(), "unstructured_2d_dgsem", "elixir_euler_basic.jl")
 end
 
 """
     ode_default_options()
 
 Return the default options for OrdinaryDiffEq's `solve`. Pass `ode_default_options()...` to `solve`
-to only return the solution at the final time and enable **MPI aware** error-based step size control,
-whenever MPI is used.
+to only return the solution at the final time and to use [`ode_norm`](@ref) and
+[`ode_unstable_check`](@ref) for error-based step size control and for checking for instabilities.
+These are aware of the parallelization approach used by Trixi.jl, e.g., MPI, multi-threading, or GPUs.
 For example, use `solve(ode, alg; ode_default_options()...)`.
 """
 function ode_default_options()
-    if mpi_isparallel()
-        return (; save_everystep = false, internalnorm = ode_norm,
-                unstable_check = ode_unstable_check)
-    else
-        return (; save_everystep = false)
-    end
+    return (; save_everystep = false, internalnorm = ode_norm,
+            unstable_check = ode_unstable_check)
 end
 
 # Print informative message at startup
@@ -165,6 +212,7 @@ function print_startup_message()
          ╚═╝   ╚═╝  ╚═╝╚═╝╚═╝  ╚═╝╚═╝
       """
     mpi_println(s)
+    return nothing
 end
 
 """
@@ -310,6 +358,20 @@ function register_error_hints()
     return nothing
 end
 
+# Check whether `src_url` points to a host operated by GitHub. Only in this
+# case, we may add the `GITHUB_TOKEN` to the request headers, see
+# [`download`](@ref); sending it to any other host would leak the token.
+function is_github_url(src_url)
+    # Extract the host from a URL of the form
+    # `scheme://[userinfo@]host[:port]/path?query#fragment`
+    m = match(r"^[A-Za-z][A-Za-z0-9+.-]*://(?:[^/?#@]*@)?([^/?#:]*)", String(src_url))
+    m === nothing && return false
+
+    host = lowercase(m.captures[1])
+    return host == "github.com" || endswith(host, ".github.com") ||
+           host == "githubusercontent.com" || endswith(host, ".githubusercontent.com")
+end
+
 """
     Trixi.download(src_url, file_path)
 
@@ -319,9 +381,9 @@ Download a file from given `src_url` to given `file_path` if
 This is a small wrapper of `Downloads.download(src_url, file_path)`
 that avoids race conditions when multiple MPI ranks are used.
 Furthermore, when run as part of a GitHub Action, it uses
-token-authenticated downloads to avoid GitHub's rate limiting
-for unauthenticated HTTP request. To use this feature, provide
-the environment variable `GITHUB_TOKEN`.
+token-authenticated downloads for files hosted on GitHub to avoid
+GitHub's rate limiting for unauthenticated HTTP request. To use this
+feature, provide the environment variable `GITHUB_TOKEN`.
 """
 function download(src_url, file_path)
     # Note that `mpi_isroot()` is also `true` if running
@@ -329,12 +391,19 @@ function download(src_url, file_path)
     if mpi_isroot()
         if !isfile(file_path)
             headers = Pair{String, String}[]
-            # Pass the GITHUB_TOKEN through to prevent rate-limiting
+            # Pass the GITHUB_TOKEN through to prevent rate-limiting - but only
+            # when downloading from GitHub, so that we do not leak the token.
             token = get(ENV, "GITHUB_TOKEN", nothing)
-            if token !== nothing
+            if token !== nothing && is_github_url(src_url)
                 push!(headers, "authorization" => "Bearer $token")
             end
-            Downloads.download(src_url, file_path; headers)
+            try
+                Downloads.download(src_url, file_path; headers)
+            catch exc
+                # Turn exception into something like a warning;
+                # otherwise the other ranks will wait indefinitely at the barrier below.
+                @error "Failed to download $src_url to $file_path" exception=exc
+            end
         end
     end
 

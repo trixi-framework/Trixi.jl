@@ -1,5 +1,6 @@
 using OrdinaryDiffEqSSPRK
 using Trixi
+using TrixiData # for the mesh file
 
 # CRM = Common Research Model
 # https://doi.org/10.2514/6.2008-6919
@@ -66,8 +67,7 @@ solver = DGSEM(polydeg = polydeg, surface_flux = surface_flux,
 
 # This is an extremely coarse mesh with only ~79k cells, thus way too coarse for real simulations.
 # The mesh is further truncated to linear elements from third-order elements.
-mesh_file = Trixi.download("https://gist.githubusercontent.com/DanielDoehring/fbc9d785909263ffec76983c4d520fe3/raw/68741ba6c6965b2045af04323bf73df9dab6ed6d/CRM_HIOCFD_2015_meters.inp",
-                           joinpath(@__DIR__, "CRM_HIOCFD_2015_meters.inp"))
+mesh_file = mesh_nasa_crm_hex_p1()
 
 boundary_symbols = [:SYMMETRY,
     :FARFIELD, :OUTFLOW,
@@ -75,29 +75,29 @@ boundary_symbols = [:SYMMETRY,
 
 mesh = P4estMesh{3}(mesh_file, polydeg = polydeg, boundary_symbols = boundary_symbols)
 
-boundary_conditions_hyp = Dict(:SYMMETRY => boundary_condition_slip_wall, # slip wall allows for tangential velocity => Sufficient for symmetry
-                               :FARFIELD => bc_farfield,
-                               :OUTFLOW => bc_farfield, # We also use farfield for "outflow" boundary
-                               :WING => boundary_condition_slip_wall,
-                               :FUSELAGE => boundary_condition_slip_wall,
-                               :WING_UP => boundary_condition_slip_wall,
-                               :WING_LO => boundary_condition_slip_wall)
+boundary_conditions_hyp = (; SYMMETRY = boundary_condition_slip_wall, # slip wall allows for tangential velocity => Sufficient for symmetry
+                           FARFIELD = bc_farfield,
+                           OUTFLOW = bc_farfield, # We also use farfield for "outflow" boundary
+                           WING = boundary_condition_slip_wall,
+                           FUSELAGE = boundary_condition_slip_wall,
+                           WING_UP = boundary_condition_slip_wall,
+                           WING_LO = boundary_condition_slip_wall)
 
-velocity_bc_airfoil = NoSlip((x, t, equations) -> SVector(0.0, 0.0, 0.0))
+velocity_bc_plane = NoSlip((x, t, equations) -> SVector(0.0, 0.0, 0.0))
 heat_bc = Adiabatic((x, t, equations) -> 0.0)
-bc_body = BoundaryConditionNavierStokesWall(velocity_bc_airfoil, heat_bc)
+bc_body = BoundaryConditionNavierStokesWall(velocity_bc_plane, heat_bc)
 
 # The "Slip" boundary condition rotates all velocities into tangential direction
 # and thus acts as a symmetry plane.
 bc_symmetry_plane = BoundaryConditionNavierStokesWall(Slip(), heat_bc)
 
-boundary_conditions_para = Dict(:SYMMETRY => bc_symmetry_plane,
-                                :FARFIELD => bc_farfield,
-                                :OUTFLOW => bc_farfield, # We also use farfield for "outflow" boundary
-                                :WING => bc_body,
-                                :FUSELAGE => bc_body,
-                                :WING_UP => bc_body,
-                                :WING_LO => bc_body)
+boundary_conditions_para = (; SYMMETRY = bc_symmetry_plane,
+                            FARFIELD = bc_farfield,
+                            OUTFLOW = bc_farfield, # We also use farfield for "outflow" boundary
+                            WING = bc_body,
+                            FUSELAGE = bc_body,
+                            WING_UP = bc_body,
+                            WING_LO = bc_body)
 
 semi = SemidiscretizationHyperbolicParabolic(mesh, (equations, equations_parabolic),
                                              initial_condition, solver;
@@ -141,5 +141,6 @@ callbacks = CallbackSet(summary_callback,
 
 ###############################################################################
 
-sol = solve(ode, SSPRK33(), dt = 42.0,
+sol = solve(ode, SSPRK33(thread = Trixi.Threaded()),
+            dt = 1, # solve needs some value here but it will be overwritten by the stepsize_callback
             save_everystep = false, callback = callbacks);

@@ -61,19 +61,28 @@ coupling_function12 = (x, u, equations_other, equations_own) -> u
 coupling_function13 = (x, u, equations_other, equations_own) -> u
 
 # Define the coupling boundary conditions and the system it is coupled to.
-boundary_conditions_x_neg1 = BoundaryConditionCoupled(2, (:end, :i_forward), Float64,
+boundary_conditions_x_neg1 = BoundaryConditionCoupled(2,
+                                                      (NodeIndex.End, NodeIndex.IForward),
+                                                      Float64,
                                                       coupling_function12)
-boundary_conditions_x_pos1 = BoundaryConditionCoupled(2, (:begin, :i_forward), Float64,
+boundary_conditions_x_pos1 = BoundaryConditionCoupled(2,
+                                                      (NodeIndex.Begin, NodeIndex.IForward),
+                                                      Float64,
                                                       coupling_function12)
-boundary_conditions_y_neg1 = BoundaryConditionCoupled(3, (:i_forward, :end), Float64,
+boundary_conditions_y_neg1 = BoundaryConditionCoupled(3,
+                                                      (NodeIndex.IForward, NodeIndex.End),
+                                                      Float64,
                                                       coupling_function13)
-boundary_conditions_y_pos1 = BoundaryConditionCoupled(3, (:i_forward, :begin), Float64,
+boundary_conditions_y_pos1 = BoundaryConditionCoupled(3,
+                                                      (NodeIndex.IForward, NodeIndex.Begin),
+                                                      Float64,
                                                       coupling_function13)
 
 # A semidiscretization collects data structures and functions for the spatial discretization
 semi1 = SemidiscretizationHyperbolic(mesh1, equations, initial_condition_convergence_test,
-                                     solver,
-                                     boundary_conditions = (x_neg = boundary_conditions_x_neg1,
+                                     solver;
+                                     boundary_conditions = (;
+                                                            x_neg = boundary_conditions_x_neg1,
                                                             x_pos = boundary_conditions_x_pos1,
                                                             y_neg = boundary_conditions_y_neg1,
                                                             y_pos = boundary_conditions_y_pos1))
@@ -93,19 +102,28 @@ coupling_function21 = (x, u, equations_other, equations_own) -> u
 coupling_function24 = (x, u, equations_other, equations_own) -> u
 
 # Define the coupling boundary conditions and the system it is coupled to.
-boundary_conditions_x_neg2 = BoundaryConditionCoupled(1, (:end, :i_forward), Float64,
+boundary_conditions_x_neg2 = BoundaryConditionCoupled(1,
+                                                      (NodeIndex.End, NodeIndex.IForward),
+                                                      Float64,
                                                       coupling_function21)
-boundary_conditions_x_pos2 = BoundaryConditionCoupled(1, (:begin, :i_forward), Float64,
+boundary_conditions_x_pos2 = BoundaryConditionCoupled(1,
+                                                      (NodeIndex.Begin, NodeIndex.IForward),
+                                                      Float64,
                                                       coupling_function21)
-boundary_conditions_y_neg2 = BoundaryConditionCoupled(4, (:i_forward, :end), Float64,
+boundary_conditions_y_neg2 = BoundaryConditionCoupled(4,
+                                                      (NodeIndex.IForward, NodeIndex.End),
+                                                      Float64,
                                                       coupling_function24)
-boundary_conditions_y_pos2 = BoundaryConditionCoupled(4, (:i_forward, :begin), Float64,
+boundary_conditions_y_pos2 = BoundaryConditionCoupled(4,
+                                                      (NodeIndex.IForward, NodeIndex.Begin),
+                                                      Float64,
                                                       coupling_function24)
 
 # A semidiscretization collects data structures and functions for the spatial discretization
 semi2 = SemidiscretizationHyperbolic(mesh2, equations, initial_condition_convergence_test,
-                                     solver,
-                                     boundary_conditions = (x_neg = boundary_conditions_x_neg2,
+                                     solver;
+                                     boundary_conditions = (;
+                                                            x_neg = boundary_conditions_x_neg2,
                                                             x_pos = boundary_conditions_x_pos2,
                                                             y_neg = boundary_conditions_y_neg2,
                                                             y_pos = boundary_conditions_y_pos2))
@@ -125,19 +143,28 @@ coupling_function34 = (x, u, equations_other, equations_own) -> u
 coupling_function31 = (x, u, equations_other, equations_own) -> u
 
 # Define the coupling boundary conditions and the system it is coupled to.
-boundary_conditions_x_neg3 = BoundaryConditionCoupled(4, (:end, :i_forward), Float64,
+boundary_conditions_x_neg3 = BoundaryConditionCoupled(4,
+                                                      (NodeIndex.End, NodeIndex.IForward),
+                                                      Float64,
                                                       coupling_function34)
-boundary_conditions_x_pos3 = BoundaryConditionCoupled(4, (:begin, :i_forward), Float64,
+boundary_conditions_x_pos3 = BoundaryConditionCoupled(4,
+                                                      (NodeIndex.Begin, NodeIndex.IForward),
+                                                      Float64,
                                                       coupling_function34)
-boundary_conditions_y_neg3 = BoundaryConditionCoupled(1, (:i_forward, :end), Float64,
+boundary_conditions_y_neg3 = BoundaryConditionCoupled(1,
+                                                      (NodeIndex.IForward, NodeIndex.End),
+                                                      Float64,
                                                       coupling_function31)
-boundary_conditions_y_pos3 = BoundaryConditionCoupled(1, (:i_forward, :begin), Float64,
+boundary_conditions_y_pos3 = BoundaryConditionCoupled(1,
+                                                      (NodeIndex.IForward, NodeIndex.Begin),
+                                                      Float64,
                                                       coupling_function31)
 
 # A semidiscretization collects data structures and functions for the spatial discretization
 semi3 = SemidiscretizationHyperbolic(mesh3, equations, initial_condition_convergence_test,
-                                     solver,
-                                     boundary_conditions = (x_neg = boundary_conditions_x_neg3,
+                                     solver;
+                                     boundary_conditions = (;
+                                                            x_neg = boundary_conditions_x_neg3,
                                                             x_pos = boundary_conditions_x_pos3,
                                                             y_neg = boundary_conditions_y_neg3,
                                                             y_pos = boundary_conditions_y_pos3))
@@ -157,19 +184,28 @@ coupling_function43 = (x, u, equations_other, equations_own) -> u
 coupling_function42 = (x, u, equations_other, equations_own) -> u
 
 # Define the coupling boundary conditions and the system it is coupled to.
-boundary_conditions_x_neg4 = BoundaryConditionCoupled(3, (:end, :i_forward), Float64,
+boundary_conditions_x_neg4 = BoundaryConditionCoupled(3,
+                                                      (NodeIndex.End, NodeIndex.IForward),
+                                                      Float64,
                                                       coupling_function43)
-boundary_conditions_x_pos4 = BoundaryConditionCoupled(3, (:begin, :i_forward), Float64,
+boundary_conditions_x_pos4 = BoundaryConditionCoupled(3,
+                                                      (NodeIndex.Begin, NodeIndex.IForward),
+                                                      Float64,
                                                       coupling_function43)
-boundary_conditions_y_neg4 = BoundaryConditionCoupled(2, (:i_forward, :end), Float64,
+boundary_conditions_y_neg4 = BoundaryConditionCoupled(2,
+                                                      (NodeIndex.IForward, NodeIndex.End),
+                                                      Float64,
                                                       coupling_function42)
-boundary_conditions_y_pos4 = BoundaryConditionCoupled(2, (:i_forward, :begin), Float64,
+boundary_conditions_y_pos4 = BoundaryConditionCoupled(2,
+                                                      (NodeIndex.IForward, NodeIndex.Begin),
+                                                      Float64,
                                                       coupling_function42)
 
 # A semidiscretization collects data structures and functions for the spatial discretization
 semi4 = SemidiscretizationHyperbolic(mesh4, equations, initial_condition_convergence_test,
-                                     solver,
-                                     boundary_conditions = (x_neg = boundary_conditions_x_neg4,
+                                     solver;
+                                     boundary_conditions = (;
+                                                            x_neg = boundary_conditions_x_neg4,
                                                             x_pos = boundary_conditions_x_pos4,
                                                             y_neg = boundary_conditions_y_neg4,
                                                             y_pos = boundary_conditions_y_pos4))
@@ -210,6 +246,7 @@ callbacks = CallbackSet(summary_callback, analysis_callback, save_solution,
 # run the simulation
 
 # OrdinaryDiffEq's `solve` method evolves the solution in time and executes the passed callbacks
-sol = solve(ode, CarpenterKennedy2N54(williamson_condition = false);
-            dt = 1.0, # solve needs some value here but it will be overwritten by the stepsize_callback
+sol = solve(ode,
+            CarpenterKennedy2N54(williamson_condition = false, thread = Trixi.Threaded());
+            dt = 1, # solve needs some value here but it will be overwritten by the stepsize_callback
             ode_default_options()..., callback = callbacks);

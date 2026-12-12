@@ -18,7 +18,7 @@ equations_parabolic = CompressibleNavierStokesDiffusion2D(equations, mu = mu,
 # In the `StepsizeCallback`, though, the less diffusive `max_abs_speeds` is employed which is consistent with `max_abs_speed`.
 # Thus, we exchanged in PR#2458 the default wave speed used in the LLF flux to `max_abs_speed`.
 # To ensure that every example still runs we specify explicitly `FluxLaxFriedrichs(max_abs_speed_naive)`.
-# We remark, however, that the now default `max_abs_speed` is in general recommended due to compliance with the 
+# We remark, however, that the now default `max_abs_speed` is in general recommended due to compliance with the
 # `StepsizeCallback` (CFL-Condition) and less diffusion.
 dg = DGMulti(polydeg = 3, element_type = Quad(), approximation_type = GaussSBP(),
              surface_integral = SurfaceIntegralWeakForm(FluxLaxFriedrichs(max_abs_speed_naive)),
@@ -26,7 +26,7 @@ dg = DGMulti(polydeg = 3, element_type = Quad(), approximation_type = GaussSBP()
 
 top(x, tol = 50 * eps()) = abs(x[2] - 1) < tol
 rest_of_boundary(x, tol = 50 * eps()) = !top(x, tol)
-is_on_boundary = Dict(:top => top, :rest_of_boundary => rest_of_boundary)
+is_on_boundary = (; top = top, rest_of_boundary = rest_of_boundary)
 
 cells_per_dimension = (16, 16)
 mesh = DGMultiMesh(dg, cells_per_dimension; is_on_boundary)
@@ -48,12 +48,12 @@ boundary_condition_lid = BoundaryConditionNavierStokesWall(velocity_bc_lid, heat
 boundary_condition_cavity = BoundaryConditionNavierStokesWall(velocity_bc_cavity, heat_bc)
 
 # define inviscid boundary conditions
-boundary_conditions = (; :top => boundary_condition_slip_wall,
-                       :rest_of_boundary => boundary_condition_slip_wall)
+boundary_conditions = (; top = boundary_condition_slip_wall,
+                       rest_of_boundary = boundary_condition_slip_wall)
 
-# define viscous boundary conditions
-boundary_conditions_parabolic = (; :top => boundary_condition_lid,
-                                 :rest_of_boundary => boundary_condition_cavity)
+# define parabolic boundary conditions
+boundary_conditions_parabolic = (; top = boundary_condition_lid,
+                                 rest_of_boundary = boundary_condition_cavity)
 
 semi = SemidiscretizationHyperbolicParabolic(mesh, (equations, equations_parabolic),
                                              initial_condition, dg;
@@ -70,7 +70,7 @@ ode = semidiscretize(semi, tspan)
 summary_callback = SummaryCallback()
 alive_callback = AliveCallback(alive_interval = 10)
 analysis_interval = 100
-analysis_callback = AnalysisCallback(semi, interval = analysis_interval, uEltype = real(dg))
+analysis_callback = AnalysisCallback(semi, interval = analysis_interval)
 save_solution = SaveSolutionCallback(interval = analysis_interval,
                                      solution_variables = cons2prim)
 callbacks = CallbackSet(summary_callback, alive_callback, analysis_callback, save_solution)
@@ -79,5 +79,6 @@ callbacks = CallbackSet(summary_callback, alive_callback, analysis_callback, sav
 # run the simulation
 
 time_int_tol = 1e-8
-sol = solve(ode, RDPK3SpFSAL49(); abstol = time_int_tol, reltol = time_int_tol,
+sol = solve(ode, RDPK3SpFSAL49(thread = Trixi.Threaded());
+            abstol = time_int_tol, reltol = time_int_tol,
             ode_default_options()..., callback = callbacks)

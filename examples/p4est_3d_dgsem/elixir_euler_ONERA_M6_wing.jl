@@ -1,4 +1,5 @@
 using Trixi
+using TrixiData # for the mesh file
 using OrdinaryDiffEqSSPRK
 using LinearAlgebra: norm
 
@@ -9,13 +10,13 @@ equations = CompressibleEulerEquations3D(1.4)
 
 ### Inviscid transonic flow over the ONERA M6 wing ###
 # See for reference
-# 
+#
 # https://www.grc.nasa.gov/www/wind/valid/m6wing/m6wing.html
 # https://www.grc.nasa.gov/www/wind/valid/m6wing/m6wing01/m6wing01.html
 #
 # which are test cases for the viscous flow.
-# 
-# A tutorial for the invscid case can be found for the SU2 Code (https://github.com/su2code/SU2):
+#
+# A tutorial for the inviscid case can be found for the SU2 Code (https://github.com/su2code/SU2):
 # https://su2code.github.io/tutorials/Inviscid_ONERAM6/
 
 @inline function initial_condition(x, t, equations::CompressibleEulerEquations3D)
@@ -37,7 +38,7 @@ end
 
 bc_farfield = BoundaryConditionDirichlet(initial_condition)
 
-# Ensure that rho and p are the same across symmetry line and allow only 
+# Ensure that rho and p are the same across symmetry line and allow only
 # tangential velocity.
 # Somewhat naive implementation of `boundary_condition_slip_wall`.
 # Used here to avoid confusion between wing (body) and symmetry plane.
@@ -70,7 +71,7 @@ basis = LobattoLegendreBasis(polydeg)
 # In the `StepsizeCallback`, though, the less diffusive `max_abs_speeds` is employed which is consistent with `max_abs_speed`.
 # Thus, we exchanged in PR#2458 the default wave speed used in the LLF flux to `max_abs_speed`.
 # To ensure that every example still runs we specify explicitly `FluxLaxFriedrichs(max_abs_speed_naive)`.
-# We remark, however, that the now default `max_abs_speed` is in general recommended due to compliance with the 
+# We remark, however, that the now default `max_abs_speed` is in general recommended due to compliance with the
 # `StepsizeCallback` (CFL-Condition) and less diffusion.
 surface_flux = FluxLaxFriedrichs(max_abs_speed_naive)
 volume_flux = flux_ranocha
@@ -84,26 +85,24 @@ solver = DGSEM(polydeg = polydeg, surface_flux = surface_flux,
 # This is a sanitized mesh obtained from the original mesh available at
 # https://www.grc.nasa.gov/www/wind/valid/m6wing/m6wing01/m6wing01.html
 #
-# which has been merged into a single gmsh mesh file by the HiSA team, 
+# which has been merged into a single gmsh mesh file by the HiSA team,
 # see the case description (for the viscous case, but the mesh is the same)
 # https://hisa.gitlab.io/archive/nparc/oneraM6/notes/oneraM6.html
 #
 # The base mesh is available at
 # https://gitlab.com/hisa/hisa/-/blob/master/examples/oneraM6/mesh/p3dMesh/m6wing.msh?ref_type=heads
 #
-# The sanitized, i.e., higher-order ready mesh was subsequently created by Daniel Doehring
-# and is available at
-mesh_file = Trixi.download("https://github.com/DanielDoehring/AerodynamicMeshes/raw/refs/heads/main/ONERA_M6_Wing/ONERA_M6_Wing_sanitized.inp",
-                           joinpath(@__DIR__, "ONERA_M6_sanitized.inp"))
+# The sanitized, i.e., higher-order ready mesh was subsequently created by Daniel Doehring.
+mesh_file = mesh_onera_m6_wing()
 
 # Boundary symbols follow from nodesets in the mesh file
 boundary_symbols = [:Symmetry, :FarField, :BottomWing, :TopWing]
 mesh = P4estMesh{3}(mesh_file; polydeg = polydeg, boundary_symbols = boundary_symbols)
 
-boundary_conditions = Dict(:Symmetry => bc_symmetry, # Could use `boundary_condition_slip_wall` here as well
-                           :FarField => bc_farfield,
-                           :BottomWing => boundary_condition_slip_wall,
-                           :TopWing => boundary_condition_slip_wall)
+boundary_conditions = (; Symmetry = bc_symmetry, # Could use `boundary_condition_slip_wall` here as well
+                       FarField = bc_farfield,
+                       BottomWing = boundary_condition_slip_wall,
+                       TopWing = boundary_condition_slip_wall)
 
 semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition, solver;
                                     boundary_conditions = boundary_conditions)
@@ -121,7 +120,7 @@ force_boundary_names = (:BottomWing, :TopWing)
 aoa() = deg2rad(3.06)
 
 rho_inf() = 1.4
-u_inf(equations) = 0.84
+u_inf() = 0.84
 
 ### Wing projected area calculated from geometry information provided at ###
 ### https://www.grc.nasa.gov/www/wind/valid/m6wing/m6wing.html ###
@@ -138,10 +137,10 @@ A = height * (0.5 * (g_I + g_III) + g_II)
 
 lift_coefficient = AnalysisSurfaceIntegral(force_boundary_names,
                                            LiftCoefficientPressure3D(aoa(), rho_inf(),
-                                                                     u_inf(equations), A))
+                                                                     u_inf(), A))
 drag_coefficient = AnalysisSurfaceIntegral(force_boundary_names,
                                            DragCoefficientPressure3D(aoa(), rho_inf(),
-                                                                     u_inf(equations), A))
+                                                                     u_inf(), A))
 
 analysis_interval = 100_000
 analysis_callback = AnalysisCallback(semi, interval = analysis_interval,
@@ -166,6 +165,7 @@ callbacks = CallbackSet(summary_callback,
 
 ###############################################################################
 
-sol = solve(ode, SSPRK43(); abstol = 1.0e-6, reltol = 1.0e-6,
+sol = solve(ode, SSPRK43(thread = Trixi.Threaded());
+            abstol = 1.0e-6, reltol = 1.0e-6,
             dt = 1e-8,
             ode_default_options()..., callback = callbacks);

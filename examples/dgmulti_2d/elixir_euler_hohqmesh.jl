@@ -13,11 +13,11 @@ initial_condition = initial_condition_convergence_test
 source_terms = source_terms_convergence_test
 
 boundary_condition_convergence_test = BoundaryConditionDirichlet(initial_condition)
-boundary_conditions = (; :Slant => boundary_condition_convergence_test,
-                       :Bezier => boundary_condition_convergence_test,
-                       :Right => boundary_condition_convergence_test,
-                       :Bottom => boundary_condition_convergence_test,
-                       :Top => boundary_condition_convergence_test)
+boundary_conditions = (; Slant = boundary_condition_convergence_test,
+                       Bezier = boundary_condition_convergence_test,
+                       Right = boundary_condition_convergence_test,
+                       Bottom = boundary_condition_convergence_test,
+                       Top = boundary_condition_convergence_test)
 
 ###############################################################################
 # Get the DG approximation space
@@ -27,7 +27,7 @@ boundary_conditions = (; :Slant => boundary_condition_convergence_test,
 # In the `StepsizeCallback`, though, the less diffusive `max_abs_speeds` is employed which is consistent with `max_abs_speed`.
 # Thus, we exchanged in PR#2458 the default wave speed used in the LLF flux to `max_abs_speed`.
 # To ensure that every example still runs we specify explicitly `FluxLaxFriedrichs(max_abs_speed_naive)`.
-# We remark, however, that the now default `max_abs_speed` is in general recommended due to compliance with the 
+# We remark, however, that the now default `max_abs_speed` is in general recommended due to compliance with the
 # `StepsizeCallback` (CFL-Condition) and less diffusion.
 dg = DGMulti(polydeg = 8, element_type = Quad(), approximation_type = SBP(),
              surface_integral = SurfaceIntegralWeakForm(FluxLaxFriedrichs(max_abs_speed_naive)),
@@ -56,7 +56,7 @@ ode = semidiscretize(semi, tspan)
 summary_callback = SummaryCallback()
 
 analysis_interval = 100
-analysis_callback = AnalysisCallback(semi, interval = analysis_interval, uEltype = real(dg))
+analysis_callback = AnalysisCallback(semi, interval = analysis_interval)
 
 alive_callback = AliveCallback(analysis_interval = analysis_interval)
 
@@ -71,5 +71,6 @@ callbacks = CallbackSet(summary_callback,
 # run the simulation
 
 time_int_tol = 1e-8
-sol = solve(ode, RDPK3SpFSAL49(); abstol = time_int_tol, reltol = time_int_tol,
+sol = solve(ode, RDPK3SpFSAL49(thread = Trixi.Threaded());
+            abstol = time_int_tol, reltol = time_int_tol,
             dt = time_int_tol, ode_default_options()..., callback = callbacks)

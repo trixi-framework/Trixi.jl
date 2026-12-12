@@ -6,7 +6,7 @@
 #! format: noindent
 
 """
-    UnstructuredMesh2D <: AbstractMesh{2}
+    UnstructuredMesh2D <: AbstractTensorProductMesh{2}
 
 An unstructured (possibly curved) quadrilateral mesh.
 
@@ -17,23 +17,23 @@ from a mesh file `filename`.
 """
 mutable struct UnstructuredMesh2D{RealT <: Real,
                                   CurvedSurfaceT <: CurvedSurface{RealT}} <:
-               AbstractMesh{2}
-    filename              :: String
-    n_corners             :: Int
-    n_surfaces            :: Int # total number of surfaces
-    n_interfaces          :: Int # number of interior surfaces
-    n_boundaries          :: Int # number of surfaces on the physical boundary
-    n_elements            :: Int
-    polydeg               :: Int
-    corners               :: Array{RealT, 2}  # [ndims, n_corners]
-    neighbour_information :: Array{Int, 2}  # [neighbour node/element/edge ids, n_surfaces]
-    boundary_names        :: Array{Symbol, 2} # [local sides, n_elements]
-    periodicity           :: Bool
-    element_node_ids      :: Array{Int, 2} # [node ids, n_elements]
-    element_is_curved     :: Vector{Bool}
-    surface_curves        :: Array{CurvedSurfaceT, 2} # [local sides, n_elements]
-    current_filename      :: String
-    unsaved_changes       :: Bool # if true, the mesh will be saved for plotting
+               AbstractTensorProductMesh{2}
+    const filename              :: String
+    const n_corners             :: Int
+    const n_surfaces            :: Int # total number of surfaces
+    const n_interfaces          :: Int # number of interior surfaces
+    const n_boundaries          :: Int # number of surfaces on the physical boundary
+    const n_elements            :: Int
+    const polydeg               :: Int
+    const corners               :: Array{RealT, 2}  # [ndims, n_corners]
+    const neighbour_information :: Array{Int, 2}  # [neighbour node/element/edge ids, n_surfaces]
+    const boundary_names        :: Array{Symbol, 2} # [local sides, n_elements]
+    const periodicity           :: Bool
+    const element_node_ids      :: Array{Int, 2} # [node ids, n_elements]
+    const element_is_curved     :: Vector{Bool}
+    const surface_curves        :: Array{CurvedSurfaceT, 2} # [local sides, n_elements]
+    current_filename            :: String
+    unsaved_changes             :: Bool # if true, the mesh will be saved for plotting
 end
 
 # constructor for an unstructured mesh read in from a file
@@ -42,10 +42,10 @@ end
 function UnstructuredMesh2D(filename; RealT = Float64, periodicity = false,
                             unsaved_changes = true)
 
-    # readin all the information from the mesh file into a string array
+    # read in all the information from the mesh file into a string array
     file_lines = readlines(open(filename))
 
-    # readin the number of nodes, number of interfaces, number of elements and local polynomial degree
+    # read in the number of nodes, number of interfaces, number of elements and local polynomial degree
     current_line = split(file_lines[2])
     n_corners = parse(Int, current_line[1])
     n_surfaces = parse(Int, current_line[2])
@@ -115,7 +115,7 @@ function parse_mesh_file!(arrays, RealT, CurvedSurfaceT, file_lines, counters,
     # counter to step through the mesh file line by line
     file_idx = 3
 
-    # readin an store the nodes that dictate the corners of the elements needed to construct the
+    # read in and store the nodes that dictate the corners of the elements needed to construct the
     # element geometry terms
     for j in 1:n_corners
         current_line = split(file_lines[file_idx])
@@ -124,7 +124,7 @@ function parse_mesh_file!(arrays, RealT, CurvedSurfaceT, file_lines, counters,
         file_idx += 1
     end
 
-    # readin an store the nodes that dictate the interfaces, neighbour data, and orientations contains
+    # read in and store the nodes that dictate the interfaces, neighbour data, and orientations contains
     # the following:
     #    interface_info[1] = start node ID
     #    interface_info[2] = end node ID
@@ -153,7 +153,7 @@ function parse_mesh_file!(arrays, RealT, CurvedSurfaceT, file_lines, counters,
     # work arrays to pull to correct corners of a given element (agnostic to curvature) and local
     # copies of the curved boundary information
 
-    # readin an store the curved boundary information of the elements
+    # read in and store the curved boundary information of the elements
 
     for j in 1:n_elements
         # pull the corner node IDs
@@ -239,7 +239,6 @@ function parse_mesh_file!(arrays, RealT, CurvedSurfaceT, file_lines, counters,
     return n_boundaries
 end
 
-@inline Base.ndims(::UnstructuredMesh2D) = 2
 @inline Base.real(::UnstructuredMesh2D{RealT}) where {RealT} = RealT
 
 # Check if mesh is periodic
@@ -251,6 +250,7 @@ function Base.show(io::IO,
                    ::UnstructuredMesh2D{RealT, CurvedSurfaceT}) where {RealT,
                                                                        CurvedSurfaceT}
     print(io, "UnstructuredMesh2D{2, ", RealT, ", ", CurvedSurfaceT, "}")
+    return nothing
 end
 
 function Base.show(io::IO, ::MIME"text/plain",

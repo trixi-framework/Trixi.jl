@@ -8,7 +8,7 @@ equations = CompressibleEulerEquations3D(5 / 3)
 
 initial_condition = initial_condition_weak_blast_wave
 
-boundary_conditions = Dict(:all => boundary_condition_slip_wall)
+boundary_conditions = (; all = boundary_condition_slip_wall)
 
 # Get the DG approximation space
 
@@ -19,6 +19,7 @@ solver = DGSEM(polydeg = 5, surface_flux = flux_ranocha,
 # Get the curved quad mesh from a file
 
 # Mapping as described in https://arxiv.org/abs/2012.12040
+# (DOI: https://doi.org/10.1016/j.jcp.2021.110580)
 function mapping(xi_, eta_, zeta_)
     # Transform input variables between -1 and 1 onto [0,3]
     xi = 1.5 * xi_ + 1.5
@@ -48,11 +49,10 @@ mesh_file = Trixi.download("https://gist.githubusercontent.com/efaulhaber/b8df00
                            joinpath(@__DIR__, "cube_unstructured_2.inp"))
 
 mesh = T8codeMesh(mesh_file, 3; polydeg = 5,
-                  mapping = mapping,
-                  initial_refinement_level = 0)
+                  mapping = mapping)
 
 # Create the semidiscretization object.
-semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition, solver,
+semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition, solver;
                                     boundary_conditions = boundary_conditions)
 
 ###############################################################################
@@ -71,7 +71,7 @@ alive_callback = AliveCallback(analysis_interval = analysis_interval)
 # Add `:thermodynamic_entropy` to `extra_node_variables` tuple ...
 extra_node_variables = (:thermodynamic_entropy,)
 
-# ... and specify the function `get_node_variable` for this symbol, 
+# ... and specify the function `get_node_variable` for this symbol,
 # with first argument matching the symbol (turned into a type via `Val`) for dispatching.
 function Trixi.get_node_variable(::Val{:thermodynamic_entropy}, u, mesh, equations,
                                  dg, cache)
@@ -89,7 +89,7 @@ function Trixi.get_node_variable(::Val{:thermodynamic_entropy}, u, mesh, equatio
         for k in eachnode(dg), j in eachnode(dg), i in eachnode(dg)
             u_node = get_node_vars(u, equations, dg, i, j, k, element)
 
-            entropy_array[i, j, k, element] = Trixi.entropy_thermodynamic(u_node, equations)
+            entropy_array[i, j, k, element] = entropy_thermodynamic(u_node, equations)
         end
     end
 
@@ -111,6 +111,7 @@ callbacks = CallbackSet(summary_callback,
 ###############################################################################
 # run the simulation
 
-sol = solve(ode, CarpenterKennedy2N54(williamson_condition = false);
-            dt = 1.0, # solve needs some value here but it will be overwritten by the stepsize_callback
+sol = solve(ode,
+            CarpenterKennedy2N54(williamson_condition = false, thread = Trixi.Threaded());
+            dt = 1, # solve needs some value here but it will be overwritten by the stepsize_callback
             ode_default_options()..., callback = callbacks);
