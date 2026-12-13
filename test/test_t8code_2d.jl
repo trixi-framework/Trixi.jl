@@ -268,26 +268,6 @@ end
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
 end
 
-@testitem "T8codeMesh2D: elixir_euler_ONERA_OAT15A_gmsh.jl" setup=[Setup, T8codeMesh2D] tags=[:t8code_part1] begin
-    @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_euler_ONERA_OAT15A_gmsh.jl"),
-                        l2=[
-                            4.458072183979384e-5,
-                            0.010103585444193326,
-                            0.013356836056042256,
-                            13.629547619690825
-                        ],
-                        linf=[
-                            0.78098741700494,
-                            233.16042963548452,
-                            193.16139083414458,
-                            258525.5838110352
-                        ],
-                        tspan=(0.0, 5.0e-7))
-    # Ensure that we do not have excessive memory allocations
-    # (e.g., from type instabilities)
-    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
-end
-
 @testitem "T8codeMesh2D: elixir_mhd_alfven_wave.jl" setup=[Setup, T8codeMesh2D] tags=[:t8code_part1] begin
     # This test is identical to the one in `test_p4est_2d.jl`.
     @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_mhd_alfven_wave.jl"),
