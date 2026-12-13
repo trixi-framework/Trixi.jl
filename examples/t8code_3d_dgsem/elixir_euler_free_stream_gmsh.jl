@@ -15,7 +15,8 @@ solver = DGSEM(polydeg = polydeg, surface_flux = flux_hllc,
 # t8code only reads ASCII files of mesh file version 4.x, thus the mesh is written with `Mesh.MshFileVersion = 4.1`.
 mesh_file = "/home/daniel/Sciebo/Job/Doktorand/Content/Meshes/Cube_hex_gmsh/cube_unstructured_2.msh"
 
-mesh = T8codeMesh(mesh_file, 3)
+ndims = 3
+mesh = T8codeMesh(mesh_file, ndims)
 
 equations = CompressibleEulerEquations3D(1.4)
 initial_condition = initial_condition_constant
@@ -26,7 +27,7 @@ boundary_conditions = (; all = BoundaryConditionDirichlet(initial_condition))
 semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition, solver;
                                     boundary_conditions = boundary_conditions)
 
-tspan = (0.0, 2.0)
+tspan = (0.0, 5.0)
 ode = semidiscretize(semi, tspan)
 
 summary_callback = SummaryCallback()
