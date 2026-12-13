@@ -2,21 +2,18 @@ using OrdinaryDiffEqLowStorageRK
 using Trixi
 
 ###############################################################################
-# Free-stream preservation test on an unstructured hexahedral mesh read from a Gmsh
-# file. This is the `T8codeMesh` counterpart of
-# `examples/dgmulti_3d/elixir_euler_freestream.jl`.
 
 polydeg = 3
 solver = DGSEM(polydeg = polydeg, surface_flux = flux_hllc,
                volume_integral = VolumeIntegralWeakForm())
 
-# Unstructured mesh of the cube [-1, 1]^3 consisting of 68 hexahedra. This is the mesh
-# `cube_unstructured_1.inp` of `elixir_euler_free_stream.jl`, converted from Abaqus to
-# Gmsh format. t8code only reads ASCII files of version 4.x, i.e., the mesh is written
-# with `Mesh.MshFileVersion = 4.1`.
-# The tetrahedral mesh `cube1.msh` of the `DGMulti` elixir cannot be used, since the
-# `T8codeMesh` supports only hexahedra in 3D.
-mesh_file = "/home/daniel/Sciebo/Job/Doktorand/Content/Meshes/Cube_hex_gmsh/cube_unstructured_1.msh"
+# Unstructured mesh of the cube [-1, 1]^3 consisting of 48 hexahedra. This is the mesh
+# `cube_unstructured_2.inp` used in, e.g.,
+# `examples/p4est_3d_dgsem/elixir_advection_amr_unstructured_curved.jl`, see
+# https://gist.githubusercontent.com/efaulhaber/b8df0033798e4926dec515fc045e8c2c/raw/b9254cde1d1fb64b6acc8416bc5ccdd77a240227/cube_unstructured_2.inp
+# converted from Abaqus to Gmsh format.
+# t8code only reads ASCII files of mesh file version 4.x, thus the mesh is written with `Mesh.MshFileVersion = 4.1`.
+mesh_file = "/home/daniel/Sciebo/Job/Doktorand/Content/Meshes/Cube_hex_gmsh/cube_unstructured_2.msh"
 
 mesh = T8codeMesh(mesh_file, 3)
 

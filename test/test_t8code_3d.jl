@@ -180,18 +180,18 @@ end
 @testitem "T8codeMesh3D: elixir_euler_free_stream_gmsh.jl" setup=[Setup, T8codeMesh3D] tags=[:t8code_part1] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_euler_free_stream_gmsh.jl"),
                         l2=[
-                            2.2284235193659604e-16,
-                            1.4973451166573292e-15,
-                            1.2695881985221741e-15,
-                            1.6400999246561959e-15,
-                            3.1469415899751575e-15
+                            1.827202550658738e-16,
+                            4.54533884074022e-16,
+                            6.646860020579137e-16,
+                            8.25069688067173e-16,
+                            2.418370728429909e-15
                         ],
                         linf=[
-                            1.3322676295501878e-14,
-                            1.1377010444846292e-13,
-                            1.9584334154387761e-13,
-                            1.3067324999838092e-13,
-                            1.7053025658242404e-13
+                            3.9968028886505635e-15,
+                            8.673617379884035e-15,
+                            2.2537527399890678e-14,
+                            2.1316282072803006e-14,
+                            3.907985046680551e-14
                         ],
                         tspan=(0.0, 0.1), atol=5.0e-13)
     # Ensure that we do not have excessive memory allocations
