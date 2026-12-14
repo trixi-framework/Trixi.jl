@@ -91,7 +91,7 @@ Benchmarks run with `--check-bounds=auto` instead of the `yes` of the checks.
 |---|---|---|
 | Threads | [euler_source_terms.jl](../benchmark/scaling/euler_source_terms.jl) with about 2.1 million degrees of freedom on 1, 8, 24, 48, 96 and 192 threads. | A whole node. |
 | MPI | The same case on 8, 24, 48, 96 and 192 ranks of one node and 384 ranks on two nodes. | Whole nodes. |
-| GPU | [taylor_green_vortex_cuda.jl](../benchmark/scaling/taylor_green_vortex_cuda.jl) on one and two H100 GPUs. | Two GPUs with 24 cores each. |
+| GPU | [taylor_green_vortex_cuda.jl](../benchmark/scaling/taylor_green_vortex_cuda.jl) on one and two H100 GPUs. | 24 cores and 90 GB per GPU. |
 
 Because the benchmarks are memory bound, the smallest parallel point is one CCD of eight cores with one L3 cache domain.
 The single thread measures the serial performance without saturated memory bandwidth, a single rank would repeat it.

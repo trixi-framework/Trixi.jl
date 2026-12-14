@@ -168,7 +168,7 @@ default:
       julia "${julia_args[@]}" --threads=1 hpc/ci/mpi.jl cuda_mpi 2>&1 | tee "$RESULTS/cuda-mpi.log"
       check_job_depot
 
-# Each scaling point runs as its own matrix job, the job names end with the count of threads, ranks or GPUs.
+# Each scaling point runs as its own matrix job, the matrix values in the job names start with the count of threads, ranks or GPUs.
 # CPU points reserve whole nodes, so no other job shares the memory bandwidth, and fill the cores in order, the first socket before the second.
 # Each point writes its PID as a part of the benchmark suite "$SUITE $JULIA_VERSION PID", the GitHub workflow joins the parts of a suite.
 .bench:
@@ -228,14 +228,17 @@ default:
     SERIES: taylor_green_vortex/gpus
     SUITE: GPU
     OMPI_MCA_opal_cuda_support: "1"
-    SCHEDULER_PARAMETERS: "-A $HPC_ACCOUNT -p $GPU_PARTITION --gres=gpu:h100:$COUNT -N 1 -n $COUNT -c 24 --mem-per-gpu=90G -t 00:08:00"
+    SCHEDULER_PARAMETERS: "-A $HPC_ACCOUNT -p $GPU_PARTITION --gres=gpu:h100:$COUNT -N 1 -n $COUNT -c 24 --mem=$MEMORY -t 00:08:00"
   parallel:
     matrix:
-      - COUNT: ["1", "2"]
+      - COUNT: "1"
+        MEMORY: "90G"
+      - COUNT: "2"
+        MEMORY: "180G"
   script:
     - part="hpc-benchmarks/$SUITE $JULIA_VERSION PID/${SERIES##*/}=$COUNT.json"
     - require_compiled "${bench_args[@]}"
-    - mpiexec --map-by slot:PE=24 --bind-to core -n $COUNT julia "${bench_args[@]}" --threads=1 benchmark/scaling/run.jl "$GPU_CASE" "$SERIES=$COUNT" "$part" 2>&1 | tee "$RESULTS/pid-$COUNT.log"
+    - mpiexec --map-by slot --bind-to none -n $COUNT julia "${bench_args[@]}" --threads=1 benchmark/scaling/run.jl "$GPU_CASE" "$SERIES=$COUNT" "$part" 2>&1 | tee "$RESULTS/pid-$COUNT.log"
     - check_job_depot
 
 prepare:1.10:
