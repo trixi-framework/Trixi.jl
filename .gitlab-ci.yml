@@ -28,12 +28,17 @@ default:
     - export RESULTS="$CI_PROJECT_DIR/results/$CHECK/$JULIA_VERSION"
     - mkdir -p "$RESULTS"
     - |
-      project="$CI_PROJECT_DIR/run_hpc/$JULIA_VERSION/test"
-      julia_args=(--startup-file=no -C "$JULIA_CPU_TARGET" --check-bounds=yes "--project=$project")
-      bench_args=("${julia_args[@]/--check-bounds=yes/--check-bounds=auto}")
       # Each pipeline compiles Trixi from its own copy of the source into its own depot.
       # The caches depend on the source path, and Julia keeps only ten caches per package, so pipelines must not share them.
       pipeline_depot="$CI_DEPOT_ROOT/$JULIA_VERSION/pipelines/$CI_PIPELINE_ID"
+      # Cache file names depend on the project path, a project per pipeline keeps newer dependency versions from overwriting the caches of a running pipeline.
+      if [[ $CHECK == prepare ]]; then
+        project="$pipeline_depot/Trixi/run_hpc/$JULIA_VERSION/test"
+      else
+        project="$CI_PROJECT_DIR/run_hpc/$JULIA_VERSION/test"
+      fi
+      julia_args=(--startup-file=no -C "$JULIA_CPU_TARGET" --check-bounds=yes "--project=$project")
+      bench_args=("${julia_args[@]/--check-bounds=yes/--check-bounds=auto}")
       remove_depot() {
         [[ $1 =~ ^"$CI_DEPOT_ROOT/$JULIA_VERSION/pipelines/"[0-9]+$ ]] || { echo "Refusing to remove $1." >&2; return 1; }
         chmod -R u+w -- "$1" && rm -r -- "$1"
@@ -96,7 +101,7 @@ default:
       mkdir -p -- "$pipeline_depot/Trixi" "$pipeline_depot/depot"
       git archive HEAD | tar -x -C "$pipeline_depot/Trixi"
       bash hpc/install_libraries.sh 2>&1 | tee "$RESULTS/native.log"
-      julia --startup-file=no -C "$JULIA_CPU_TARGET" --check-bounds=yes --project=hpc hpc/ci/prepare.jl "$pipeline_depot/Trixi" 2>&1 | tee "$RESULTS/resolve.log"
+      julia --startup-file=no -C "$JULIA_CPU_TARGET" --check-bounds=yes --project="$pipeline_depot/Trixi/hpc" "$pipeline_depot/Trixi/hpc/ci/prepare.jl" "$pipeline_depot/Trixi" 2>&1 | tee "$RESULTS/resolve.log"
       # The dependencies go into the shared depot, Trixi and its extensions into the pipeline depot.
       julia "${julia_args[@]}" hpc/ci/precompile_dependencies.jl 2>&1 | tee "$RESULTS/precompile-dependencies.log"
       if [[ $HPC_BENCHMARKS != none ]]; then
@@ -108,6 +113,9 @@ default:
         julia "${bench_args[@]}" -e 'using Pkg; Pkg.precompile()' 2>&1 | tee "$RESULTS/precompile-benchmark.log"
       fi
       julia "${julia_args[@]}" --threads=1 hpc/check_environment.jl "$JULIA_VERSION" 2>&1 | tee "$RESULTS/check.log"
+      # The compute jobs receive the project as an artifact.
+      rm -rf -- "$CI_PROJECT_DIR/run_hpc/$JULIA_VERSION/test"
+      cp -r -- "$project" "$CI_PROJECT_DIR/run_hpc/$JULIA_VERSION/test"
       touch "$pipeline_depot/READY"
       chmod -R a-w "$pipeline_depot"
   artifacts:
