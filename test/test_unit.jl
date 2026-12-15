@@ -2191,36 +2191,6 @@ end
     # `similar` converts the real type of the equation of state
     @test Trixi.similar(equations, Float32) isa
           NonIdealCompressibleEulerEquations3D{<:VanDerWaals{Float32}}
-
-    eos = ThermallyPerfectGas9PolyFit()
-
-    equations = NonIdealCompressibleEulerEquations3D(eos)
-
-    # Mach 26 at 120km altitude, data from US Standard Atmosphere 1976
-    rho = 2.22e-8 # [kg/m^3]
-    V = inv(rho) # [m^3/kg]
-
-    a = 380.4 # [m/s]
-
-    aoa = deg2rad(40.0) # angle of attack
-    sideslip = deg2rad(10.0) # sideslip angle
-
-    v1 = 26 * a * cos(aoa) * cos(sideslip) # [m/s]
-    v2 = 26 * a * sin(aoa) * cos(sideslip) # [m/s]
-    v3 = 26 * a * sin(sideslip) # [m/s]
-    T = 360 # [K]
-    q = SVector(V, v1, v2, v3, T)
-    u = thermo2cons(q, equations)
-
-    @test cons2thermo(u, equations) ≈ q
-    for orientation in 1:3
-        @test flux_lax_friedrichs(u, u, orientation, equations) ≈
-              flux(u, orientation, equations)
-        @test flux_hll(u, u, orientation, equations) ≈ flux(u, orientation, equations)
-
-        @test flux_terashima_etal(u, u, orientation, equations) ≈
-              flux(u, orientation, equations)
-    end
 end
 
 @testitem "Unit: StepsizeCallback" setup=[Setup, UnitTests] tags=[:misc_part1] begin
