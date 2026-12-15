@@ -184,10 +184,10 @@ function check_axes(mortars::P4estMortarContainer{3}, equations, solver::DG, cac
                   Base.OneTo(4))
     buffer_axes = (eachvariable(equations),
                    eachnode(solver), eachnode(solver))
-    check_axes_threaded(cache.fstar_primary_threaded, fstar_axes)
-    check_axes_threaded(cache.fstar_secondary_threaded, fstar_axes)
-    check_axes_threaded(cache.fstar_tmp_threaded, buffer_axes)
-    check_axes_threaded(cache.u_threaded, buffer_axes)
+    check_axes_threaded(parent(cache.fstar_primary_threaded), fstar_axes)
+    check_axes_threaded(parent(cache.fstar_secondary_threaded), fstar_axes)
+    check_axes_threaded(parent(cache.fstar_tmp_threaded), buffer_axes)
+    check_axes_threaded(parent(cache.u_threaded), buffer_axes)
     return nothing
 end
 

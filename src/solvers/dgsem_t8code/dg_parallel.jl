@@ -81,8 +81,8 @@ function init_mpi_cache!(mpi_cache::P4estMPICache, mesh::T8codeMeshParallel,
 
     (mpi_send_buffer, mpi_recv_buffer, mpi_buffer_ranges,
     mpi_interfaces_buffer_offsets,
-    mpi_send_requests, mpi_recv_requests) = init_mpi_buffers(mpi_neighbor_interfaces,
-                                                             mpi_neighbor_mortars,
+    mpi_send_requests, mpi_recv_requests) = init_mpi_buffers(parent(mpi_neighbor_interfaces),
+                                                             parent(mpi_neighbor_mortars),
                                                              ndims(mesh), nvars,
                                                              nnodes, uEltype)
     n_elements_global = Int(t8_forest_get_global_num_leaf_elements(mesh.forest))
@@ -127,17 +127,19 @@ function init_mpi_neighbor_connectivity(mpi_mesh_info, mesh::T8codeMeshParallel)
     mortar_ids = collect(1:nmpimortars(mpi_mortars))[p]
 
     # For each neighbor rank, init connectivity data structures
-    mpi_neighbor_interfaces = Vector{Vector{Int}}(undef, length(mpi_neighbor_ranks))
-    mpi_neighbor_mortars = Vector{Vector{Int}}(undef, length(mpi_neighbor_ranks))
+    mpi_neighbor_interfaces = VectorOfArray(Vector{Vector{Int}}(undef,
+                                                                length(mpi_neighbor_ranks)))
+    mpi_neighbor_mortars = VectorOfArray(Vector{Vector{Int}}(undef,
+                                                             length(mpi_neighbor_ranks)))
     for (index, rank) in enumerate(mpi_neighbor_ranks)
-        mpi_neighbor_interfaces[index] = interface_ids[findall(==(rank),
-                                                               neighbor_ranks_interface)]
-        mpi_neighbor_mortars[index] = mortar_ids[findall(x -> (rank in x),
-                                                         neighbor_ranks_mortar)]
+        parent(mpi_neighbor_interfaces)[index] = interface_ids[findall(==(rank),
+                                                                       neighbor_ranks_interface)]
+        parent(mpi_neighbor_mortars)[index] = mortar_ids[findall(x -> (rank in x),
+                                                                 neighbor_ranks_mortar)]
     end
 
     # Check that all interfaces were counted exactly once
-    @assert mapreduce(length, +, mpi_neighbor_interfaces; init = 0) ==
+    @assert mapreduce(length, +, parent(mpi_neighbor_interfaces); init = 0) ==
             nmpiinterfaces(mpi_interfaces)
 
     return mpi_neighbor_ranks, mpi_neighbor_interfaces, mpi_neighbor_mortars

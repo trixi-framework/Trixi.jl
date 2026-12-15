@@ -14,8 +14,8 @@
 mutable struct P4estMPICache{BufferType <: DenseVector,
                              VecInt <: DenseVector{<:Integer}}
     mpi_neighbor_ranks::Vector{Int}
-    mpi_neighbor_interfaces::VecOfArrays{VecInt}
-    mpi_neighbor_mortars::VecOfArrays{VecInt}
+    mpi_neighbor_interfaces::VectorOfArray{<:Integer, 2, Vector{VecInt}}
+    mpi_neighbor_mortars::VectorOfArray{<:Integer, 2, Vector{VecInt}}
     mpi_send_buffer::BufferType
     mpi_recv_buffer::BufferType
     mpi_buffer_ranges::Vector{UnitRange{Int}}
@@ -34,8 +34,8 @@ function P4estMPICache(uEltype)
     end
 
     mpi_neighbor_ranks = Vector{Int}(undef, 0)
-    mpi_neighbor_interfaces = Vector{Vector{Int}}(undef, 0) |> VecOfArrays
-    mpi_neighbor_mortars = Vector{Vector{Int}}(undef, 0) |> VecOfArrays
+    mpi_neighbor_interfaces = VectorOfArray(Vector{Vector{Int}}(undef, 0))
+    mpi_neighbor_mortars = VectorOfArray(Vector{Vector{Int}}(undef, 0))
     mpi_send_buffer = Vector{uEltype}(undef, 0)
     mpi_recv_buffer = Vector{uEltype}(undef, 0)
     mpi_buffer_ranges = Vector{UnitRange{Int}}(undef, 0)
@@ -100,7 +100,7 @@ function Adapt.adapt_structure(to, mpi_cache::P4estMPICache)
 
     @assert typeof(mpi_send_buffer) == typeof(mpi_recv_buffer)
     BufferType = typeof(mpi_send_buffer)
-    VecInt = eltype(mpi_neighbor_interfaces)
+    VecInt = eltype(parent(mpi_neighbor_interfaces))
     return P4estMPICache{BufferType, VecInt}(mpi_neighbor_ranks,
                                              mpi_neighbor_interfaces,
                                              mpi_neighbor_mortars,
@@ -126,11 +126,13 @@ function start_mpi_send!(backend::Nothing, mpi_cache::P4estMPICache,
                          mesh, equations, dg, cache)
     data_size = nvariables(equations) * nnodes(dg)^(ndims(mesh) - 1)
     n_small_elements = 2^(ndims(mesh) - 1)
+    mpi_neighbor_interfaces = parent(mpi_cache.mpi_neighbor_interfaces)
+    mpi_neighbor_mortars = parent(mpi_cache.mpi_neighbor_mortars)
 
     for rank in 1:length(mpi_cache.mpi_neighbor_ranks)
         send_buffer = get_mpi_send_buffer(mpi_cache, rank)
 
-        for (index, interface) in enumerate(mpi_cache.mpi_neighbor_interfaces[rank])
+        for (index, interface) in enumerate(mpi_neighbor_interfaces[rank])
             first = (index - 1) * data_size + 1
             last = (index - 1) * data_size + data_size
             local_side = cache.mpi_interfaces.local_sides[interface]
@@ -140,15 +142,15 @@ function start_mpi_send!(backend::Nothing, mpi_cache::P4estMPICache,
 
         # Set send_buffer corresponding to mortar data to NaN and overwrite the parts where local
         # data exists
-        interfaces_data_size = length(mpi_cache.mpi_neighbor_interfaces[rank]) *
+        interfaces_data_size = length(mpi_neighbor_interfaces[rank]) *
                                data_size
-        mortars_data_size = length(mpi_cache.mpi_neighbor_mortars[rank]) *
+        mortars_data_size = length(mpi_neighbor_mortars[rank]) *
                             n_small_elements * 2 * data_size
         # `NaN |> eltype(...)` ensures that the NaN's are of the appropriate floating point type
         send_buffer[(interfaces_data_size + 1):(interfaces_data_size + mortars_data_size)] .= NaN |>
                                                                                               eltype(mpi_cache)
 
-        for (index, mortar) in enumerate(mpi_cache.mpi_neighbor_mortars[rank])
+        for (index, mortar) in enumerate(mpi_neighbor_mortars[rank])
             index_base = interfaces_data_size +
                          (index - 1) * n_small_elements * 2 * data_size
             indices = buffer_mortar_indices(mesh, index_base, data_size)
@@ -194,13 +196,15 @@ function finish_mpi_receive!(backend::Nothing, mpi_cache::P4estMPICache,
     data_size = nvariables(equations) * nnodes(dg)^(ndims(mesh) - 1)
     n_small_elements = 2^(ndims(mesh) - 1)
     n_positions = n_small_elements + 1
+    mpi_neighbor_interfaces = parent(mpi_cache.mpi_neighbor_interfaces)
+    mpi_neighbor_mortars = parent(mpi_cache.mpi_neighbor_mortars)
 
     # Start receiving and unpack received data until all communication is finished
     data = MPI.Waitany(mpi_cache.mpi_recv_requests)
     while data !== nothing
         recv_buffer = get_mpi_recv_buffer(mpi_cache, data)
 
-        for (index, interface) in enumerate(mpi_cache.mpi_neighbor_interfaces[data])
+        for (index, interface) in enumerate(mpi_neighbor_interfaces[data])
             first = (index - 1) * data_size + 1
             last = (index - 1) * data_size + data_size
 
@@ -211,9 +215,9 @@ function finish_mpi_receive!(backend::Nothing, mpi_cache::P4estMPICache,
             end
         end
 
-        interfaces_data_size = length(mpi_cache.mpi_neighbor_interfaces[data]) *
+        interfaces_data_size = length(mpi_neighbor_interfaces[data]) *
                                data_size
-        for (index, mortar) in enumerate(mpi_cache.mpi_neighbor_mortars[data])
+        for (index, mortar) in enumerate(mpi_neighbor_mortars[data])
             index_base = interfaces_data_size +
                          (index - 1) * n_small_elements * 2 * data_size
             indices = buffer_mortar_indices(mesh, index_base, data_size)
@@ -342,14 +346,14 @@ end
 
 function init_mpi_cache!(mpi_cache::P4estMPICache, mesh::P4estMeshParallel,
                          mpi_interfaces, mpi_mortars, nvars, n_nodes, uEltype)
-    mpi_neighbor_ranks, _mpi_neighbor_interfaces, _mpi_neighbor_mortars = init_mpi_neighbor_connectivity(mpi_interfaces,
-                                                                                                         mpi_mortars,
-                                                                                                         mesh)
+    mpi_neighbor_ranks, mpi_neighbor_interfaces, mpi_neighbor_mortars = init_mpi_neighbor_connectivity(mpi_interfaces,
+                                                                                                       mpi_mortars,
+                                                                                                       mesh)
 
     (mpi_send_buffer, mpi_recv_buffer, mpi_buffer_ranges,
     mpi_interfaces_buffer_offsets,
-    mpi_send_requests, mpi_recv_requests) = init_mpi_buffers(_mpi_neighbor_interfaces,
-                                                             _mpi_neighbor_mortars,
+    mpi_send_requests, mpi_recv_requests) = init_mpi_buffers(parent(mpi_neighbor_interfaces),
+                                                             parent(mpi_neighbor_mortars),
                                                              ndims(mesh), nvars,
                                                              n_nodes, uEltype)
 
@@ -362,9 +366,6 @@ function init_mpi_cache!(mpi_cache::P4estMPICache, mesh::P4estMeshParallel,
     # Account for 1-based indexing in Julia
     first_element_global_id = Int(mesh.p4est.global_first_quadrant[mpi_rank() + 1]) + 1
     @assert n_elements_global==sum(n_elements_by_rank) "error in total number of elements"
-
-    mpi_neighbor_interfaces = VecOfArrays(_mpi_neighbor_interfaces)
-    mpi_neighbor_mortars = VecOfArrays(_mpi_neighbor_mortars)
 
     @pack! mpi_cache = mpi_neighbor_ranks, mpi_neighbor_interfaces,
                        mpi_neighbor_mortars,
@@ -436,17 +437,19 @@ function init_mpi_neighbor_connectivity(mpi_interfaces, mpi_mortars,
     mortar_ids = collect(1:nmpimortars(mpi_mortars))[p]
 
     # For each neighbor rank, init connectivity data structures
-    mpi_neighbor_interfaces = Vector{Vector{Int}}(undef, length(mpi_neighbor_ranks))
-    mpi_neighbor_mortars = Vector{Vector{Int}}(undef, length(mpi_neighbor_ranks))
+    mpi_neighbor_interfaces = VectorOfArray(Vector{Vector{Int}}(undef,
+                                                                length(mpi_neighbor_ranks)))
+    mpi_neighbor_mortars = VectorOfArray(Vector{Vector{Int}}(undef,
+                                                             length(mpi_neighbor_ranks)))
     for (index, rank) in enumerate(mpi_neighbor_ranks)
-        mpi_neighbor_interfaces[index] = interface_ids[findall(==(rank),
-                                                               neighbor_ranks_interface)]
-        mpi_neighbor_mortars[index] = mortar_ids[findall(x -> (rank in x),
-                                                         neighbor_ranks_mortar)]
+        parent(mpi_neighbor_interfaces)[index] = interface_ids[findall(==(rank),
+                                                                       neighbor_ranks_interface)]
+        parent(mpi_neighbor_mortars)[index] = mortar_ids[findall(x -> (rank in x),
+                                                                 neighbor_ranks_mortar)]
     end
 
     # Check that all interfaces were counted exactly once
-    @assert mapreduce(length, +, mpi_neighbor_interfaces; init = 0) ==
+    @assert mapreduce(length, +, parent(mpi_neighbor_interfaces); init = 0) ==
             nmpiinterfaces(mpi_interfaces)
 
     return mpi_neighbor_ranks, mpi_neighbor_interfaces, mpi_neighbor_mortars
@@ -632,8 +635,9 @@ function exchange_normal_directions!(mpi_interfaces::P4estMPIInterfaceContainer,
                                      n_nodes)
     RealT = real(mesh)
     n_dims = ndims(mesh)
-    @unpack mpi_neighbor_interfaces, mpi_neighbor_ranks = mpi_cache
+    @unpack mpi_neighbor_ranks = mpi_cache
     @unpack normal_directions, local_sides = mpi_interfaces
+    mpi_neighbor_interfaces = parent(mpi_cache.mpi_neighbor_interfaces)
     data_size = n_nodes^(n_dims - 1) * n_dims
 
     # Create buffers and requests
@@ -699,7 +703,8 @@ function exchange_normal_directions!(mpi_mortars::P4estMPIMortarContainer, mpi_c
                                      n_nodes)
     RealT = real(mesh)
     n_dims = ndims(mesh)
-    @unpack mpi_neighbor_mortars, mpi_neighbor_ranks = mpi_cache
+    @unpack mpi_neighbor_ranks = mpi_cache
+    mpi_neighbor_mortars = parent(mpi_cache.mpi_neighbor_mortars)
     n_small_elements = 2^(n_dims - 1)
     data_size = n_nodes^(n_dims - 1) * n_dims
 
@@ -783,7 +788,9 @@ function exchange_aux_vars!(aux_vars, mpi_interfaces::P4estMPIInterfaceContainer
                             mpi_mortars::P4estMPIMortarContainer, mpi_cache,
                             mesh::P4estMeshParallel, equations, n_nodes)
     @unpack aux_mpi_interface, aux_mpi_mortar = aux_vars
-    @unpack mpi_neighbor_ranks, mpi_neighbor_interfaces, mpi_neighbor_mortars = mpi_cache
+    @unpack mpi_neighbor_ranks = mpi_cache
+    mpi_neighbor_interfaces = parent(mpi_cache.mpi_neighbor_interfaces)
+    mpi_neighbor_mortars = parent(mpi_cache.mpi_neighbor_mortars)
     RealT = eltype(aux_mpi_interface)
     data_size = nauxvariables(equations) * n_nodes^(ndims(mesh) - 1)
     n_small_elements = 2^(ndims(mesh) - 1)

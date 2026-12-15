@@ -6253,14 +6253,11 @@ end
     @test occursin(string((Base.OneTo(3), Base.OneTo(3))), err.msg)
 
     # Thread-local storage with one array per thread
-    for values in ([zeros(2, 3) for _ in 1:Threads.maxthreadid()],
-                   Trixi.VecOfArrays([zeros(2, 3) for _ in 1:Threads.maxthreadid()]))
-        @test Trixi.check_axes_threaded(values, (Base.OneTo(2), Base.OneTo(3))) ===
-              nothing
-        @test_throws DimensionMismatch Trixi.check_axes_threaded(values,
-                                                                 (Base.OneTo(3),
-                                                                  Base.OneTo(3)))
-    end
+    values = [zeros(2, 3) for _ in 1:Threads.maxthreadid()]
+    @test Trixi.check_axes_threaded(values, (Base.OneTo(2), Base.OneTo(3))) === nothing
+    @test_throws DimensionMismatch Trixi.check_axes_threaded(values,
+                                                             (Base.OneTo(3),
+                                                              Base.OneTo(3)))
     too_few_values = [zeros(2, 3) for _ in 1:(Threads.maxthreadid() - 1)]
     @test_throws DimensionMismatch Trixi.check_axes_threaded(too_few_values,
                                                              (Base.OneTo(2),

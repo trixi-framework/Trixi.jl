@@ -255,9 +255,9 @@ function calc_mpi_mortar_flux_gradient!(backend::Nothing, surface_flux_values,
     @threaded for mortar in eachmpimortar(dg, cache)
         @inbounds begin
             # Choose thread-specific pre-allocated container
-            fstar_primary = fstar_primary_threaded[Threads.threadid()]
-            fstar_secondary = fstar_secondary_threaded[Threads.threadid()]
-            fstar_tmp = fstar_tmp_threaded[Threads.threadid()]
+            fstar_primary = parent(fstar_primary_threaded)[Threads.threadid()]
+            fstar_secondary = parent(fstar_secondary_threaded)[Threads.threadid()]
+            fstar_tmp = parent(fstar_tmp_threaded)[Threads.threadid()]
 
             for position in 1:4
                 for j in eachnode(dg)
@@ -280,7 +280,7 @@ function calc_mpi_mortar_flux_gradient!(backend::Nothing, surface_flux_values,
 
             # Buffer to interpolate flux values of the large element to before
             # copying in the correct orientation
-            u_buffer = cache.u_threaded[Threads.threadid()]
+            u_buffer = parent(cache.u_threaded)[Threads.threadid()]
 
             mpi_mortar_fluxes_to_elements_gradient!(surface_flux_values,
                                                     mesh, equations_parabolic,
@@ -427,9 +427,9 @@ function prolong2mpimortars_divergence!(backend::Nothing, cache, flux_parabolic,
                 if position == 5 # -> large element
                     # Buffer to copy solution values of the large element in the correct
                     # orientation before interpolating
-                    u_buffer = cache.u_threaded[Threads.threadid()]
+                    u_buffer = parent(cache.u_threaded)[Threads.threadid()]
                     # temporary buffer for projections
-                    fstar_tmp = cache.fstar_tmp_threaded[Threads.threadid()]
+                    fstar_tmp = parent(cache.fstar_tmp_threaded)[Threads.threadid()]
 
                     i_large = i_large_start
                     j_large = j_large_start
@@ -564,8 +564,8 @@ function calc_mpi_mortar_flux_divergence!(backend::Nothing, surface_flux_values,
     @threaded for mortar in eachmpimortar(dg, cache)
         @inbounds begin
             # Choose thread-specific pre-allocated container
-            fstar = fstar_primary_threaded[Threads.threadid()]
-            fstar_tmp = fstar_tmp_threaded[Threads.threadid()]
+            fstar = parent(fstar_primary_threaded)[Threads.threadid()]
+            fstar_tmp = parent(fstar_tmp_threaded)[Threads.threadid()]
 
             for position in 1:4
                 for j in eachnode(dg)
@@ -595,7 +595,7 @@ function calc_mpi_mortar_flux_divergence!(backend::Nothing, surface_flux_values,
 
             # Buffer to interpolate flux values of the large element to before
             # copying in the correct orientation
-            u_buffer = cache.u_threaded[Threads.threadid()]
+            u_buffer = parent(cache.u_threaded)[Threads.threadid()]
 
             # This reuses the hyperbolic version of `mpi_mortar_fluxes_to_elements!`.
             # Since the outward normal direction of the large element is -4 times

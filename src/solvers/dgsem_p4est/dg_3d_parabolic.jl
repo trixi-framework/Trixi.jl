@@ -614,10 +614,10 @@ function prolong2mortars_divergence!(cache, flux_parabolic,
 
             # Buffer to copy solution values of the large element in the correct orientation
             # before interpolating
-            u_buffer = cache.u_threaded[Threads.threadid()]
+            u_buffer = parent(cache.u_threaded)[Threads.threadid()]
 
             # temporary buffer for projections
-            fstar_tmp = fstar_tmp_threaded[Threads.threadid()]
+            fstar_tmp = parent(fstar_tmp_threaded)[Threads.threadid()]
 
             # Copy solution of large element face to buffer in the
             # correct orientation
@@ -719,8 +719,8 @@ function calc_mortar_flux_divergence!(surface_flux_values,
     @threaded for mortar in eachmortar(dg, cache)
         @inbounds begin
             # Choose thread-specific pre-allocated container
-            fstar = fstar_primary_threaded[Threads.threadid()]
-            fstar_tmp = fstar_tmp_threaded[Threads.threadid()]
+            fstar = parent(fstar_primary_threaded)[Threads.threadid()]
+            fstar_tmp = parent(fstar_tmp_threaded)[Threads.threadid()]
 
             # Get index information on the small elements
             small_indices = node_indices[1, mortar]
@@ -778,7 +778,7 @@ function calc_mortar_flux_divergence!(surface_flux_values,
 
             # Buffer to interpolate flux values of the large element to before
             # copying in the correct orientation
-            u_buffer = cache.u_threaded[Threads.threadid()]
+            u_buffer = parent(cache.u_threaded)[Threads.threadid()]
 
             # This reuses the hyperbolic version of `mortar_fluxes_to_elements!`.
             # Since the outward normal direction of the large element is -4 times
@@ -814,9 +814,9 @@ function calc_mortar_flux_gradient!(surface_flux_values,
     @threaded for mortar in eachmortar(dg, cache)
         @inbounds begin
             # Choose thread-specific pre-allocated container
-            fstar_primary = fstar_primary_threaded[Threads.threadid()]
-            fstar_secondary = fstar_secondary_threaded[Threads.threadid()]
-            fstar_tmp = fstar_tmp_threaded[Threads.threadid()]
+            fstar_primary = parent(fstar_primary_threaded)[Threads.threadid()]
+            fstar_secondary = parent(fstar_secondary_threaded)[Threads.threadid()]
+            fstar_tmp = parent(fstar_tmp_threaded)[Threads.threadid()]
 
             # Get index information on the small elements
             small_indices = node_indices[1, mortar]
@@ -862,7 +862,7 @@ function calc_mortar_flux_gradient!(surface_flux_values,
 
             # Buffer to interpolate flux values of the large element to before
             # copying in the correct orientation
-            u_buffer = cache.u_threaded[Threads.threadid()]
+            u_buffer = parent(cache.u_threaded)[Threads.threadid()]
 
             mortar_fluxes_to_elements_gradient!(surface_flux_values,
                                                 mesh, equations_parabolic, mortar_l2,
