@@ -149,8 +149,9 @@ in Kelvin, i.e., the specific gas constant `R` of the equations must be given in
 
 !!! note
     The wall temperature is required in the divergence of the parabolic fluxes. Currently,
-    this boundary condition is only implemented for two-dimensional [`P4estMesh`](@ref)es
-    on CPUs and for [`DGMultiMesh`](@ref)es.
+    this boundary condition is only implemented for [`CompressibleNavierStokesDiffusion2D`](@ref)
+    and [`CompressibleNavierStokesDiffusion3D`](@ref) on [`P4estMesh`](@ref)es on CPUs
+    and on [`DGMultiMesh`](@ref)es.
 
 ## References
 See Chapter 3 and in particular equations (3.12) to (3.14) in

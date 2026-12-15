@@ -68,8 +68,8 @@ for human readability.
 - The new thermal boundary condition `RadiativeAdiabatic` for
   `BoundaryConditionNavierStokesWall` models no-slip walls in radiative equilibrium,
   i.e., walls radiating away all the heat conducted into them as for objects in
-  hypersonic flows, for `CompressibleNavierStokesDiffusion2D` on two-dimensional
-  `P4estMesh`es (CPU only) and `DGMultiMesh`es.
+  hypersonic flows, for `CompressibleNavierStokesDiffusion2D` and
+  `CompressibleNavierStokesDiffusion3D` on `P4estMesh`es (CPU only) and `DGMultiMesh`es.
 
 #### Changed
 - Parabolic boundary conditions on `P4estMesh`es (CPU) now receive the transformed

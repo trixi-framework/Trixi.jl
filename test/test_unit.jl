@@ -1917,6 +1917,41 @@ end
                                                     x, t, Trixi.Divergence(),
                                                     equations_parabolic)
     end
+
+    # Same in 3D
+    equations = CompressibleEulerEquations3D(1.4)
+    velocity_bc = NoSlip((x, t, equations) -> SVector(1.0, 2.0, -1.0))
+    boundary_condition = BoundaryConditionNavierStokesWall(velocity_bc, heat_bc)
+    boundary_condition_adiabatic = BoundaryConditionNavierStokesWall(velocity_bc,
+                                                                     Adiabatic((x, t, equations) -> 0.0))
+    x = SVector(0.1, 0.2, 0.3)
+    normal = SVector(2.0, 4.0, 4.0) # not normalized, `norm(normal) = 6`
+    flux_inner = SVector(0.0, 0.5, 0.25, 0.125, 7.0)
+    u = prim2cons(SVector(1.2, 0.3, -0.4, 0.1, 2.0), equations)
+
+    for gradient_variables in (GradientVariablesPrimitive(), GradientVariablesEntropy())
+        equations_parabolic = CompressibleNavierStokesDiffusion3D(equations, mu = 0.01,
+                                                                  Prandtl = 0.72, R = 0.5;
+                                                                  gradient_variables)
+        u_inner = Trixi.gradient_variable_transformation(equations_parabolic)(u,
+                                                                              equations_parabolic)
+
+        @test boundary_condition(u_inner, u_inner, normal, x, t,
+                                 Trixi.Gradient(), equations_parabolic) ≈
+              boundary_condition_adiabatic(u_inner, u_inner, normal, x, t,
+                                           Trixi.Gradient(), equations_parabolic)
+
+        T_wall = 2.0 / (0.5 * 1.2)
+        normal_heat_flux = -0.5 * 3.0 * (T_wall^4 - 1.0) * 6
+        @test boundary_condition(flux_inner, u_inner, normal, x, t,
+                                 Trixi.Divergence(), equations_parabolic) ≈
+              SVector(0.0, 0.5, 0.25, 0.125,
+                      1.0 * 0.5 + 2.0 * 0.25 - 1.0 * 0.125 + normal_heat_flux)
+
+        @test_throws MethodError boundary_condition(flux_inner, nothing, normal,
+                                                    x, t, Trixi.Divergence(),
+                                                    equations_parabolic)
+    end
 end
 
 @testitem "Unit: Reproducing ideal gas with ThermallyPerfectGas9PolyFit" setup=[
