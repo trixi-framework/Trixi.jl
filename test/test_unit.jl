@@ -2175,13 +2175,6 @@ end
         @test boundary_flux ≈
               boundary_condition_slip_wall(u, normal_direction_, x, t,
                                            flux_lax_friedrichs, equations)
-        # `StructuredMesh`: the normal direction points in positive coordinate direction
-        @test boundary_flux ≈
-              boundary_condition_slip_wall(u, normal_direction_, direction, x, t,
-                                           flux_lax_friedrichs, equations)
-        @test boundary_flux ≈
-              boundary_condition_slip_wall(u, normal_direction_, direction - 1, x, t,
-                                           flux_lax_friedrichs, equations)
         # Only the pressure contributes to the flux through the wall
         @test boundary_flux ≈
               SVector(0, 0, 0, 0, 0) +

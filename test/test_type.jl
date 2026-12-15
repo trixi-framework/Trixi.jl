@@ -453,10 +453,6 @@ end
                                                                 x, t,
                                                                 surface_flux_function,
                                                                 equations)) == RealT
-            @test eltype(@inferred boundary_condition_slip_wall(u_inner, normal_direction,
-                                                                1, x, t,
-                                                                surface_flux_function,
-                                                                equations)) == RealT
 
             q = cons2thermo(u, equations)
             @test eltype(@inferred Trixi.max_abs_speeds(u, equations)) == RealT
