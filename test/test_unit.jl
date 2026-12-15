@@ -2081,6 +2081,159 @@ end
     end
 end
 
+@testitem "Unit: Test consistency (fluxes, entropy/cons2entropy) for NonIdealCompressibleEulerEquations3D" setup=[
+    Setup,
+    UnitTests
+] tags=[:misc_part1] begin
+    eos = VanDerWaals(; a = 10, b = 0.01, R = 287, gamma = 1.4)
+    equations = NonIdealCompressibleEulerEquations3D(eos)
+    @test Trixi.get_name(equations) ==
+          "NonIdealCompressibleEulerEquations3D{VanDerWaals}"
+    q = SVector(2.0, 0.1, 0.2, -0.3, 10.0)
+    V, v1, v2, v3, T = q
+    u = thermo2cons(q, equations)
+
+    @test cons2thermo(u, equations) ≈ q
+    @test density(u, equations) ≈ 0.5
+    @test velocity(u, equations) ≈ SVector(0.1, 0.2, -0.3)
+    for orientation in 1:3
+        @test velocity(u, orientation, equations) ≈ q[orientation + 1]
+    end
+    @test density_pressure(u, equations) ≈ u[1] * pressure(V, T, eos)
+    @test cons2prim(u, equations) ≈ SVector(u[1], v1, v2, v3, pressure(V, T, eos))
+    @test energy_internal_specific(u, equations) ≈ energy_internal_specific(V, T, eos)
+    @test energy_internal_specific(u, equations) ≈ energy_internal(u, equations) * V
+    @test ForwardDiff.gradient(u -> entropy(u, equations), u) ≈
+          cons2entropy(u, equations)
+    @test Trixi.varnames(cons2cons, equations) ==
+          ("rho", "rho_v1", "rho_v2", "rho_v3", "rho_e_total")
+    @test Trixi.varnames(cons2prim, equations) == ("rho", "v1", "v2", "v3", "p")
+    @test Trixi.varnames(cons2thermo, equations) == ("V", "v1", "v2", "v3", "T")
+
+    for orientation in 1:3
+        @test flux_lax_friedrichs(u, u, orientation, equations) ≈
+              flux(u, orientation, equations)
+        @test flux_hll(u, u, orientation, equations) ≈ flux(u, orientation, equations)
+
+        @test flux_terashima_etal(u, u, orientation, equations) ≈
+              flux(u, orientation, equations)
+        @test flux_central_terashima_etal(u, u, orientation, equations) ≈
+              flux(u, orientation, equations)
+    end
+
+    # The maximum wave speeds used for the time step are the wave speeds of the
+    # local Lax-Friedrichs flux
+    for orientation in 1:3
+        @test Trixi.max_abs_speeds(u, equations)[orientation] ≈
+              max_abs_speed(u, u, orientation, equations)
+    end
+
+    normal_direction = SVector(1, 2, -3) / norm(SVector(1, 2, -3))
+    @test flux(u, normal_direction, equations) ≈
+          flux(u, 1, equations) * normal_direction[1] +
+          flux(u, 2, equations) * normal_direction[2] +
+          flux(u, 3, equations) * normal_direction[3]
+
+    u_ll = u
+    u_rr = thermo2cons(SVector(2.5, 0.2, 0.1, 0.4, 8.0), equations)
+    for flux_function in (flux_terashima_etal, flux_central_terashima_etal)
+        @test flux_function(u_ll, u_rr, normal_direction, equations) ≈
+              flux_function(u_ll, u_rr, 1, equations) * normal_direction[1] +
+              flux_function(u_ll, u_rr, 2, equations) * normal_direction[2] +
+              flux_function(u_ll, u_rr, 3, equations) * normal_direction[3]
+    end
+
+    # Entropy conservation of the entropy potential and the entropy flux in normal
+    # direction is consistent with the Cartesian directions
+    for orientation in 1:3
+        normal_direction_ = SVector(ntuple(i -> i == orientation ? 1.0 : 0.0, 3))
+        @test Trixi.entropy_potential(u, orientation, equations) ≈
+              Trixi.entropy_potential(u, normal_direction_, equations)
+    end
+    @test Trixi.entropy_potential(u, normal_direction, equations) ≈
+          sum(Trixi.entropy_potential(u, i, equations) * normal_direction[i]
+              for i in 1:3)
+
+    # The wave speed estimates for the Cartesian directions agree with the ones for the
+    # unit normal directions, and they are homogeneous of degree one in the
+    # normal direction
+    for _flux_function in (flux_lax_friedrichs, min_max_speed_davis, max_abs_speed)
+        for orientation in 1:3
+            normal_direction_ = SVector(ntuple(i -> i == orientation ? 1.0 : 0.0, 3))
+            @test all(_flux_function(u_ll, u_rr, orientation, equations) .≈
+                      _flux_function(u_ll, u_rr, normal_direction_, equations))
+        end
+        @test all(_flux_function(u_ll, u_rr, 2.5 * normal_direction, equations) .≈
+                  2.5 .* _flux_function(u_ll, u_rr, normal_direction, equations))
+    end
+
+    # check consistency of slip wall boundary conditions
+    x, t = SVector(0.0, 0.0, 0.0), 0.0
+    for orientation in 1:3
+        direction = 2 * orientation # this variable is not used for the `TreeMesh`
+        normal_direction_ = SVector(ntuple(i -> i == orientation ? 1.0 : 0.0, 3))
+        boundary_flux = boundary_condition_slip_wall(u, orientation, direction, x, t,
+                                                     flux_lax_friedrichs, equations)
+        @test boundary_flux ≈
+              boundary_condition_slip_wall(u, normal_direction_, x, t,
+                                           flux_lax_friedrichs, equations)
+        # `StructuredMesh`: the normal direction points in positive coordinate direction
+        @test boundary_flux ≈
+              boundary_condition_slip_wall(u, normal_direction_, direction, x, t,
+                                           flux_lax_friedrichs, equations)
+        @test boundary_flux ≈
+              boundary_condition_slip_wall(u, normal_direction_, direction - 1, x, t,
+                                           flux_lax_friedrichs, equations)
+        # Only the pressure contributes to the flux through the wall
+        @test boundary_flux ≈
+              SVector(0, 0, 0, 0, 0) +
+              pressure(u, equations) * SVector(0, normal_direction_..., 0)
+    end
+
+    # check that the fallback temperature and specialized temperature
+    # return the same value
+    V, v1, v2, v3, T = cons2thermo(u, equations)
+    e = energy_internal_specific(V, T, eos)
+    @test temperature(V, e, eos) ≈
+          invoke(temperature, Tuple{Any, Any, Trixi.AbstractEquationOfState}, V, e, eos)
+
+    # `similar` converts the real type of the equation of state
+    @test Trixi.similar(equations, Float32) isa
+          NonIdealCompressibleEulerEquations3D{<:VanDerWaals{Float32}}
+
+    eos = ThermallyPerfectGas9PolyFit()
+
+    equations = NonIdealCompressibleEulerEquations3D(eos)
+
+    # Mach 26 at 120km altitude, data from US Standard Atmosphere 1976
+    rho = 2.22e-8 # [kg/m^3]
+    V = inv(rho) # [m^3/kg]
+
+    a = 380.4 # [m/s]
+
+    aoa = deg2rad(40.0) # angle of attack
+    sideslip = deg2rad(10.0) # sideslip angle
+
+    v1 = 26 * a * cos(aoa) * cos(sideslip) # [m/s]
+    v2 = 26 * a * sin(aoa) * cos(sideslip) # [m/s]
+    v3 = 26 * a * sin(sideslip) # [m/s]
+    T = 360 # [K]
+    q = SVector(V, v1, v2, v3, T)
+    u = thermo2cons(q, equations)
+
+    @test cons2thermo(u, equations) ≈ q
+    for orientation in 1:3
+        @test flux_lax_friedrichs(u, u, orientation, equations) ≈
+              flux(u, orientation, equations)
+        @test flux_hll(u, u, orientation, equations) ≈ flux(u, orientation, equations)
+
+        @test flux_terashima_etal(u, u, orientation, equations) ≈
+              flux(u, orientation, equations)
+        @test flux_central_terashima_etal(u, u, orientation, equations) ≈
+              flux(u, orientation, equations)
+    end
+end
+
 @testitem "Unit: StepsizeCallback" setup=[Setup, UnitTests] tags=[:misc_part1] begin
     # Ensure a proper error is thrown if used with adaptive time integration schemes
     @test_trixi_include(joinpath(examples_dir(), "tree_2d_dgsem",
@@ -4121,6 +4274,16 @@ end
                u_values = [thermo2cons(SVector(2.0, 0.1, 0.2, 10.0), equations),
                    thermo2cons(SVector(2.5, -0.3, 0.1, 8.0), equations),
                    thermo2cons(SVector(1.5, 0.4, -0.6, 12.0), equations)],
+               fluxes = [flux_central, flux_lax_friedrichs, flux_hll,
+                   flux_terashima_etal, flux_central_terashima_etal]))
+
+        # Thermodynamic variables: V, v1, v2, v3, T
+        equations = NonIdealCompressibleEulerEquations3D(eos)
+        push!(test_cases,
+              (; equations,
+               u_values = [thermo2cons(SVector(2.0, 0.1, 0.2, -0.3, 10.0), equations),
+                   thermo2cons(SVector(2.5, -0.3, 0.1, 0.5, 8.0), equations),
+                   thermo2cons(SVector(1.5, 0.4, -0.6, 0.2, 12.0), equations)],
                fluxes = [flux_central, flux_lax_friedrichs, flux_hll,
                    flux_terashima_etal, flux_central_terashima_etal]))
 
