@@ -8843,3 +8843,119 @@ end
         end
     end
 end
+
+@testitem "Unit: flux differencing kernels" setup=[Setup] tags=[:misc_part1] begin
+    # Compare the kernels, which use the symmetry of the volume fluxes, with a direct
+    # evaluation of the volume terms. The kernels must add their contributions to `du`.
+    function add_volume_terms!(du, u, semi, flux, element, alpha)
+        mesh, equations, dg, cache = Trixi.mesh_equations_solver_cache(semi)
+        (; derivative_split) = dg.basis
+        ndims_ = ndims(mesh)
+        for node in CartesianIndices(ntuple(_ -> nnodes(dg), ndims_)), d in 1:ndims_
+            u_node = Trixi.get_node_vars(u, equations, dg, Tuple(node)..., element)
+            for m in eachnode(dg)
+                node_m = CartesianIndex(Base.setindex(Tuple(node), m, d))
+                u_node_m = Trixi.get_node_vars(u, equations, dg, Tuple(node_m)...,
+                                               element)
+                if mesh isa TreeMesh
+                    direction = d
+                else
+                    (; contravariant_vectors) = cache.elements
+                    direction = 0.5 * (Trixi.get_contravariant_vector(d,
+                                                                contravariant_vectors,
+                                                                Tuple(node)...,
+                                                                element) +
+                                 Trixi.get_contravariant_vector(d,
+                                                                contravariant_vectors,
+                                                                Tuple(node_m)...,
+                                                                element))
+                end
+                du[:, node, element] .+= alpha * derivative_split[node[d], m] *
+                                         flux(u_node, u_node_m, direction, equations)
+            end
+        end
+        return nothing
+    end
+
+    # Volume flux combining conservative and nonconservative terms
+    function flux_combined(u_ll, u_rr, normal_direction, equations)
+        f = flux_hindenlang_gassner(u_ll, u_rr, normal_direction, equations)
+        g_ll = flux_nonconservative_powell(u_ll, u_rr, normal_direction, equations)
+        g_rr = flux_nonconservative_powell(u_rr, u_ll, normal_direction, equations)
+        return f + 0.5f0 * g_ll, f + 0.5f0 * g_rr
+    end
+    function Trixi.combine_conservative_and_nonconservative_fluxes(::typeof(flux_combined),
+                                                                   ::Trixi.AbstractEquations)
+        return Trixi.True()
+    end
+
+    # Curved and nonsymmetric mapping
+    mapping(xi, eta) = (xi + 0.1 * sinpi(0.5 * eta), eta + 0.2 * sinpi(0.5 * xi))
+    function mapping(xi, eta, zeta)
+        return (xi + 0.1 * sinpi(0.5 * eta), eta + 0.2 * sinpi(0.5 * zeta),
+                zeta + 0.1 * sinpi(0.5 * xi))
+    end
+
+    tree(n) = TreeMesh(ntuple(_ -> -1.0, n), ntuple(_ -> 1.0, n);
+                       initial_refinement_level = 1, periodicity = true)
+    curved(n) = StructuredMesh(ntuple(_ -> 2, n), mapping; periodicity = false)
+    euler = (CompressibleEulerEquations1D(1.4), CompressibleEulerEquations2D(1.4),
+             CompressibleEulerEquations3D(1.4))
+    mhd = Dict(2 => IdealGlmMhdEquations2D(1.4; initial_c_h = 1.0),
+               3 => IdealGlmMhdEquations3D(1.4; initial_c_h = 1.0))
+
+    function initial_condition(x, t, equations)
+        s = 0.1 * sum(sin, x .+ 0.3 .* eachindex(x))
+        v = (0.1 + s, 0.2 - s, 0.3 + s^2)
+        if equations isa Trixi.AbstractCompressibleEulerEquations
+            return prim2cons(SVector(1 + s, v[1:ndims(equations)]..., 1 - s), equations)
+        else
+            return prim2cons(SVector(1 + s, v..., 1 - s, s, 0.1, -s, 0.1 * s), equations)
+        end
+    end
+
+    reference_flux(flux) = flux
+    reference_flux(::typeof(flux_combined)) = (args...) -> first(flux_combined(args...))
+    function reference_flux(flux::Tuple)
+        return (args...) -> flux[1](args...) + 0.5 * flux[2](args...)
+    end
+
+    flux_mhd = (flux_hindenlang_gassner, flux_nonconservative_powell)
+    cases = [((tree(n), euler[n], flux_ranocha) for n in 1:3)...,
+        ((tree(n), mhd[n], flux_mhd) for n in 2:3)...,
+        ((curved(n), euler[n], flux_ranocha) for n in 2:3)...,
+        ((curved(n), mhd[n], flux_mhd) for n in 2:3)...,
+        ((curved(n), mhd[n], flux_combined) for n in 2:3)...]
+    for (mesh, equations, flux) in cases
+        @testset "$(nameof(typeof(mesh))), $(nameof(typeof(equations))), $flux" begin
+            have_nonconservative_terms = Trixi.have_nonconservative_terms(equations)
+            surface_flux = have_nonconservative_terms isa Trixi.True ?
+                           (flux_lax_friedrichs, flux_nonconservative_powell) :
+                           flux_lax_friedrichs
+            solver = DGSEM(; polydeg = 3, surface_flux,
+                           volume_integral = VolumeIntegralFluxDifferencing(flux))
+            boundary_conditions = mesh isa TreeMesh ? boundary_condition_periodic :
+                                  BoundaryConditionDirichlet(initial_condition)
+            semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition, solver;
+                                                boundary_conditions)
+            u_ode = Trixi.compute_coefficients(0.0, semi)
+            du_ode = sin.(eachindex(u_ode))
+            du_reference_ode = copy(du_ode)
+            GC.@preserve u_ode du_ode du_reference_ode begin
+                u = Trixi.wrap_array(u_ode, semi)
+                du = Trixi.wrap_array(du_ode, semi)
+                element = 2
+                alpha = 0.7
+                Trixi.flux_differencing_kernel!(du, u, element, typeof(mesh),
+                                                have_nonconservative_terms,
+                                                equations, flux, solver, semi.cache, alpha)
+                # Plain arrays allow slicing for all threading backends
+                add_volume_terms!(Trixi.wrap_array_native(du_reference_ode, semi),
+                                  Trixi.wrap_array_native(u_ode, semi), semi,
+                                  reference_flux(flux), element, alpha)
+            end
+            @test du_ode≈du_reference_ode rtol=1.0e-13
+            @test du_ode != sin.(eachindex(u_ode))
+        end
+    end
+end
