@@ -149,21 +149,21 @@ end
 """
     BoundaryConditionCharacteristicUpwind(boundary_value_function)
 
-Construct a characteristic upwind boundary condition for `CompressibleEulerEquations`. 
-The field `boundary_value_function(x, t, equations)` returns the exterior reference state 
-`u_outer` in conservative variables. 
+Construct a characteristic upwind boundary condition for `CompressibleEulerEquations`.
+The field `boundary_value_function(x, t, equations)` returns the exterior reference state
+`u_outer` in conservative variables.
 
-This boundary condition directly evaluates the normal flux linearized around `u_inner` 
+This boundary condition directly evaluates the normal flux linearized around `u_inner`
 ```math
 F_n^*(u_\\text{inner}, u_\\text{outer}) = F_n(u_\\text{inner}) + A_n^-(u_\\text{inner}) (u_\\text{outer} - u_\\text{inner}),
 ```
 where ``A_n^-(u_\\text{inner}) = R \\min(\\Lambda, 0) R^{-1}`` is the incoming part of the
-normal flux Jacobian ``A_n = \\partial F_n / \\partial u``. The interior state `u_inner` must 
+normal flux Jacobian ``A_n = \\partial F_n / \\partial u``. The interior state `u_inner` must
 have positive density and pressure.
 
 Since this implementation is aware of the eigenvalues
-``(v_n - c, v_n, \\dots, v_n + c)``, 
-it covers both supersonic inflow/outflow and subsonic inflow/outflow conditions. 
+``(v_n - c, v_n, \\dots, v_n + c)``,
+it covers both supersonic inflow/outflow and subsonic inflow/outflow conditions.
 
 ## References
 - Vít Dolejší and Miloslav Feistauer (2015)
