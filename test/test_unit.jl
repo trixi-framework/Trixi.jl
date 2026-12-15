@@ -2117,8 +2117,6 @@ end
 
         @test flux_terashima_etal(u, u, orientation, equations) ≈
               flux(u, orientation, equations)
-        @test flux_central_terashima_etal(u, u, orientation, equations) ≈
-              flux(u, orientation, equations)
     end
 
     # The maximum wave speeds used for the time step are the wave speeds of the
@@ -2136,7 +2134,7 @@ end
 
     u_ll = u
     u_rr = thermo2cons(SVector(2.5, 0.2, 0.1, 0.4, 8.0), equations)
-    for flux_function in (flux_terashima_etal, flux_central_terashima_etal)
+    for flux_function in (flux_terashima_etal,)
         @test flux_function(u_ll, u_rr, normal_direction, equations) ≈
               flux_function(u_ll, u_rr, 1, equations) * normal_direction[1] +
               flux_function(u_ll, u_rr, 2, equations) * normal_direction[2] +
@@ -2228,8 +2226,6 @@ end
         @test flux_hll(u, u, orientation, equations) ≈ flux(u, orientation, equations)
 
         @test flux_terashima_etal(u, u, orientation, equations) ≈
-              flux(u, orientation, equations)
-        @test flux_central_terashima_etal(u, u, orientation, equations) ≈
               flux(u, orientation, equations)
     end
 end
@@ -4285,7 +4281,7 @@ end
                    thermo2cons(SVector(2.5, -0.3, 0.1, 0.5, 8.0), equations),
                    thermo2cons(SVector(1.5, 0.4, -0.6, 0.2, 12.0), equations)],
                fluxes = [flux_central, flux_lax_friedrichs, flux_hll,
-                   flux_terashima_etal, flux_central_terashima_etal]))
+                   flux_terashima_etal]))
 
         tracer_fluxes = [flux_central, flux_lax_friedrichs,
             FluxTracerEquationsCentral(flux_ranocha),

@@ -10,8 +10,8 @@ for human readability.
 #### Added
 - The new `NonIdealCompressibleEulerEquations3D` are the three-dimensional compressible
   Euler equations with a general equation of state, e.g., `VanDerWaals` or
-  `ThermallyPerfectGas9PolyFit`, including the fluxes `flux_terashima_etal` and
-  `flux_central_terashima_etal` and `boundary_condition_slip_wall`.
+  `ThermallyPerfectGas9PolyFit`, including the flux `flux_terashima_etal` and
+  `boundary_condition_slip_wall`.
 - `DGMulti` solvers accept now also a single boundary condition instead of a `NamedTuple` (for
   hyperbolic and parabolic boundary conditions), which is then applied to all tagged
   boundaries of the `DGMultiMesh`. Moreover,

@@ -423,9 +423,6 @@ end
                 @test eltype(@inferred flux(u, orientation, equations)) == RealT
                 @test eltype(@inferred flux_terashima_etal(u_ll, u_rr, orientation,
                                                            equations)) == RealT
-                @test eltype(@inferred flux_central_terashima_etal(u_ll, u_rr,
-                                                                   orientation,
-                                                                   equations)) == RealT
                 @test typeof(@inferred max_abs_speed(u_ll, u_rr, orientation,
                                                      equations)) == RealT
                 @test eltype(@inferred min_max_speed_davis(u_ll, u_rr, orientation,
@@ -446,9 +443,6 @@ end
             @test eltype(@inferred flux(u, normal_direction, equations)) == RealT
             @test eltype(@inferred flux_terashima_etal(u_ll, u_rr, normal_direction,
                                                        equations)) == RealT
-            @test eltype(@inferred flux_central_terashima_etal(u_ll, u_rr,
-                                                               normal_direction,
-                                                               equations)) == RealT
             @test typeof(@inferred max_abs_speed(u_ll, u_rr, normal_direction,
                                                  equations)) == RealT
             @test eltype(@inferred min_max_speed_davis(u_ll, u_rr, normal_direction,
