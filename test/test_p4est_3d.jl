@@ -373,11 +373,11 @@ end
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
 end
 
-@testitem "P4estMesh3D: elixir_euler_nonideal_density_wave.jl" setup=[
+@testitem "P4estMesh3D: elixir_euler_therm_perf_density_wave.jl" setup=[
     Setup,
     P4estMesh3D
 ] tags=[:p4est_part2] begin
-    @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_euler_nonideal_density_wave.jl"),
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_euler_therm_perf_density_wave.jl"),
                         l2=[
                             0.0024188200487211342,
                             0.0002454110605037181,

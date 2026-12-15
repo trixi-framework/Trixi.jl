@@ -4,35 +4,39 @@ using Trixi
 ###############################################################################
 # semidiscretization of the compressible Euler equations
 
-eos = VanDerWaals(; a = 10, b = 1e-2, gamma = 1.4, R = 287)
+# Thermally perfect gas with temperature-dependent heat capacities c_p(T), c_v(T) given by
+# NASA 9-coefficient polynomials. The default coefficients correspond to air, see
+# https://ntrs.nasa.gov/api/citations/20020085330/downloads/20020085330.pdf page 276/284
+eos = ThermallyPerfectGas9PolyFit()
 equations = NonIdealCompressibleEulerEquations3D(eos)
 
-# Density wave advected with constant velocity and pressure, i.e., the exact solution
-# for any equation of state, see `elixir_euler_nonideal_density_wave.jl` in 2D
-function initial_condition_density_wave_nonideal(x, t,
-                                                 equations::NonIdealCompressibleEulerEquations3D;
-                                                 amplitude = 0.98, k = 2)
+# Density wave advected with constant velocity and pressure, which is an exact solution
+# for any equation of state. The temperature varies between about 200 K and 1400 K,
+# i.e., both temperature intervals of the polynomial fit for air (200-1000 K and
+# 1000-6000 K) are used.
+function initial_condition_density_wave_therm_perf(x, t,
+                                                   equations::NonIdealCompressibleEulerEquations3D;
+                                                   amplitude = 0.75, k = 2)
     RealT = eltype(x)
-
     eos = equations.equation_of_state
 
-    v1 = convert(RealT, 0.1)
-    v2 = convert(RealT, 0.2)
-    v3 = convert(RealT, -0.1)
+    v1 = convert(RealT, 10) # [m/s]
+    v2 = convert(RealT, 20) # [m/s]
+    v3 = convert(RealT, -10) # [m/s]
     rho = 1 +
           convert(RealT, amplitude) *
-          sinpi(k * (x[1] + x[2] + x[3] - t * (v1 + v2 + v3)) / 2)
-    p = 20
+          sinpi(k * (x[1] + x[2] + x[3] - t * (v1 + v2 + v3)) / 2) # [kg/m^3]
+    p = 101325 # [Pa]
 
     V = inv(rho)
 
     # invert for temperature given V, p
-    T = temperature_given_Vp(V, p, eos; initial_T = one(RealT),
+    T = temperature_given_Vp(V, p, eos; initial_T = convert(RealT, 298.15), # [K]
                              tol = 100 * eps(RealT), maxiter = 100)
 
     return thermo2cons(SVector(V, v1, v2, v3, T), equations)
 end
-initial_condition = initial_condition_density_wave_nonideal
+initial_condition = initial_condition_density_wave_therm_perf
 
 polydeg = 3
 volume_flux = flux_terashima_etal
@@ -40,8 +44,8 @@ surface_flux = flux_lax_friedrichs
 solver = DGSEM(polydeg = polydeg, surface_flux = surface_flux,
                volume_integral = VolumeIntegralFluxDifferencing(volume_flux))
 
-coordinates_min = (-1.0, -1.0, -1.0)
-coordinates_max = (1.0, 1.0, 1.0)
+coordinates_min = (-1.0, -1.0, -1.0) # [m]
+coordinates_max = (1.0, 1.0, 1.0) # [m]
 trees_per_dimension = (2, 2, 2)
 mesh = P4estMesh(trees_per_dimension, polydeg = polydeg,
                  coordinates_min = coordinates_min, coordinates_max = coordinates_max,
@@ -53,7 +57,8 @@ semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition, solver;
 ###############################################################################
 # ODE solvers, callbacks etc.
 
-tspan = (0.0, 2.0)
+# The wave travels exactly one period in the direction (1, 1, 1) until the final time
+tspan = (0.0, 0.1) # [s]
 ode = semidiscretize(semi, tspan)
 
 summary_callback = SummaryCallback()
