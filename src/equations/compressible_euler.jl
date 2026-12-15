@@ -254,9 +254,8 @@ end
     alpha_minus = (dp - c * rho_dv_normal) * inv_2c_squared
     alpha_plus = (dp + c * rho_dv_normal) * inv_2c_squared
 
-    one_ = one(rho)
-    r_minus = SVector(one_, (v - c * normal)..., H - c * v_normal)
-    r_plus = SVector(one_, (v + c * normal)..., H + c * v_normal)
+    r_minus = SVector(one(rho), (v - c * normal)..., H - c * v_normal)
+    r_plus = SVector(one(rho), (v + c * normal)..., H + c * v_normal)
     w_zero = du - alpha_minus * r_minus - alpha_plus * r_plus
 
     zero_ = zero(v_normal)
