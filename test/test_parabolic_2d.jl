@@ -302,7 +302,7 @@ end
     @test_trixi_include(joinpath(EXAMPLES_DIR, "dgmulti_2d",
                                  "elixir_navierstokes_convergence.jl"),
                         cells_per_dimension=(4, 4), tspan=(0.0, 0.1),
-                        solution_variables = cons2cons,
+                        solution_variables=cons2cons,
                         l2=[
                             0.0015355076237431118,
                             0.003384316785885901,
