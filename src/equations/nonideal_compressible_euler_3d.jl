@@ -47,8 +47,11 @@ p = p(V, T)
 Similarly, the specific internal energy is specified by `e_{\text{internal}} = energy_internal_specific(V, T, eos)`, see
 [`energy_internal_specific(V, T, eos::IdealGas)`](@ref), [`energy_internal_specific(V, T, eos::VanDerWaals)`](@ref).
 
-Note that this implementation also assumes a mass basis, so molar weight is not taken into account when calculating
-specific volume.
+Note that all thermodynamic quantities are per unit mass, e.g., the specific volume ``V = 1/\rho``,
+so the parameters of the equation of state must be given in mass basis.
+For equations of state based on molar data, such as [`ThermallyPerfectGas9PolyFit`](@ref),
+the molar mass ``M`` enters through the specific gas constant
+``R_\text{specific} = R_\text{universal} / M``.
 """
 struct NonIdealCompressibleEulerEquations3D{EoS <: AbstractEquationOfState} <:
        AbstractNonIdealCompressibleEulerEquations{3, 5}
