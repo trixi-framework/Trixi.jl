@@ -40,7 +40,7 @@ initial_condition = initial_condition_density_wave_therm_perf
 
 polydeg = 3
 volume_flux = flux_terashima_etal
-surface_flux = flux_lax_friedrichs
+surface_flux = flux_hll
 solver = DGSEM(polydeg = polydeg, surface_flux = surface_flux,
                volume_integral = VolumeIntegralFluxDifferencing(volume_flux))
 
