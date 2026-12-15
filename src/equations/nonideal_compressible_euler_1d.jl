@@ -38,7 +38,7 @@ Similarly, the internal energy is specified by `e_internal = energy_internal_spe
 [`energy_internal_specific(V, T, eos::IdealGas)`](@ref), [`energy_internal_specific(V, T, eos::VanDerWaals)`](@ref).
 
 Note that all thermodynamic quantities are per unit mass, e.g., the specific volume ``V = 1/\rho``,
-so the parameters of the equation of state must be given in mass basis.
+so the equation of state must be formulated per unit mass.
 For equations of state based on molar data, such as [`ThermallyPerfectGas9PolyFit`](@ref),
 the molar mass ``M`` enters through the specific gas constant
 ``R_\text{specific} = R_\text{universal} / M``.
