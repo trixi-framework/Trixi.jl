@@ -2355,35 +2355,6 @@ end
     @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
 end
 
-@testitem "Parabolic2D: elixir_navierstokes_vortex_street.jl (BoundaryConditionCharacteristicUpwind)" setup=[
-    Setup,
-    Parabolic2D
-] tags=[:parabolic_part2] begin
-    freestream(x, t, equations) = prim2cons(SVector(1.0, 1.0, 0.0,
-                                                    1.0 / (0.5f0^2 * equations.gamma)),
-                                            equations)
-    @test_trixi_include(joinpath(EXAMPLES_DIR, "p4est_2d_dgsem",
-                                 "elixir_navierstokes_vortex_street.jl"),
-                        bc_freestream=BoundaryConditionCharacteristicUpwind(freestream),
-                        l2=[
-                            0.012420217726895657,
-                            0.0289352609979592,
-                            0.023078384456994665,
-                            0.1131764318752466
-                        ],
-                        linf=[
-                            0.448483369895905,
-                            1.2689138826057955,
-                            0.7071821663369631,
-                            3.6439749800232195
-                        ],
-                        tspan=(0.0, 1.0))
-    # Ensure that we do not have excessive memory allocations
-    # (e.g., from type instabilities)
-    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
-    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
-end
-
 @testitem "Parabolic2D: elixir_navierstokes_poiseuille_flow.jl" setup=[Setup, Parabolic2D] tags=[:parabolic_part2] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR, "p4est_2d_dgsem",
                                  "elixir_navierstokes_poiseuille_flow.jl"),

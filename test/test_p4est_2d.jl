@@ -2,7 +2,7 @@
     EXAMPLES_DIR = joinpath(examples_dir(), "p4est_2d_dgsem")
 end
 
-@testitem "P4estMesh2D: characteristic far-field preserves the free stream" setup=[
+@testitem "P4estMesh2D: characteristic boundary conditions preserve the free stream" setup=[
     Setup, P4estMesh2D
 ] tags=[:p4est_part1] begin
     equations = CompressibleEulerEquations2D(1.4)
@@ -11,31 +11,19 @@ end
     polydeg = 2
     mesh = P4estMesh((2, 2); polydeg, mapping, periodicity = false)
     solver = DGSEM(; polydeg, surface_flux = flux_lax_friedrichs)
-    boundary_conditions = BoundaryConditionFarField(freestream)
-    semi = SemidiscretizationHyperbolic(mesh, equations, freestream, solver;
-                                        boundary_conditions)
-    ode = semidiscretize(semi, (0.0, 0.1))
-    du_ode = similar(ode.u0)
-    ode.f(du_ode, ode.u0, ode.p, first(ode.tspan))
-    @test maximum(abs, du_ode) < 100 * eps(eltype(du_ode))
-end
-
-@testitem "P4estMesh2D: characteristic upwind boundary preserves the free stream" setup=[
-    Setup, P4estMesh2D
-] tags=[:p4est_part1] begin
-    equations = CompressibleEulerEquations2D(1.4)
-    freestream(x, t, equations) = prim2cons(SVector(1.0, 0.3, -0.2, 1.0), equations)
-    mapping(x, y) = SVector(x + 0.1 * x * y, y + 0.1 * x^2)
-    polydeg = 2
-    mesh = P4estMesh((2, 2); polydeg, mapping, periodicity = false)
-    solver = DGSEM(; polydeg, surface_flux = flux_lax_friedrichs)
-    boundary_conditions = BoundaryConditionCharacteristicUpwind(freestream)
-    semi = SemidiscretizationHyperbolic(mesh, equations, freestream, solver;
-                                        boundary_conditions)
-    ode = semidiscretize(semi, (0.0, 0.1))
-    du_ode = similar(ode.u0)
-    ode.f(du_ode, ode.u0, ode.p, first(ode.tspan))
-    @test maximum(abs, du_ode) < 100 * eps(eltype(du_ode))
+    for BoundaryCondition in (BoundaryConditionFarField,
+                              BoundaryConditionCharacteristicUpwind)
+        boundary_conditions = BoundaryCondition(freestream)
+        semi = SemidiscretizationHyperbolic(mesh, equations, freestream, solver;
+                                            boundary_conditions)
+        u_ode = compute_coefficients(0.0, semi)
+        du_ode = similar(u_ode)
+        Trixi.rhs_hyperbolic!(du_ode, u_ode, semi, 0.0)
+        @test maximum(abs, du_ode) < 100 * eps(eltype(du_ode))
+        # Ensure that we do not have excessive memory allocations
+        # (e.g., from type instabilities)
+        @test (@allocated Trixi.rhs_hyperbolic!(du_ode, u_ode, semi, 0.0)) < 1000
+    end
 end
 
 @testitem "P4estMesh2D: elixir_advection_basic.jl" setup=[Setup, P4estMesh2D] tags=[:p4est_part1] begin

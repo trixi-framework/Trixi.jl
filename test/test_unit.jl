@@ -1740,138 +1740,51 @@ end
 @testitem "Unit: Euler characteristic upwind boundary" setup=[
     Setup, UnitTests
 ] tags=[:misc_part1] begin
-    equations = CompressibleEulerEquations2D(1.4)
-    normal = SVector(0.6, 0.8)
-    tangent = SVector(-0.8, 0.6)
-    x = SVector(0.2, 0.4)
-    t = 0.1
-    rho_inner, p_inner = 1.1, 0.9
-    c_inner = sqrt(equations.gamma * p_inner / rho_inner)
-    u_outer = prim2cons(SVector(0.8, -0.15, 0.35, 0.75), equations)
-    surface_flux = flux_lax_friedrichs
+    using LinearAlgebra: eigen, Diagonal
+    # Compare with F_n(u_inner) + A_n^- (u_outer - u_inner), where A_n^- = V min(Λ, 0) V⁻¹
+    # is computed from an eigendecomposition of the flux Jacobian A_n(u_inner). The Mach
+    # numbers cover supersonic/subsonic inflow/outflow and a stagnant interior state.
+    for equations in (CompressibleEulerEquations1D(1.4), CompressibleEulerEquations2D(1.4),
+                      CompressibleEulerEquations3D(1.4))
+        NDIMS = ndims(equations)
+        # Non-unit normal (norm 3, 5, 13) to check homogeneity of degree one
+        normal = SVector(ntuple(i -> (3.0, -4.0, 12.0)[i], Val(NDIMS)))
+        unit_normal = normal / norm(normal)
+        x = SVector(ntuple(i -> 0.1 * i, Val(NDIMS)))
+        t = 0.1
+        rho_inner, p_inner = 1.1, 0.9
+        c_inner = sqrt(equations.gamma * p_inner / rho_inner)
+        w = SVector(ntuple(i -> (0.2, 0.1, -0.3)[i], Val(NDIMS)))
+        v_tangential = w - dot(w, unit_normal) * unit_normal # vanishes in 1D
+        u_outer = prim2cons(SVector(0.8, ntuple(i -> (-0.15, 0.35, -0.2)[i], NDIMS)...,
+                                    0.75), equations)
+        boundary_condition = BoundaryConditionCharacteristicUpwind(Returns(u_outer))
 
-    for mach in (-1.5, -0.5, 0.0, 0.5, 1.5)
-        v_inner = mach * c_inner * normal - 0.15 * tangent
-        u_inner = prim2cons(SVector(rho_inner, v_inner..., p_inner), equations)
-        v_n = dot(v_inner, normal)
-        v_tau = dot(v_inner, tangent)
-        H = 0.5 * dot(v_inner, v_inner) + c_inner^2 * equations.inv_gamma_minus_one
-        lambda = SVector(v_n - c_inner, v_n, v_n, v_n + c_inner)
-        r_minus = SVector(1.0, (v_inner - c_inner * normal)..., H - c_inner * v_n)
-        r_shear = SVector(0.0, tangent..., v_tau)
-        r_entropy = SVector(1.0, v_inner..., 0.5 * dot(v_inner, v_inner))
-        r_plus = SVector(1.0, (v_inner + c_inner * normal)..., H + c_inner * v_n)
-        R = hcat(r_minus, r_shear, r_entropy, r_plus)
-
-        boundary_condition = BoundaryConditionCharacteristicUpwind((x, t, equations) -> u_outer)
-        bc_flux = boundary_condition(u_inner, normal, x, t, surface_flux, equations)
-        expected_flux = flux(u_inner, normal, equations) +
-                        R * (min.(lambda, 0.0) .* (R \ (u_outer - u_inner)))
-        @test bc_flux ≈ expected_flux
-
-        # Independent of the solver's numerical surface flux
-        @test boundary_condition(u_inner, normal, x, t, flux_central, equations) == bc_flux
-
-        # Consistency when exterior and interior states coincide
-        bc_same = BoundaryConditionCharacteristicUpwind((x, t, equations) -> u_inner)
-        @test bc_same(u_inner, normal, x, t, surface_flux, equations) ≈
-              flux(u_inner, normal, equations)
-
-        if mach > 1
-            @test bc_flux ≈ flux(u_inner, normal, equations)
-        elseif mach > 0
-            # Subsonic outflow: outgoing entropy, shear, and acoustic perturbations do not reflect
-            u_density_wave = prim2cons(SVector(rho_inner + 0.3, v_inner..., p_inner),
-                                       equations)
-            u_outgoing = u_density_wave + 0.1 * r_shear + 0.05 * r_plus
-            bc_out = BoundaryConditionCharacteristicUpwind((x, t, equations) -> u_outgoing)
-            @test bc_out(u_inner, normal, x, t, surface_flux, equations) ≈
-                  flux(u_inner, normal, equations)
-        elseif mach > -1 && mach < 0
-            # Subsonic inflow: outgoing acoustic perturbations do not reflect
-            u_outgoing = u_inner + 0.05 * r_plus
-            bc_in = BoundaryConditionCharacteristicUpwind((x, t, equations) -> u_outgoing)
-            @test bc_in(u_inner, normal, x, t, surface_flux, equations) ≈
-                  flux(u_inner, normal, equations)
-        elseif mach < -1
-            # Supersonic inflow: equals A_n(u_inner) * u_outer since F_n(u) = A_n(u) * u
-            @test bc_flux ≈ R * (lambda .* (R \ u_outer))
-        end
-
-        # Homogeneity of degree one in `normal_direction`
-        @test boundary_condition(u_inner, 3 * normal, x, t, surface_flux, equations) ≈
-              3 * bc_flux
-
-        # Sign conventions for TreeMesh (`orientation`, `direction`) and
-        # StructuredMesh (`normal_direction`, `direction`)
-        for orientation in (1, 2), side in (-1, 1)
-            direction = 2 * orientation - (side == -1)
-            axis = orientation == 1 ? SVector(1.0, 0.0) : SVector(0.0, 1.0)
-            expected = side * boundary_condition(u_inner, side * axis, x, t,
-                                          surface_flux, equations)
-            @test boundary_condition(u_inner, orientation, direction, x, t,
-                                     surface_flux, equations) ≈ expected
-
-            expected_curved = side * boundary_condition(u_inner, side * 3 * normal, x, t,
-                                                 surface_flux, equations)
-            @test boundary_condition(u_inner, 3 * normal, direction, x, t,
-                                     surface_flux, equations) ≈ expected_curved
-        end
-    end
-
-    # 1D and 3D characteristic upwind flux across supersonic/subsonic regimes
-    let equations_1d = CompressibleEulerEquations1D(1.4)
-        normal_1d = SVector(-1.0)
-        x_1d = SVector(0.2)
-        u_outer_1d = prim2cons(SVector(0.8, 0.25, 0.75), equations_1d)
-        bc_1d = BoundaryConditionCharacteristicUpwind((x, t, equations) -> u_outer_1d)
         for mach in (-1.5, -0.5, 0.0, 0.5, 1.5)
-            v_1d = mach * c_inner * normal_1d[1]
-            u_inner_1d = prim2cons(SVector(rho_inner, v_1d, p_inner), equations_1d)
-            v_n = v_1d * normal_1d[1]
-            H = 0.5 * v_1d^2 + c_inner^2 * equations_1d.inv_gamma_minus_one
-            lambda = SVector(v_n - c_inner, v_n, v_n + c_inner)
-            R = hcat(SVector(1.0, v_1d - c_inner * normal_1d[1], H - c_inner * v_n),
-                     SVector(1.0, v_1d, 0.5 * v_1d^2),
-                     SVector(1.0, v_1d + c_inner * normal_1d[1], H + c_inner * v_n))
-            expected_1d = flux(u_inner_1d, normal_1d, equations_1d) +
-                          R * (min.(lambda, 0.0) .* (R \ (u_outer_1d - u_inner_1d)))
-            @test bc_1d(u_inner_1d, 2.5 * normal_1d, x_1d, t, surface_flux, equations_1d) ≈
-                  2.5 * expected_1d
-            @test bc_1d(u_inner_1d, 1, 1, x_1d, t, surface_flux, equations_1d) ≈
-                  -expected_1d
-        end
-    end
+            v_inner = mach * c_inner * unit_normal + v_tangential
+            u_inner = prim2cons(SVector(rho_inner, v_inner..., p_inner), equations)
 
-    let equations_3d = CompressibleEulerEquations3D(1.4)
-        normal_3d = SVector(3.0, -4.0, 12.0) / 13.0
-        tangent1_3d = SVector(4.0, 3.0, 0.0) / 5.0
-        tangent2_3d = SVector(-36.0, 48.0, 25.0) / 65.0
-        x_3d = SVector(0.2, 0.4, -0.1)
-        u_outer_3d = prim2cons(SVector(0.8, -0.15, 0.35, -0.2, 0.75), equations_3d)
-        bc_3d = BoundaryConditionCharacteristicUpwind((x, t, equations) -> u_outer_3d)
-        for mach in (-1.5, -0.5, 0.0, 0.5, 1.5)
-            v_3d = mach * c_inner * normal_3d - 0.15 * tangent1_3d + 0.2 * tangent2_3d
-            u_inner_3d = prim2cons(SVector(rho_inner, v_3d..., p_inner), equations_3d)
-            v_n = dot(v_3d, normal_3d)
-            H = 0.5 * dot(v_3d, v_3d) + c_inner^2 * equations_3d.inv_gamma_minus_one
-            lambda = SVector(v_n - c_inner, v_n, v_n, v_n, v_n + c_inner)
-            R = hcat(SVector(1.0, (v_3d - c_inner * normal_3d)..., H - c_inner * v_n),
-                     SVector(0.0, tangent1_3d..., dot(v_3d, tangent1_3d)),
-                     SVector(0.0, tangent2_3d..., dot(v_3d, tangent2_3d)),
-                     SVector(1.0, v_3d..., 0.5 * dot(v_3d, v_3d)),
-                     SVector(1.0, (v_3d + c_inner * normal_3d)..., H + c_inner * v_n))
-            expected_3d = flux(u_inner_3d, normal_3d, equations_3d) +
-                          R * (min.(lambda, 0.0) .* (R \ (u_outer_3d - u_inner_3d)))
-            @test bc_3d(u_inner_3d, 2.5 * normal_3d, x_3d, t, surface_flux, equations_3d) ≈
-                  2.5 * expected_3d
-            for orientation in (1, 2, 3), side in (-1, 1)
-                direction = 2 * orientation - (side == -1)
-                axis = SVector(ntuple(i -> i == orientation ? 1.0 : 0.0, Val(3)))
-                @test bc_3d(u_inner_3d, orientation, direction, x_3d, t,
-                            surface_flux, equations_3d) ≈
-                      side * bc_3d(u_inner_3d, side * axis, x_3d, t,
-                            surface_flux, equations_3d)
+            A_n = ForwardDiff.jacobian(u -> flux(u, normal, equations), u_inner)
+            Λ, V = eigen(A_n)
+            A_n_minus = real.(V * Diagonal(min.(real.(Λ), 0)) / V)
+            @test boundary_condition(u_inner, normal, x, t, flux_lax_friedrichs,
+                                     equations) ≈
+                  flux(u_inner, normal, equations) + A_n_minus * (u_outer - u_inner)
+
+            # Sign conventions for TreeMesh (`orientation`, `direction`) and
+            # StructuredMesh (`normal_direction`, `direction`)
+            for direction in 1:(2 * NDIMS)
+                orientation = (direction + 1) ÷ 2
+                sign_ = iseven(direction) ? 1 : -1
+                axis = SVector(ntuple(i -> i == orientation ? 1.0 : 0.0, Val(NDIMS)))
+                @test boundary_condition(u_inner, orientation, direction, x, t,
+                                         flux_lax_friedrichs, equations) ≈
+                      sign_ * boundary_condition(u_inner, sign_ * axis, x, t,
+                                         flux_lax_friedrichs, equations)
+                @test boundary_condition(u_inner, normal, direction, x, t,
+                                         flux_lax_friedrichs, equations) ≈
+                      sign_ * boundary_condition(u_inner, sign_ * normal, x, t,
+                                         flux_lax_friedrichs, equations)
             end
         end
     end
@@ -7163,7 +7076,7 @@ end
     end
 end
 
-@testitem "Unit: trixi_adapt with BoundaryConditionFarField" setup=[Setup] tags=[:misc_part1] begin
+@testitem "Unit: trixi_adapt with Euler characteristic boundary conditions" setup=[Setup] tags=[:misc_part1] begin
     using Adapt: Adapt
 
     # Freestream value function with mutable data, which `trixi_adapt` copies
@@ -7183,92 +7096,43 @@ end
     solver = DGSEM(polydeg = 2, surface_flux = flux_lax_friedrichs)
     u_x = collect(prim2cons(SVector(1.0, 0.3, -0.2, 1.0), equations))
     u_y = collect(prim2cons(SVector(1.1, 0.2, 0.1, 0.9), equations))
-    boundary_condition_x = BoundaryConditionFarField(FreestreamValueArray(u_x))
-    boundary_condition_y = BoundaryConditionFarField(FreestreamValueArray(u_y))
-    boundary_conditions = (; x_neg = boundary_condition_x, x_pos = boundary_condition_x,
-                           y_neg = boundary_condition_y, y_pos = boundary_condition_y)
-    semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition_constant,
-                                        solver;
-                                        boundary_conditions = boundary_conditions)
-    semi32 = trixi_adapt(semi; real_type = Float32)
+    for BoundaryCondition in (BoundaryConditionFarField,
+                              BoundaryConditionCharacteristicUpwind)
+        boundary_condition_x = BoundaryCondition(FreestreamValueArray(u_x))
+        boundary_condition_y = BoundaryCondition(FreestreamValueArray(u_y))
+        boundary_conditions = (; x_neg = boundary_condition_x,
+                               x_pos = boundary_condition_x,
+                               y_neg = boundary_condition_y,
+                               y_pos = boundary_condition_y)
+        semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition_constant,
+                                            solver;
+                                            boundary_conditions = boundary_conditions)
+        semi32 = trixi_adapt(semi; real_type = Float32)
 
-    container = semi.boundary_conditions
-    container32 = semi32.boundary_conditions
-    @test all(bc -> eltype(bc.boundary_value_function.u) == Float32,
-              container32.boundary_condition_types)
-    # `reinit!` (called after AMR) identifies the boundary conditions via `===`
-    for (name, boundary_condition) in pairs(container.boundary_conditions)
-        j = findfirst(bc -> bc === boundary_condition,
-                      container.boundary_condition_types)
-        @test container32.boundary_conditions[name] ===
-              container32.boundary_condition_types[j]
+        container = semi.boundary_conditions
+        container32 = semi32.boundary_conditions
+        @test all(bc -> eltype(bc.boundary_value_function.u) == Float32,
+                  container32.boundary_condition_types)
+        # `reinit!` (called after AMR) identifies the boundary conditions via `===`
+        for (name, boundary_condition) in pairs(container.boundary_conditions)
+            j = findfirst(bc -> bc === boundary_condition,
+                          container.boundary_condition_types)
+            @test container32.boundary_conditions[name] ===
+                  container32.boundary_condition_types[j]
+        end
+        Trixi.reinit!(container32, semi32.cache)
+        @test container32.boundary_indices == container.boundary_indices
+        @test container32.boundary_symbol_indices == container.boundary_symbol_indices
+
+        u_ode = compute_coefficients(0.0, semi)
+        du_ode = similar(u_ode)
+        u_ode32 = compute_coefficients(0.0f0, semi32)
+        du_ode32 = similar(u_ode32)
+        Trixi.rhs_hyperbolic!(du_ode, u_ode, semi, 0.0)
+        Trixi.rhs_hyperbolic!(du_ode32, u_ode32, semi32, 0.0f0)
+        @test eltype(du_ode32) == Float32
+        @test isapprox(du_ode32, du_ode; rtol = 10 * eps(Float32))
     end
-    Trixi.reinit!(container32, semi32.cache)
-    @test container32.boundary_indices == container.boundary_indices
-    @test container32.boundary_symbol_indices == container.boundary_symbol_indices
-
-    u_ode = compute_coefficients(0.0, semi)
-    du_ode = similar(u_ode)
-    u_ode32 = compute_coefficients(0.0f0, semi32)
-    du_ode32 = similar(u_ode32)
-    Trixi.rhs_hyperbolic!(du_ode, u_ode, semi, 0.0)
-    Trixi.rhs_hyperbolic!(du_ode32, u_ode32, semi32, 0.0f0)
-    @test eltype(du_ode32) == Float32
-    @test isapprox(du_ode32, du_ode; rtol = 10 * eps(Float32))
-end
-
-@testitem "Unit: trixi_adapt with BoundaryConditionCharacteristicUpwind" setup=[Setup] tags=[:misc_part1] begin
-    using Adapt: Adapt
-
-    # Freestream value function with mutable data, which `trixi_adapt` copies
-    struct UpwindFreestreamValueArray{V}
-        u::V
-    end
-    Adapt.@adapt_structure UpwindFreestreamValueArray
-    function (freestream::UpwindFreestreamValueArray)(x, t, equations)
-        return SVector(freestream.u[1], freestream.u[2], freestream.u[3],
-                       freestream.u[4])
-    end
-
-    mesh = P4estMesh((2, 2), polydeg = 1,
-                     coordinates_min = (-1.0, -1.0), coordinates_max = (1.0, 1.0),
-                     periodicity = false, initial_refinement_level = 1)
-    equations = CompressibleEulerEquations2D(1.4)
-    solver = DGSEM(polydeg = 2, surface_flux = flux_lax_friedrichs)
-    u_x = collect(prim2cons(SVector(1.0, 0.3, -0.2, 1.0), equations))
-    u_y = collect(prim2cons(SVector(1.1, 0.2, 0.1, 0.9), equations))
-    boundary_condition_x = BoundaryConditionCharacteristicUpwind(UpwindFreestreamValueArray(u_x))
-    boundary_condition_y = BoundaryConditionCharacteristicUpwind(UpwindFreestreamValueArray(u_y))
-    boundary_conditions = (; x_neg = boundary_condition_x, x_pos = boundary_condition_x,
-                           y_neg = boundary_condition_y, y_pos = boundary_condition_y)
-    semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition_constant,
-                                        solver;
-                                        boundary_conditions = boundary_conditions)
-    semi32 = trixi_adapt(semi; real_type = Float32)
-
-    container = semi.boundary_conditions
-    container32 = semi32.boundary_conditions
-    @test all(bc -> eltype(bc.boundary_value_function.u) == Float32,
-              container32.boundary_condition_types)
-    # `reinit!` (called after AMR) identifies the boundary conditions via `===`
-    for (name, boundary_condition) in pairs(container.boundary_conditions)
-        j = findfirst(bc -> bc === boundary_condition,
-                      container.boundary_condition_types)
-        @test container32.boundary_conditions[name] ===
-              container32.boundary_condition_types[j]
-    end
-    Trixi.reinit!(container32, semi32.cache)
-    @test container32.boundary_indices == container.boundary_indices
-    @test container32.boundary_symbol_indices == container.boundary_symbol_indices
-
-    u_ode = compute_coefficients(0.0, semi)
-    du_ode = similar(u_ode)
-    u_ode32 = compute_coefficients(0.0f0, semi32)
-    du_ode32 = similar(u_ode32)
-    Trixi.rhs_hyperbolic!(du_ode, u_ode, semi, 0.0)
-    Trixi.rhs_hyperbolic!(du_ode32, u_ode32, semi32, 0.0f0)
-    @test eltype(du_ode32) == Float32
-    @test isapprox(du_ode32, du_ode; rtol = 10 * eps(Float32))
 end
 
 @testitem "Unit: PassiveTracerEquations entropy-conservative and entropy-stable fluxes" setup=[
