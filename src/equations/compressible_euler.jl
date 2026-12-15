@@ -149,24 +149,21 @@ end
 """
     BoundaryConditionCharacteristicUpwind(boundary_value_function)
 
-Construct a characteristic upwind boundary condition for the ideal-gas compressible
-Euler equations in one, two, or three dimensions. The function
-`boundary_value_function(x, t, equations)` returns the exterior reference state `u_outer`
-in conservative variables, with the same signature as an initial condition.
+Construct a characteristic upwind boundary condition for `CompressibleEulerEquations`. 
+The field `boundary_value_function(x, t, equations)` returns the exterior reference state 
+`u_outer` in conservative variables. 
 
-Along the outward unit normal `n`, this boundary condition directly evaluates the flux of
-the locally 1D Riemann problem linearized around the interior state `u_inner`,
+This boundary condition directly evaluates the normal flux linearized around `u_inner` 
 ```math
 F_n^*(u_\\text{inner}, u_\\text{outer}) = F_n(u_\\text{inner}) + A_n^-(u_\\text{inner}) (u_\\text{outer} - u_\\text{inner}),
 ```
 where ``A_n^-(u_\\text{inner}) = R \\min(\\Lambda, 0) R^{-1}`` is the incoming part of the
-normal flux Jacobian ``A_n = \\partial F_n / \\partial u`` evaluated at `u_inner` (scaled by
-`norm(normal_direction)` on curved or unstructured meshes). Which characteristic families
-are incoming is determined by the signs of the interior eigenvalues
-``(v_n - c, v_n, \\dots, v_n + c)``, covering supersonic and subsonic inflow and outflow
-without assuming uniform entropy across the boundary and independently of the solver's
-numerical surface flux. The interior state `u_inner` must have positive density and
-pressure.
+normal flux Jacobian ``A_n = \\partial F_n / \\partial u``. The interior state `u_inner` must 
+have positive density and pressure.
+
+Since this implementation is aware of the eigenvalues
+``(v_n - c, v_n, \\dots, v_n + c)``, 
+it covers both supersonic inflow/outflow and subsonic inflow/outflow conditions. 
 
 ## References
 - Vít Dolejší and Miloslav Feistauer (2015)
@@ -250,7 +247,7 @@ end
     # with eigenvalues `v_normal - c`, `v_normal + c`. Since the entropy wave and all
     # `NDIMS - 1` shear waves share the eigenvalue `v_normal`, their combined contribution
     # is the residual `w_zero = du - alpha_minus * r_minus - alpha_plus * r_plus`, which
-    # avoids constructing an explicit tangent basis in 2D/3D or solving a linear system.
+    # avoids constructing an explicit eigenvector basis in 2D/3D or solving a linear system.
     dp = (equations.gamma - 1) * (drho_e - dot(v, dm) + 0.5f0 * v_squared * drho)
     rho_dv_normal = dot(dm, normal) - v_normal * drho
     inv_2c_squared = 0.5f0 / c_squared
