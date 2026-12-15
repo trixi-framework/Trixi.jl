@@ -28,6 +28,31 @@ end
                                          RealT = Float64)
 end
 
+@testitem "DGMulti2D: elixir_euler_weakform.jl (save conservative variables)" setup=[
+    Setup,
+    DGMulti2D
+] tags=[:unstructured_dgmulti] begin
+    # Start with a clean environment: remove Trixi.jl output directory if it exists
+    outdir = "out"
+    isdir(outdir) && rm(outdir, recursive = true)
+
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_euler_weakform.jl"),
+                        cells_per_dimension=(4, 4), tspan=(0.0, 0.1),
+                        save_solution=SaveSolutionCallback(interval = 10,
+                                                           solution_variables = cons2cons))
+
+    # The saved data must be the conservative variables at all nodes
+    u = parent(Trixi.wrap_array_native(sol.u[end], semi))
+    filename = joinpath(outdir, "solution_" * lpad(sol.stats.naccept, 9, '0') * ".h5")
+    Trixi.h5open(filename, "r") do file
+        @test [read(Trixi.attributes(file["variables_$v"])["name"]) for v in 1:4] ==
+              ["rho", "rho_v1", "rho_v2", "rho_e_total"]
+        for v in 1:4
+            @test read(file["variables_$v"]) ≈ getindex.(u, v)
+        end
+    end
+end
+
 @testitem "DGMulti2D: elixir_euler_weakform.jl (SBP)" setup=[Setup, DGMulti2D] tags=[:unstructured_dgmulti] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_euler_weakform.jl"),
                         cells_per_dimension=(4, 4),

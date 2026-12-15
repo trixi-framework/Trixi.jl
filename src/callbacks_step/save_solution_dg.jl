@@ -124,7 +124,9 @@ function save_solution_file(u, time, dt, timestep,
 
     # Convert to different set of variables if requested.
     if solution_variables === cons2cons
-        data = u
+        # `parent(u)` is an array of `SVector`s of size `(n_nodes, n_elements)`
+        # as in the case of other `solution_variables` below.
+        data = parent(u)
         n_vars = nvariables(equations)
     else
         data = map(u_node -> solution_variables(u_node, equations), parent(u))
