@@ -10,7 +10,7 @@ for human readability.
 #### Added
 - Added `BoundaryConditionCharacteristicUpwind` for ideal-gas compressible Euler
   equations, which evaluates a characteristic upwind boundary flux based on the locally
-  linearized 1D Riemann problem.
+  linearized 1D Riemann problem ([#3530]).
 - `DGMulti` solvers accept now also a single boundary condition instead of a `NamedTuple` (for
   hyperbolic and parabolic boundary conditions), which is then applied to all tagged
   boundaries of the `DGMultiMesh`. Moreover,
