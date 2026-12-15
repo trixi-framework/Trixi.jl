@@ -145,6 +145,134 @@ end
     p = prim[NDIMS + 2]
     return rho, v, p
 end
+
+"""
+    BoundaryConditionCharacteristicUpwind(boundary_value_function)
+
+Construct a characteristic upwind boundary condition for the ideal-gas compressible
+Euler equations in one, two, or three dimensions. The function
+`boundary_value_function(x, t, equations)` returns the exterior reference state `u_outer`
+in conservative variables, with the same signature as an initial condition.
+
+Along the outward unit normal `n`, this boundary condition directly evaluates the flux of
+the locally 1D Riemann problem linearized around the interior state `u_inner`,
+```math
+F_n^*(u_\\text{inner}, u_\\text{outer}) = F_n(u_\\text{inner}) + A_n^-(u_\\text{inner}) (u_\\text{outer} - u_\\text{inner}),
+```
+where ``A_n^-(u_\\text{inner}) = R \\min(\\Lambda, 0) R^{-1}`` is the incoming part of the
+normal flux Jacobian ``A_n = \\partial F_n / \\partial u`` evaluated at `u_inner` (scaled by
+`norm(normal_direction)` on curved or unstructured meshes). Which characteristic families
+are incoming is determined by the signs of the interior eigenvalues
+``(v_n - c, v_n, \\dots, v_n + c)``, covering supersonic and subsonic inflow and outflow
+without assuming uniform entropy across the boundary and independently of the solver's
+numerical surface flux. The interior state `u_inner` must have positive density and
+pressure.
+
+## References
+- Vít Dolejší and Miloslav Feistauer (2015)
+  Discontinuous Galerkin Method: Analysis and Applications to Compressible Flow
+  Section 8.3
+  [DOI: 10.1007/978-3-319-19267-3](https://doi.org/10.1007/978-3-319-19267-3)
+"""
+struct BoundaryConditionCharacteristicUpwind{F}
+    boundary_value_function::F
+end
+
+# @eval due to @muladd
+@eval Adapt.@adapt_structure(BoundaryConditionCharacteristicUpwind)
+
+# Characteristic upwind boundary condition for use with TreeMesh or 1D StructuredMesh
+@inline function (boundary_condition::BoundaryConditionCharacteristicUpwind)(u_inner,
+                                                                             orientation::Integer,
+                                                                             direction,
+                                                                             x, t,
+                                                                             surface_flux_function,
+                                                                             equations::AbstractIdealCompressibleEulerEquations)
+    RealT = eltype(u_inner)
+    sign_normal = iseven(direction) ? one(RealT) : -one(RealT)
+    outward_normal = SVector(ntuple(i -> i == orientation ? sign_normal : zero(RealT),
+                                    Val(ndims(equations))))
+    u_outer = boundary_condition.boundary_value_function(x, t, equations)
+
+    return sign_normal *
+           flux_characteristic_upwind(u_inner, u_outer, outward_normal, equations)
+end
+
+# Characteristic upwind boundary condition for use with 2D/3D StructuredMesh
+@inline function (boundary_condition::BoundaryConditionCharacteristicUpwind)(u_inner,
+                                                                             normal_direction::AbstractVector,
+                                                                             direction,
+                                                                             x, t,
+                                                                             surface_flux_function,
+                                                                             equations::AbstractIdealCompressibleEulerEquations)
+    u_outer = boundary_condition.boundary_value_function(x, t, equations)
+    if iseven(direction)
+        return flux_characteristic_upwind(u_inner, u_outer, normal_direction, equations)
+    else
+        return -flux_characteristic_upwind(u_inner, u_outer, -normal_direction,
+                                           equations)
+    end
+end
+
+# Characteristic upwind boundary condition for use with UnstructuredMesh2D, P4estMesh,
+# T8codeMesh, or DGMultiMesh. Here, `normal_direction` points outward.
+@inline function (boundary_condition::BoundaryConditionCharacteristicUpwind)(u_inner,
+                                                                             normal_direction::AbstractVector,
+                                                                             x, t,
+                                                                             surface_flux_function,
+                                                                             equations::AbstractIdealCompressibleEulerEquations)
+    u_outer = boundary_condition.boundary_value_function(x, t, equations)
+
+    return flux_characteristic_upwind(u_inner, u_outer, normal_direction, equations)
+end
+
+# Evaluate `F_n(u_inner) + A_n^-(u_inner) * (u_outer - u_inner)` along the outward
+# (possibly non-unit) `normal_direction`, homogeneous of degree one in `normal_direction`.
+@inline function flux_characteristic_upwind(u_inner, u_outer,
+                                            normal_direction::AbstractVector,
+                                            equations::AbstractIdealCompressibleEulerEquations{NDIMS}) where {NDIMS}
+    norm_ = norm(normal_direction)
+    normal = normal_direction / norm_
+
+    rho, v, p = density_velocities_pressure(u_inner, equations)
+    c_squared = equations.gamma * p / rho
+    c = sqrt(c_squared)
+    v_normal = dot(v, normal)
+    v_squared = dot(v, v)
+    H = 0.5f0 * v_squared + c_squared * equations.inv_gamma_minus_one
+
+    du = u_outer - u_inner
+    drho = du[1]
+    dm = SVector(ntuple(i -> du[i + 1], Val(NDIMS)))
+    drho_e = du[NDIMS + 2]
+
+    # Project `du = u_outer - u_inner` onto the acoustic eigenvectors `r_minus`, `r_plus`
+    # with eigenvalues `v_normal - c`, `v_normal + c`. Since the entropy wave and all
+    # `NDIMS - 1` shear waves share the eigenvalue `v_normal`, their combined contribution
+    # is the residual `w_zero = du - alpha_minus * r_minus - alpha_plus * r_plus`, which
+    # avoids constructing an explicit tangent basis in 2D/3D or solving a linear system.
+    dp = (equations.gamma - 1) * (drho_e - dot(v, dm) + 0.5f0 * v_squared * drho)
+    rho_dv_normal = dot(dm, normal) - v_normal * drho
+    inv_2c_squared = 0.5f0 / c_squared
+    alpha_minus = (dp - c * rho_dv_normal) * inv_2c_squared
+    alpha_plus = (dp + c * rho_dv_normal) * inv_2c_squared
+
+    one_ = one(rho)
+    r_minus = SVector(one_, (v - c * normal)..., H - c * v_normal)
+    r_plus = SVector(one_, (v + c * normal)..., H + c * v_normal)
+    w_zero = du - alpha_minus * r_minus - alpha_plus * r_plus
+
+    zero_ = zero(v_normal)
+    lambda_minus = min(v_normal - c, zero_)
+    lambda_zero = min(v_normal, zero_)
+    lambda_plus = min(v_normal + c, zero_)
+
+    upwind_correction = (lambda_minus * alpha_minus * r_minus +
+                         lambda_zero * w_zero +
+                         lambda_plus * alpha_plus * r_plus)
+
+    return flux(u_inner, normal_direction, equations) + norm_ * upwind_correction
+end
 end # @muladd
 
 include("compressible_euler_1d.jl")
