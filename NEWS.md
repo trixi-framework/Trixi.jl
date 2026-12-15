@@ -69,13 +69,14 @@ for human readability.
   `BoundaryConditionNavierStokesWall` models no-slip walls in radiative equilibrium,
   i.e., walls radiating away all the heat conducted into them as for objects in
   hypersonic flows, for `CompressibleNavierStokesDiffusion2D` and
-  `CompressibleNavierStokesDiffusion3D` on `P4estMesh`es (CPU only) and `DGMultiMesh`es.
+  `CompressibleNavierStokesDiffusion3D` on `P4estMesh`es and `DGMultiMesh`es.
 
 #### Changed
-- Parabolic boundary conditions on `P4estMesh`es (CPU) now receive the transformed
-  solution at the boundary node as `u_inner` also in the `Divergence` stage, as on
-  `DGMultiMesh`es, instead of the normal parabolic flux, which is still passed as
-  `flux_inner`. On GPUs, `u_inner` is `nothing` in the `Divergence` stage.
+- Parabolic boundary conditions now receive the transformed solution at the boundary
+  node as `u_inner` also in the `Divergence` stage on all meshes, as on `DGMultiMesh`es,
+  in addition to the normal parabolic flux passed as `flux_inner`. Previously,
+  `P4estMesh`es passed the normal parabolic flux and `TreeMesh`es passed `nothing` as
+  `u_inner`.
 - Timed sections of GPU code no longer synchronize the GPU if the timer is disabled via
   `Trixi.TimerOutputs.disable_timer!(Trixi.timer())`. Thus, disabling the timer avoids
   the synchronization overhead without invalidating compiled code ([#3526]).

@@ -41,6 +41,10 @@ struct BoundaryConditionNavierStokesWall{V, H}
     boundary_condition_heat_flux::H
 end
 
+# Adapt the components, e.g., the real type of the parameters of `RadiativeAdiabatic`,
+# when moving a semidiscretization to GPUs or changing its real type via `trixi_adapt`
+@eval Adapt.@adapt_structure(BoundaryConditionNavierStokesWall)
+
 """
     struct NoSlip
 
@@ -147,11 +151,18 @@ consistent with the temperature ``T = p / (R \rho)`` of the equations. For the d
 value of the Stefan-Boltzmann constant in SI units (W m⁻² K⁻⁴), the temperature must be
 in Kelvin, i.e., the specific gas constant `R` of the equations must be given in J kg⁻¹ K⁻¹.
 
+The real type of the parameters is obtained by promoting the types of all arguments,
+including the default value of `stefan_boltzmann`.
+Thus, `Float32` parameters require passing `stefan_boltzmann` as `Float32` as well, e.g.,
+`RadiativeAdiabatic(emissivity = 0.8f0, T_far_field = 300.0f0, stefan_boltzmann = 5.670374419f-8)`.
+It is converted by [`trixi_adapt`](@ref) together with the semidiscretization.
+
 !!! note
     The wall temperature is required in the divergence of the parabolic fluxes. Currently,
     this boundary condition is only implemented for [`CompressibleNavierStokesDiffusion2D`](@ref)
-    and [`CompressibleNavierStokesDiffusion3D`](@ref) on [`P4estMesh`](@ref)es on CPUs
-    and on [`DGMultiMesh`](@ref)es.
+    and [`CompressibleNavierStokesDiffusion3D`](@ref) on [`P4estMesh`](@ref)es and on [`DGMultiMesh`](@ref)es.
+    It is not supported on the [`TreeMesh`](@ref), where the parabolic boundary conditions receive the
+    normal vector in positive coordinate direction instead of the outward normal vector.
 
 ## References
 See Chapter 3 and in particular equations (3.12) to (3.14) in
@@ -175,6 +186,11 @@ function RadiativeAdiabatic(; emissivity = 1, T_far_field = 0,
     return RadiativeAdiabatic{RealT}(eps_times_sigma, T_far_field4)
 end
 
+function Adapt.adapt_structure(::TrixiAdaptor{<:Any, NewRealT},
+                               heat_bc::RadiativeAdiabatic) where {NewRealT}
+    return RadiativeAdiabatic{NewRealT}(heat_bc.eps_times_sigma, heat_bc.T_far_field4)
+end
+
 # Normal heat flux `kappa * dT/dn` for the outward unit normal `n` of the fluid domain.
 # The heat flux radiated away by the wall leaves the fluid (this is the adiabatic assumption)
 # and thus a negative sign is required to get the correct sign of the heat flux into the wall.
@@ -194,8 +210,7 @@ end
 
 # The radiative heat flux is prescribed as a (nonlinear) heat flux boundary condition.
 # This requires the transformed variables `u_inner` at the boundary node in the
-# `Divergence` stage, which are not yet available for all solvers - in that case,
-# `u_inner = nothing`. The wall temperature is the temperature of the fluid at the
+# `Divergence` stage. The wall temperature is the temperature of the fluid at the
 # boundary node, which is computed by `convert_transformed_to_velocity_temperature` for
 # all gradient variables.
 #

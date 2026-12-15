@@ -118,9 +118,7 @@ end
 
 # In the `Divergence` stage, the solution `u_inner` at the boundary node (in the gradient
 # variables, see below) is passed in addition to `flux_inner`. This allows prescribing a
-# state-dependent normal flux, see, e.g., [`RadiativeAdiabatic`](@ref). Currently, `u_inner`
-# is only available in the `Divergence` stage for the [`P4estMesh`](@ref) on CPUs and the
-# [`DGMultiMesh`](@ref); otherwise, `u_inner = nothing` is passed.
+# state-dependent normal flux, see, e.g., [`RadiativeAdiabatic`](@ref).
 
 # ### A note on the choice of gradient variables
 #

@@ -978,7 +978,7 @@ end
     @test max_abs_rhs_parabolic(semi, ode) < 1.0e-9
 end
 
-@testitem "Parabolic3D: P4estMesh3D: Neumann, adiabatic, and radiative wall BCs (linear solution)" setup=[
+@testitem "Parabolic3D: P4estMesh3D/TreeMesh3D: Neumann, adiabatic, and radiative wall BCs (linear solution)" setup=[
     Setup,
     Parabolic3D
 ] tags=[:parabolic_part3] begin
@@ -1080,6 +1080,34 @@ end
     @test max_abs_rhs_parabolic(mesh, solver, equations, equations_parabolic,
                                 initial_condition_rest_x, boundary_conditions_parabolic,
                                 boundary_condition_slip_wall) < 1.0e-9
+
+    # On the `TreeMesh`, the parabolic boundary conditions receive the normal vector in
+    # positive coordinate direction instead of the outward normal vector. Thus, the
+    # radiative-adiabatic wall is only tested at the boundaries in positive coordinate
+    # directions, where both coincide, with an isothermal wall at the opposite boundary.
+    # This checks that the solution at the correct boundary node is passed as `u_inner`
+    # in the `Divergence` stage for all orientations.
+    mesh_tree = TreeMesh((-1.0, -1.0, -1.0), (0.0, 0.0, 0.0), initial_refinement_level = 1,
+                         periodicity = false)
+    for orientation in 1:3
+        temperature_linear(x) = 2 + 0.3 * x[orientation]
+        function initial_condition_rest_linear(x, t, equations)
+            return prim2cons(SVector(1, 0, 0, 0, R * temperature_linear(x)), equations)
+        end
+        wall_isothermal = BoundaryConditionNavierStokesWall(velocity_bc_noslip,
+                                                            Isothermal((x, t, equations) -> temperature_linear(x)))
+        # The temperature at the boundary in positive coordinate direction is 2
+        wall_radiative = radiative_wall(2.0, 0.3 * kappa)
+        walls = ntuple(direction -> direction == 2 * orientation - 1 ? wall_isothermal :
+                                    direction == 2 * orientation ? wall_radiative :
+                                    wall_noslip, 6)
+        boundary_conditions_parabolic = NamedTuple{(:x_neg, :x_pos, :y_neg, :y_pos,
+                                                    :z_neg, :z_pos)}(walls)
+        @test max_abs_rhs_parabolic(mesh_tree, solver, equations, equations_parabolic,
+                                    initial_condition_rest_linear,
+                                    boundary_conditions_parabolic,
+                                    boundary_condition_slip_wall) < 1.0e-9
+    end
 end
 
 @testitem "Parabolic3D: P4estMesh3D: elixir_advection_diffusion_nonperiodic.jl (LDG)" setup=[

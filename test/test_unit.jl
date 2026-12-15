@@ -1876,6 +1876,24 @@ end
                                  stefan_boltzmann = 3.0f0)
     @test heat_bc isa RadiativeAdiabatic{Float32}
 
+    # The default value of the Stefan-Boltzmann constant is promoted as well
+    heat_bc = RadiativeAdiabatic(emissivity = 0.5f0, T_far_field = 2.0f0)
+    @test heat_bc isa RadiativeAdiabatic{Float64}
+
+    # `trixi_adapt` converts the real type of the parameters of the wall
+    boundary_condition = BoundaryConditionNavierStokesWall(NoSlip((x, t, equations) -> (0.0,
+                                                                                        0.0)),
+                                                           RadiativeAdiabatic(emissivity = 0.85,
+                                                                              T_far_field = 250))
+    boundary_condition_32 = Trixi.trixi_adapt(Array, Float32, boundary_condition)
+    @test boundary_condition_32 isa BoundaryConditionNavierStokesWall
+    @test boundary_condition_32.boundary_condition_heat_flux isa RadiativeAdiabatic{Float32}
+    @test boundary_condition_32.boundary_condition_heat_flux.eps_times_sigma ≈
+          0.85f0 * 5.670374419f-8
+    @test boundary_condition_32.boundary_condition_heat_flux.T_far_field4 ≈ 250.0f0^4
+    @test boundary_condition_32.boundary_condition_velocity ===
+          boundary_condition.boundary_condition_velocity
+
     # Moving wall to check also the work of the viscous stresses
     equations = CompressibleEulerEquations2D(1.4)
     velocity_bc = NoSlip((x, t, equations) -> SVector(1.0, 2.0))
@@ -1910,12 +1928,6 @@ end
         @test boundary_condition(flux_inner, u_inner, normal, x, t,
                                  Trixi.Divergence(), equations_parabolic) ≈
               SVector(0.0, 0.5, 0.25, 1.0 * 0.5 + 2.0 * 0.25 + normal_heat_flux)
-
-        # Solvers that do not pass the solution in the `Divergence` stage
-        # (`u_inner = nothing`) are not supported
-        @test_throws MethodError boundary_condition(flux_inner, nothing, normal,
-                                                    x, t, Trixi.Divergence(),
-                                                    equations_parabolic)
     end
 
     # Same in 3D
@@ -1947,10 +1959,6 @@ end
                                  Trixi.Divergence(), equations_parabolic) ≈
               SVector(0.0, 0.5, 0.25, 0.125,
                       1.0 * 0.5 + 2.0 * 0.25 - 1.0 * 0.125 + normal_heat_flux)
-
-        @test_throws MethodError boundary_condition(flux_inner, nothing, normal,
-                                                    x, t, Trixi.Divergence(),
-                                                    equations_parabolic)
     end
 end
 
