@@ -21,11 +21,15 @@ abstract type AbstractVolumeIntegral end
 #   integrals. Volume integrals used in a convex blend (e.g., as
 #   `volume_integral_blend_high_order` of a `VolumeIntegralShockCapturingHGType`)
 #   accept an additional argument `alpha` between 0 and 1 scaling their contribution.
+#   It must add the contribution to `du`, which is set to zero in this `element` by
+#   the caller (see `set_zero_element!`).
 # - `calc_volume_integral!(backend, du, u, mesh,
 #                          have_nonconservative_terms, equations,
 #                          volume_integral, dg, cache)`
 #   if the volume integral cannot be computed element by element, e.g., since an
 #   indicator needs to be evaluated for all elements first.
+#   It must not depend on the previous values of `du`, i.e., it must call
+#   `set_zero_element!` for each element before adding contributions or overwrite `du`.
 #
 # It can implement the following methods, whose defaults are defined below.
 # The storage of volume integrals is handled for every node of the tree spanned by

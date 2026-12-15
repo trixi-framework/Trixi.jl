@@ -22,16 +22,6 @@ function calc_volume_integral!(backend::Backend, du, u, mesh,
         check_axes_aux(get_aux_vars(cache), equations, dg, cache)
     end
 
-    # Reset du
-    # In the usual (CPU) code, this is called at the beginning of rhs_hyperbolic!
-    # However, we can significantly improve the performance on GPUs by avoiding
-    # launching an additional kernel for this memory reset. Thus, specialized
-    # GPU volume kernels write directly into the existing `du` array, and we reset
-    # it here for the general (fallback) case.
-    @trixi_timeit_ext backend timer() "reset ∂u/∂t" begin
-        set_zero!(du, dg, cache)
-    end
-
     kernel! = volume_integral_KAkernel!(backend)
     kernel_cache = kernel_filter_cache(cache)
     kernel!(du, u, typeof(mesh), have_nonconservative_terms, equations,
@@ -56,6 +46,7 @@ end
                                                          volume_integral, dg::DGSEM,
                                                          cache) where {MeshT}
     element = @index(Global)
+    set_zero_element!(du, element)
     volume_integral_kernel!(du, u, element, MeshT, have_nonconservative_terms,
                             equations, volume_integral, dg, cache)
 end

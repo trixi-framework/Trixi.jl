@@ -8627,6 +8627,98 @@ end
     end
 end
 
+@testitem "Unit: volume terms overwrite du and gradients" setup=[Setup, UnitTests] tags=[:misc_part1] begin
+    # The right-hand side must not depend on the previous values of `du` and of the
+    # gradients of parabolic terms.
+    function test_overwrite(semi, rhs!)
+        u_ode = Trixi.compute_coefficients(0.0, semi)
+        du_reference = zero(u_ode)
+        rhs!(du_reference, u_ode, semi, 0.0)
+        @test all(isfinite, du_reference)
+        @test any(!iszero, du_reference)
+
+        if semi isa SemidiscretizationHyperbolicParabolic
+            gradients = semi.cache_parabolic.parabolic_container.gradients
+            foreach(g -> fill!(g, NaN),
+                    gradients isa AbstractArray ? (gradients,) : gradients)
+        end
+        du = fill!(similar(u_ode), NaN)
+        rhs!(du, u_ode, semi, 0.0)
+        @test du == du_reference
+    end
+
+    function initial_condition(x, t, equations)
+        perturbation = 0.1 * sinpi(sum(x) + 0.1)
+        v = ntuple(d -> 0.1 * cospi(x[d]) + 0.05 * d, ndims(equations))
+        return prim2cons(SVector(1 + perturbation, v..., 1 + 0.5 * perturbation),
+                         equations)
+    end
+
+    for NDIMS in 1:3
+        equations = (CompressibleEulerEquations1D, CompressibleEulerEquations2D,
+                     CompressibleEulerEquations3D)[NDIMS](1.4)
+        coordinates_min = ntuple(_ -> -1.0, NDIMS)
+        coordinates_max = ntuple(_ -> 1.0, NDIMS)
+        boundary_conditions = boundary_condition_periodic
+
+        meshes = Any[TreeMesh(coordinates_min, coordinates_max;
+                              initial_refinement_level = 2, periodicity = true),
+                     StructuredMesh(ntuple(_ -> 4, NDIMS), coordinates_min,
+                                    coordinates_max; periodicity = true)]
+        if NDIMS > 1
+            push!(meshes,
+                  P4estMesh(ntuple(_ -> 2, NDIMS); polydeg = 1, coordinates_min,
+                            coordinates_max, initial_refinement_level = 1,
+                            periodicity = true))
+        end
+
+        # All diagonal entries of the split form derivative matrix are zero. Thus, the
+        # flux differencing kernels do not write to `du` at all for `polydeg = 0`.
+        for mesh in meshes, polydeg in (0, 3)
+            # Curvilinear meshes require at least `polydeg = 1`
+            polydeg == 0 && !(mesh isa TreeMesh) && continue
+
+            volume_integrals = Any[VolumeIntegralWeakForm(),
+                                   VolumeIntegralFluxDifferencing(flux_ranocha)]
+            if polydeg > 0
+                basis = LobattoLegendreBasis(polydeg)
+                indicator = IndicatorHennemannGassner(equations, basis;
+                                                      alpha_max = 0.5,
+                                                      alpha_min = 0.001,
+                                                      alpha_smooth = true,
+                                                      variable = density_pressure)
+                push!(volume_integrals,
+                      VolumeIntegralShockCapturingHG(indicator;
+                                                     volume_flux_dg = flux_ranocha,
+                                                     volume_flux_fv = flux_lax_friedrichs))
+            end
+            for volume_integral in volume_integrals
+                solver = DGSEM(; polydeg, surface_flux = flux_lax_friedrichs,
+                               volume_integral)
+                semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition,
+                                                    solver; boundary_conditions)
+                test_overwrite(semi, Trixi.rhs_hyperbolic!)
+            end
+        end
+
+        equations_parabolic = (CompressibleNavierStokesDiffusion1D,
+                               CompressibleNavierStokesDiffusion2D,
+                               CompressibleNavierStokesDiffusion3D)[NDIMS](equations;
+                                                                           mu = 0.01,
+                                                                           Prandtl = 0.72)
+        solver = DGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs)
+        for mesh in meshes
+            mesh isa StructuredMesh && continue # parabolic terms are not supported
+            semi = SemidiscretizationHyperbolicParabolic(mesh,
+                                                         (equations, equations_parabolic),
+                                                         initial_condition, solver;
+                                                         boundary_conditions = (boundary_conditions,
+                                                                                boundary_conditions))
+            test_overwrite(semi, Trixi.rhs_parabolic!)
+        end
+    end
+end
+
 @testitem "Unit: mock @turbo" setup=[Setup, UnitTests] tags=[:misc_part1] begin
     # The fallback `@turbo` used when LoopVectorization.jl is disabled
     # (see `Trixi.set_loop_vectorization!`) must attach `julia.simdloop` loopinfo

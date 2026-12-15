@@ -67,6 +67,14 @@ for human readability.
   ([#3516]).
 
 #### Changed
+- The time derivative `du` and the gradients of parabolic terms are no longer reset to
+  zero in a separate loop over all elements (except for `DGMulti` solvers). Instead,
+  the volume terms reset them element by element directly before adding their
+  contributions, which avoids an additional pass over the memory. The interfaces of the
+  internal volume integral kernels are unchanged. However, packages implementing their
+  own methods of the internal function `calc_volume_integral!` called by the
+  `rhs_hyperbolic!` methods of Trixi.jl must now reset `du` there, e.g., by calling
+  `Trixi.set_zero_element!(du, element)` for each element ([#3532]).
 - Timed sections of GPU code no longer synchronize the GPU if the timer is disabled via
   `Trixi.TimerOutputs.disable_timer!(Trixi.timer())`. Thus, disabling the timer avoids
   the synchronization overhead without invalidating compiled code ([#3526]).
