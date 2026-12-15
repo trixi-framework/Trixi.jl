@@ -493,8 +493,6 @@ end
     @test_trixi_include(joinpath(EXAMPLES_DIR, "dgmulti_2d",
                                  "elixir_navierstokes_convergence.jl"),
                         cells_per_dimension=(4, 4), tspan=(0.0, 0.1),
-                        save_solution=SaveSolutionCallback(interval = 100,
-                                                           solution_variables = cons2cons),
                         solver_parabolic=ParabolicFormulationLocalDG(),
                         l2=[
                             0.001627082482609477,
