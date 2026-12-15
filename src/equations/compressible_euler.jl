@@ -166,10 +166,10 @@ Since this implementation is aware of the eigenvalues
 it covers both supersonic inflow/outflow and subsonic inflow/outflow conditions.
 
 ## References
-- Vít Dolejší and Miloslav Feistauer (2015)
-  Discontinuous Galerkin Method: Analysis and Applications to Compressible Flow
-  Section 8.3
-  [DOI: 10.1007/978-3-319-19267-3](https://doi.org/10.1007/978-3-319-19267-3)
+- Ralf Hartmann and Tobias Leicht (2014)
+  Higher order and adaptive DG methods for compressible flows
+  37th Advanced CFD Lecture Series, VKI LS 2014-03, Section 5.6.1, Eq. (201)
+  [https://elib.dlr.de/90967](https://elib.dlr.de/90967)
 """
 struct BoundaryConditionCharacteristicUpwind{F}
     boundary_value_function::F
