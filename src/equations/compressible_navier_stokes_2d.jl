@@ -489,31 +489,6 @@ end
     return SVector(u_inner[1], v1, v2, u_inner[4])
 end
 
-# Prescribed normal heat flux of `Adiabatic` and `RadiativeAdiabatic` walls in the
-# `Divergence` stage. `flux_inner` is the parabolic flux dotted with `normal`, which need
-# not be a unit vector (it includes the surface scaling on curvilinear meshes). Thus, the
-# prescribed normal heat flux must be scaled by `norm(normal)` as well.
-@inline function normal_heat_flux_wall(u_inner, normal, x, t, heat_bc::Adiabatic,
-                                       equations::CompressibleNavierStokesDiffusion2D)
-    return heat_bc.boundary_value_normal_flux_function(x, t, equations) * norm(normal)
-end
-
-# The radiative heat flux is prescribed as a (nonlinear) heat flux boundary condition.
-# This requires the transformed variables `u_inner` at the boundary node in the
-# `Divergence` stage, which are not yet available for all solvers - in that case,
-# `u_inner = nothing`. The wall temperature is the temperature of the fluid at the
-# boundary node, which is computed by `convert_transformed_to_velocity_temperature` for
-# all gradient variables.
-#
-# Note that the other way, i.e., computing the wall temperature in the `Gradient` stage from the
-# conductive heat flux of the previous stage and imposing it like an `Isothermal` wall is unstable.
-@inline function normal_heat_flux_wall(u_inner, normal, x, t,
-                                       heat_bc::RadiativeAdiabatic,
-                                       equations::CompressibleNavierStokesDiffusion2D)
-    T_wall = last(convert_transformed_to_velocity_temperature(u_inner, equations))
-    return normal_heat_flux_radiative(T_wall, heat_bc) * norm(normal)
-end
-
 # The BC imposition is the same for both `GradientVariablesPrimitive` and `GradientVariablesEntropy`.
 @inline function (boundary_condition::BoundaryConditionNavierStokesWall{<:NoSlip,
                                                                         <:Union{Adiabatic,
