@@ -80,7 +80,7 @@ default:
 .prepare:
   stage: prepare
   tags: [otus-shell]
-  timeout: 4 hours
+  timeout: 2 hours
   resource_group: prepare-$JULIA_VERSION
   variables:
     CHECK: prepare
@@ -94,7 +94,7 @@ default:
       mkdir -p "$CI_DEPOT_ROOT/$JULIA_VERSION/pipelines"
       exec 8>"$CI_DEPOT_ROOT/$JULIA_VERSION/prepare.lock"
       flock 8
-      # Pipeline depots outlive the longest job timeout of seven days, a later retry needs a new pipeline.
+      # Pipeline depots outlive the longest job timeout of three days, a later retry needs a new pipeline.
       find "$CI_DEPOT_ROOT/$JULIA_VERSION/pipelines" -mindepth 1 -maxdepth 1 -type d -mtime +8 -print0 |
         while IFS= read -r -d '' old; do remove_depot "$old" || echo "Could not remove $old." >&2; done
       [[ ! -e $pipeline_depot ]] || remove_depot "$pipeline_depot"
@@ -127,7 +127,7 @@ default:
 
 .compute:
   stage: check
-  timeout: 7 days
+  timeout: 3 days
   variables:
     JACAMAR_SCHEDULER_JOB_PREFIX: "trixi-${CI_JOB_NAME_SLUG}"
 
