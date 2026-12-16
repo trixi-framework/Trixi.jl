@@ -8,6 +8,12 @@ for human readability.
 ## Changes in the v0.18 lifecycle
 
 #### Added
+- `DGMulti` solvers accept now also a single boundary condition instead of a `NamedTuple` (for
+  hyperbolic and parabolic boundary conditions), which is then applied to all tagged
+  boundaries of the `DGMultiMesh`. Moreover,
+  `boundary_condition_periodic` can be used in a `NamedTuple` of boundary conditions for
+  boundaries that are connected periodically by the mesh (e.g., with
+  `periodicity = (true, false)`); it throws an error if the mesh is not periodic there.
 - Added `BoundaryConditionFarField` for ideal-gas compressible Euler equations.
   It reconstructs the far-field state from characteristic Riemann invariants ([#3525]).
 - Auxiliary variables are now also supported for `DGSEM` on (also statically refined)
@@ -26,6 +32,11 @@ for human readability.
 - Mesh and solution files of a `DGMultiMesh` now also store the approximation type of the
   basis. This allows to correctly load meshes with approximation types other than
   `Polynomial()`, e.g., `SBP()` on triangles or `GaussSBP()`.
+- `DGMulti` solvers now support `SBP()` approximation types on tetrahedra (`Tet()`),
+  including shock capturing with `VolumeIntegralShockCapturingHG` and
+  `IndicatorHennemannGassner`. The SBP nodes on tetrahedra are provided by
+  SummationByParts.jl, which needs to be loaded (`using SummationByParts`) before
+  creating the solver ([#3465])
 - Add `@inbounds` statements and their correct propagation through
   `Base.@propagate_inbounds` for the `BlockFV` solver, together with
   explicit bounds checks before assuming inbounds access ([#3476]).
@@ -90,6 +101,10 @@ for human readability.
   it previously only checked whether the time step is `NaN`. Results of error-based
   adaptive time stepping without MPI change at round-off level and should be faster
   with multiple threads and default settings ([#3510]).
+- Fixed the parabolic velocity boundary condition `Slip` of
+  `BoundaryConditionNavierStokesWall`, which returned the exterior states of Chan, Lin,
+  Warburton (2022) instead of the numerical boundary trace and flux and was therefore
+  unstable ([#3524]).
 
 #### Deprecated
 
