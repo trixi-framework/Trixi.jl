@@ -148,8 +148,9 @@ function calc_volume_integral!(backend::Nothing, du, u,
 end
 
 # Maximum length of the contravariant vectors Ja^index at the nodes of an element
-@inline function max_norm_contravariant_vectors(index, contravariant_vectors,
-                                                dg::FDSBP, element)
+Base.@propagate_inbounds function max_norm_contravariant_vectors(index,
+                                                                 contravariant_vectors,
+                                                                 dg::FDSBP, element)
     max_norm = zero(eltype(contravariant_vectors))
     for j in eachnode(dg), i in eachnode(dg)
         Ja = get_contravariant_vector(index, contravariant_vectors, i, j, element)

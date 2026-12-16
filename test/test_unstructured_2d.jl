@@ -463,7 +463,7 @@ end
     end
 
     splittings = (splitting_lax_friedrichs, splitting_vanleer_haenel,
-                  splitting_drikakis_tsangaris)
+                  splitting_drikakis_tsangaris, SplittingGlobalLaxFriedrichs(3.0))
 
     # The conservation law is invariant under scaling space and time by the same factor.
     # Thus, the RHS must be inversely proportional to the size of the mesh.

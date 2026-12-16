@@ -1060,11 +1060,14 @@ discretization.
 On curvilinear meshes, the `splitting` is evaluated with the contravariant vectors divided
 by their maximum length in each element and coordinate direction, and the result is scaled
 back. Thus, the relative strength of the dissipation is independent of the element size.
+For this reason, the dissipation of the splittings is not scaled by the length of the
+`normal_direction`: scaling it by the length of the contravariant vectors at each node
+would break free-stream preservation on non-affine elements.
 Free-stream preservation requires that the upwind operators differentiate the split fluxes
 of a constant state exactly, e.g., if these are polynomials of sufficiently low degree in
 the reference coordinates. On non-affine elements, this is in general not the case for
-[`SplittingGlobalLaxFriedrichs`](@ref) and, if an acoustic wave speed changes its sign within
-an element, for [`splitting_drikakis_tsangaris`](@ref).
+[`splitting_drikakis_tsangaris`](@ref) if an acoustic wave speed changes its sign within
+an element.
 
 See also [`splitting_steger_warming`](@ref), [`splitting_lax_friedrichs`](@ref),
 [`SplittingGlobalLaxFriedrichs`](@ref), [`splitting_vanleer_haenel`](@ref).

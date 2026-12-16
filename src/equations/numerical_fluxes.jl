@@ -193,8 +193,9 @@ Calling `SplittingGlobalLaxFriedrichs(λ)(u, orientation_or_normal_direction, eq
 returns a tuple of the fluxes "minus" (associated with waves going into the negative
 axis direction) and "plus" (associated with waves going into the positive axis
 direction). If only one of the fluxes is required, pass `Val{:minus}()` or
-`Val{:plus}()` as second argument. For a `normal_direction`, the coefficient `λ` is
-scaled by `norm(normal_direction)`.
+`Val{:plus}()` as second argument. As for the other flux splittings, the dissipation
+`λ u` is not scaled by `norm(normal_direction)`; [`FluxUpwind`](@ref) and
+[`VolumeIntegralUpwind`](@ref) take care of this scaling.
 
 [`FluxUpwind`](@ref) with this splitting is equivalent to
 `FluxPlusDissipation(flux_central, DissipationGlobalLaxFriedrichs(λ))`
@@ -230,16 +231,14 @@ end
                                                            normal_direction::AbstractVector,
                                                            equations)
     @unpack λ = splitting
-    return 0.5f0 * (flux(u, normal_direction, equations) +
-            λ * norm(normal_direction) * u)
+    return 0.5f0 * (flux(u, normal_direction, equations) + λ * u)
 end
 
 @inline function (splitting::SplittingGlobalLaxFriedrichs)(u, ::Val{:minus},
                                                            normal_direction::AbstractVector,
                                                            equations)
     @unpack λ = splitting
-    return 0.5f0 * (flux(u, normal_direction, equations) -
-            λ * norm(normal_direction) * u)
+    return 0.5f0 * (flux(u, normal_direction, equations) - λ * u)
 end
 
 function Base.show(io::IO, splitting::SplittingGlobalLaxFriedrichs)
@@ -673,9 +672,9 @@ end
                                        equations::AbstractEquations{2})
     @unpack splitting = numflux
 
-    # The dissipation of most splittings does not scale with the length of the
-    # `normal_direction`. Thus, we evaluate them with the unit normal vector and
-    # scale the result back.
+    # The dissipation of the splittings does not scale with the length of the
+    # `normal_direction` (see `VolumeIntegralUpwind` for the reason). Thus, we
+    # evaluate them with the unit normal vector and scale the result back.
     norm_ = norm(normal_direction)
     normal_vector = normal_direction / norm_
 
