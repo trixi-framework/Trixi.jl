@@ -170,7 +170,9 @@ apply_smoothing_mpi!(mesh, alpha, alpha_tmp, indicator_cache, dg, cache) = nothi
 function apply_smoothing_mpi!(mesh::Union{TreeMeshParallel, P4estMeshParallel,
                                           T8codeMeshParallel},
                               alpha, alpha_tmp, indicator_cache, dg, cache)
-    @unpack mpi_neighbor_ranks, mpi_neighbor_interfaces, mpi_neighbor_mortars = cache.mpi_cache
+    @unpack mpi_neighbor_ranks = cache.mpi_cache
+    mpi_neighbor_interfaces = parent(mpi_cache.mpi_neighbor_interfaces)
+    mpi_neighbor_mortars = parent(mpi_cache.mpi_neighbor_mortars)
     @unpack send_buffer, recv_buffer, send_requests, recv_requests = indicator_cache.alpha_mpi_buffers
     @unpack local_neighbor_ids, local_neighbor_positions = cache.mpi_mortars
     interface_neighbor_ids = cache.mpi_interfaces.local_neighbor_ids
