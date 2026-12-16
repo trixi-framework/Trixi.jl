@@ -24,7 +24,8 @@ The compressible Euler equations
     0 \\ 0 \\ 0
 \end{pmatrix}
 ```
-for a gas with pressure ``p`` specified by some equation of state in one space dimension.
+for a gas with pressure ``p`` specified by an equation of state (see [`AbstractEquationOfState`](@ref))
+in one space dimension.
 
 Here, ``\rho`` is the density, ``v_1`` the velocity, ``e_{\text{total}}`` the specific total energy,
 and the pressure ``p`` is given in terms of specific volume ``V = 1/\rho`` and temperature ``T``
