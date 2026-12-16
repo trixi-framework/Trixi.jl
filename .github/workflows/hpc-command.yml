@@ -30,6 +30,6 @@ jobs:
           fi
   hpc:
     needs: authorize
-    uses: pc2/hpc-cb-workflow/.github/workflows/hpc-command.yml@d6757f1ff2aa14595dd35115fc1de735e6606f83
+    uses: pc2/hpc-cb-workflow/.github/workflows/hpc-command.yml@79b88d2f7fc37e4ff362a24c2f16e4e86d1c0061
     with:
       workflow: hpc.yml
