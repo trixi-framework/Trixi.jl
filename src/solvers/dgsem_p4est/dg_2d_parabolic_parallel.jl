@@ -100,11 +100,6 @@ function rhs_parabolic!(backend::Nothing, du, u, t,
         start_mpi_receive!(cache.mpi_cache)
     end
 
-    # Reset du
-    @trixi_timeit timer() "reset ∂u/∂t" begin
-        set_zero!(du, dg, cache)
-    end
-
     # Local volume integral
     @trixi_timeit timer() "volume integral" begin
         calc_volume_integral!(du, flux_parabolic, mesh, equations_parabolic, dg, cache)
@@ -233,11 +228,6 @@ function calc_gradient_local!(backend::Nothing, gradients, u_transformed, t,
                               mesh::Union{P4estMeshParallel{2}, P4estMeshParallel{3}},
                               equations_parabolic, boundary_conditions_parabolic,
                               dg::DG, parabolic_scheme, cache)
-
-    # Reset gradients
-    @trixi_timeit timer() "reset gradients" begin
-        reset_gradients!(gradients, dg, cache)
-    end
 
     # Calculate volume integral
     @trixi_timeit timer() "volume integral" begin

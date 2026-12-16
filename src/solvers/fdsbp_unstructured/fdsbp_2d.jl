@@ -39,6 +39,8 @@ function calc_volume_integral!(backend, du, u,
     Q_split_base, row_ids, rows, vals = sparse_operator_data(Q_split)
 
     @threaded for element in eachelement(dg, cache)
+        set_zero_element!(du, element)
+
         for j in eachnode(dg), i in eachnode(dg)
             u_node = get_node_vars(u, equations, dg, i, j, element)
             Ja1_node = get_contravariant_vector(1, contravariant_vectors, i, j, element)
@@ -120,6 +122,8 @@ function calc_volume_integral!(backend::Nothing, du, u,
     # Use the tensor product structure to compute the discrete derivatives of
     # the contravariant fluxes line-by-line and add them to `du` for each element.
     @threaded for element in eachelement(dg, cache)
+        set_zero_element!(du, element)
+
         f_element = f_threaded[Threads.threadid()]
         u_element = view(u_vectors, :, :, element)
 
@@ -187,6 +191,8 @@ function calc_volume_integral!(backend::Nothing, du, u,
     # Use the tensor product structure to compute the discrete derivatives of
     # the fluxes line-by-line and add them to `du` for each element.
     @threaded for element in eachelement(dg, cache)
+        set_zero_element!(du, element)
+
         # f_minus_plus_element wraps the storage provided by f_minus_element and
         # f_plus_element such that we can use a single assignment below.
         # f_minus_element and f_plus_element are updated whenever we update

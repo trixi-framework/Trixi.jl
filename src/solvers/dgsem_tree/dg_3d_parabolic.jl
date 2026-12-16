@@ -57,16 +57,6 @@ function transform_variables!(u_transformed, u, mesh::Union{TreeMesh{3}, P4estMe
     return nothing
 end
 
-function reset_gradients!(gradients::NTuple{3}, dg::DG, cache)
-    gradients_x, gradients_y, gradients_z = gradients
-
-    set_zero!(gradients_x, dg, cache)
-    set_zero!(gradients_y, dg, cache)
-    set_zero!(gradients_z, dg, cache)
-
-    return nothing
-end
-
 # This is the version used when calculating the divergence of the parabolic fluxes.
 # Identical to weak-form volume integral/kernel for the purely hyperbolic case,
 # except that the fluxes are here already precomputed in `calc_parabolic_fluxes!`
@@ -86,6 +76,8 @@ function calc_volume_integral!(du, flux_parabolic, mesh::TreeMesh{3},
 
     @threaded for element in eachelement(dg, cache)
         @inbounds begin
+            set_zero_element!(du, element)
+
             # Calculate volume terms in one element
             for k in eachnode(dg), j in eachnode(dg), i in eachnode(dg)
                 flux_1_node = get_node_vars(flux_parabolic_x, equations_parabolic, dg,
@@ -1083,6 +1075,10 @@ function calc_volume_integral_gradient!(gradients, u_transformed,
 
     @threaded for element in eachelement(dg, cache)
         @inbounds begin
+            set_zero_element!(gradients_x, element)
+            set_zero_element!(gradients_y, element)
+            set_zero_element!(gradients_z, element)
+
             # Calculate volume terms in one element,
             # corresponds to `kernel` functions for the hyperbolic part of the flux
             for k in eachnode(dg), j in eachnode(dg), i in eachnode(dg)

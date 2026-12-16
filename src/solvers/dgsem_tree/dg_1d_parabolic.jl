@@ -66,9 +66,6 @@ function rhs_parabolic!(backend::Nothing, du, u, t, mesh::TreeMesh{1},
     # do not need to recreate the existing data structure only with a different name, and c) we do not
     # need to interpolate solutions *and* gradients to the surfaces.
 
-    # Reset du
-    @trixi_timeit timer() "reset ∂u/∂t" set_zero!(du, dg, cache)
-
     # Calculate volume integral
     # This calls the specialized version for the parabolic flux.
     @trixi_timeit timer() "volume integral" begin
@@ -172,6 +169,8 @@ function calc_volume_integral!(du, flux_parabolic_x, mesh::TreeMesh{1},
 
     @threaded for element in eachelement(dg, cache)
         @inbounds begin
+            set_zero_element!(du, element)
+
             # Calculate volume terms in one element
             for i in eachnode(dg)
                 flux_1_node = get_node_vars(flux_parabolic_x, equations_parabolic, dg,
@@ -492,6 +491,8 @@ function calc_volume_integral_gradient!(gradients, u_transformed,
 
     @threaded for element in eachelement(dg, cache)
         @inbounds begin
+            set_zero_element!(gradients, element)
+
             # Calculate volume terms in one element,
             # corresponds to `kernel` functions for the hyperbolic part of the flux
             for i in eachnode(dg)
@@ -644,11 +645,6 @@ function calc_gradient!(backend::Nothing, gradients, u_transformed, t,
                         mesh::TreeMesh{1},
                         equations_parabolic, boundary_conditions_parabolic,
                         dg::DG, parabolic_scheme, cache)
-
-    # Reset gradients
-    @trixi_timeit timer() "reset gradients" begin
-        set_zero!(gradients, dg, cache)
-    end
 
     # Calculate volume integral
     @trixi_timeit timer() "volume integral" begin
