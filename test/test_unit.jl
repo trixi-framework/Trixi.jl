@@ -2141,17 +2141,6 @@ end
               flux_function(u_ll, u_rr, 3, equations) * normal_direction[3]
     end
 
-    # Entropy conservation of the entropy potential and the entropy flux in normal
-    # direction is consistent with the Cartesian directions
-    for orientation in 1:3
-        normal_direction_ = SVector(ntuple(i -> i == orientation ? 1.0 : 0.0, 3))
-        @test Trixi.entropy_potential(u, orientation, equations) ≈
-              Trixi.entropy_potential(u, normal_direction_, equations)
-    end
-    @test Trixi.entropy_potential(u, normal_direction, equations) ≈
-          sum(Trixi.entropy_potential(u, i, equations) * normal_direction[i]
-              for i in 1:3)
-
     # The wave speed estimates for the Cartesian directions agree with the ones for the
     # unit normal directions, and they are homogeneous of degree one in the
     # normal direction

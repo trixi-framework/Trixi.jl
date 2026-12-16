@@ -76,11 +76,6 @@ varnames(::typeof(cons2prim), ::NonIdealCompressibleEulerEquations2D) = ("rho",
                                                                          "v2",
                                                                          "p")
 
-varnames(::typeof(cons2thermo), ::NonIdealCompressibleEulerEquations2D) = ("V",
-                                                                           "v1",
-                                                                           "v2",
-                                                                           "T")
-
 # Calculate flux for a single point
 @inline function flux(u, orientation::Integer,
                       equations::NonIdealCompressibleEulerEquations2D)
@@ -532,15 +527,12 @@ end
     return SVector(V, v1, v2, T)
 end
 
-# Convert conservative variables to entropy
-@inline function cons2entropy(u, equations::NonIdealCompressibleEulerEquations2D)
-    V, v1, v2, T = cons2thermo(u, equations)
-    eos = equations.equation_of_state
-    gibbs = gibbs_free_energy(V, T, eos)
-    return inv(T) * SVector(gibbs - 0.5f0 * (v1^2 + v2^2), v1, v2, -1)
-end
+varnames(::typeof(cons2thermo), ::NonIdealCompressibleEulerEquations2D) = ("V",
+                                                                           "v1",
+                                                                           "v2",
+                                                                           "T")
 
-# Convert thermodynamic variables `V, v1, T` to conservative variables
+# Convert thermodynamic variables `V, v1, v2, T` to conservative variables
 @inline function thermo2cons(thermo, equations::NonIdealCompressibleEulerEquations2D)
     eos = equations.equation_of_state
     V, v1, v2, T = thermo
@@ -550,6 +542,14 @@ end
     e_internal = energy_internal_specific(V, T, eos)
     rho_e_total = rho * e_internal + 0.5f0 * (rho_v1 * v1 + rho_v2 * v2)
     return SVector(rho, rho_v1, rho_v2, rho_e_total)
+end
+
+# Convert conservative variables to entropy
+@inline function cons2entropy(u, equations::NonIdealCompressibleEulerEquations2D)
+    V, v1, v2, T = cons2thermo(u, equations)
+    eos = equations.equation_of_state
+    gibbs = gibbs_free_energy(V, T, eos)
+    return inv(T) * SVector(gibbs - 0.5f0 * (v1^2 + v2^2), v1, v2, -1)
 end
 
 @inline function velocity(u, orientation::Int,

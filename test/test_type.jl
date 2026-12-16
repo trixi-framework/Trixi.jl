@@ -428,8 +428,6 @@ end
                 @test eltype(@inferred min_max_speed_davis(u_ll, u_rr, orientation,
                                                            equations)) == RealT
                 @test typeof(@inferred velocity(u, orientation, equations)) == RealT
-                @test typeof(@inferred entropy_potential(u, orientation, equations)) ==
-                      RealT
                 for direction in (2 * orientation - 1, 2 * orientation)
                     @test eltype(@inferred boundary_condition_slip_wall(u_inner,
                                                                         orientation,
@@ -447,8 +445,6 @@ end
                                                  equations)) == RealT
             @test eltype(@inferred min_max_speed_davis(u_ll, u_rr, normal_direction,
                                                        equations)) == RealT
-            @test typeof(@inferred entropy_potential(u, normal_direction, equations)) ==
-                  RealT
             @test eltype(@inferred boundary_condition_slip_wall(u_inner, normal_direction,
                                                                 x, t,
                                                                 surface_flux_function,

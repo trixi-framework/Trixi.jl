@@ -80,10 +80,6 @@ function varnames(::typeof(cons2prim), ::NonIdealCompressibleEulerEquations3D)
     return ("rho", "v1", "v2", "v3", "p")
 end
 
-function varnames(::typeof(cons2thermo), ::NonIdealCompressibleEulerEquations3D)
-    return ("V", "v1", "v2", "v3", "T")
-end
-
 # Calculate flux for a single point
 @inline function flux(u, orientation::Integer,
                       equations::NonIdealCompressibleEulerEquations3D)
@@ -431,12 +427,8 @@ end
     return SVector(V, v1, v2, v3, T)
 end
 
-# Convert conservative variables to entropy
-@inline function cons2entropy(u, equations::NonIdealCompressibleEulerEquations3D)
-    V, v1, v2, v3, T = cons2thermo(u, equations)
-    eos = equations.equation_of_state
-    gibbs = gibbs_free_energy(V, T, eos)
-    return inv(T) * SVector(gibbs - 0.5f0 * (v1^2 + v2^2 + v3^2), v1, v2, v3, -1)
+function varnames(::typeof(cons2thermo), ::NonIdealCompressibleEulerEquations3D)
+    return ("V", "v1", "v2", "v3", "T")
 end
 
 # Convert thermodynamic variables `V, v1, v2, v3, T` to conservative variables
@@ -450,6 +442,14 @@ end
     e_internal = energy_internal_specific(V, T, eos)
     rho_e_total = rho * e_internal + 0.5f0 * (rho_v1 * v1 + rho_v2 * v2 + rho_v3 * v3)
     return SVector(rho, rho_v1, rho_v2, rho_v3, rho_e_total)
+end
+
+# Convert conservative variables to entropy
+@inline function cons2entropy(u, equations::NonIdealCompressibleEulerEquations3D)
+    V, v1, v2, v3, T = cons2thermo(u, equations)
+    eos = equations.equation_of_state
+    gibbs = gibbs_free_energy(V, T, eos)
+    return inv(T) * SVector(gibbs - 0.5f0 * (v1^2 + v2^2 + v3^2), v1, v2, v3, -1)
 end
 
 @inline function velocity(u, orientation::Int,
@@ -480,29 +480,5 @@ end
     rho, rho_v1, rho_v2, rho_v3, rho_e_total = u
     rho_e_internal = rho_e_total - 0.5f0 * (rho_v1^2 + rho_v2^2 + rho_v3^2) / rho
     return rho_e_internal
-end
-
-@inline function entropy_potential(u, orientation::Int,
-                                   equations::NonIdealCompressibleEulerEquations3D)
-    eos = equations.equation_of_state
-    V, v1, v2, v3, T = cons2thermo(u, equations)
-    p = pressure(V, T, eos)
-    if orientation == 1
-        return p * v1 / T
-    elseif orientation == 2
-        return p * v2 / T
-    else # if orientation == 3
-        return p * v3 / T
-    end
-end
-
-@inline function entropy_potential(u, normal_direction,
-                                   equations::NonIdealCompressibleEulerEquations3D)
-    eos = equations.equation_of_state
-    V, v1, v2, v3, T = cons2thermo(u, equations)
-    v_normal = v1 * normal_direction[1] + v2 * normal_direction[2] +
-               v3 * normal_direction[3]
-    p = pressure(V, T, eos)
-    return p * v_normal / T
 end
 end # @muladd
