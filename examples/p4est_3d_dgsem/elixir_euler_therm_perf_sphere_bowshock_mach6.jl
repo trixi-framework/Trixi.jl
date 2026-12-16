@@ -1,5 +1,4 @@
 using OrdinaryDiffEqSSPRK
-using OrdinaryDiffEqCore: PIDController
 using Trixi
 
 ###############################################################################
@@ -22,16 +21,15 @@ using Trixi
 #   Journal of Spacecraft and Rockets, 4(6), 822-823.
 #   [DOI: 10.2514/3.28969](https://doi.org/10.2514/3.28969)
 # For a sphere of radius `R` and freestream Mach number `M`, this correlation gives the
-# shock standoff distance `Delta` on the stagnation line and the radius of curvature
-# `R_c` of the shock at its vertex as
-#   Delta / R = 0.143 * exp(3.24 / M^2),
+# shock standoff distance `Delta` on the stagnation line
+#   Delta / R = 0.143 * exp(3.24 / M^2)
+# and the radius of curvature `R_c` of the shock at its vertex as
 #   R_c / R   = 1.143 * exp(0.54 / (M - 1)^1.2),
 # and the shock shape as the hyperbola
 #   x = R + Delta - R_c * cot(beta)^2 * (sqrt(1 + y^2 * tan(beta)^2 / R_c^2) - 1),
 # which approaches the Mach angle `beta = asin(1 / M)` far from the sphere.
-# Here, `x` is the distance upstream of the sphere center along the stagnation line, and
-# `y` is the distance to the stagnation line. For `M = 6`, `Delta = 0.156 * R` and
-# `R_c = 1.236 * R`.
+# Here, `x` is the distance upstream of the sphere center along the stagnation line,
+# and `y` is the distance to the stagnation line.
 #
 # The remaining two coordinates span the angles around the stagnation line.
 # The flow enters through the outer surface and leaves the domain supersonically
@@ -181,7 +179,7 @@ semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition_mach6_flo
 ###############################################################################
 # ODE solvers, callbacks etc.
 
-tspan = (0.0, 5e-3) # [s]
+tspan = (0.0, 1e-3) # [s]
 ode = semidiscretize(semi, tspan)
 
 summary_callback = SummaryCallback()
@@ -262,9 +260,6 @@ stage_limiter! = PositivityPreservingLimiterZhangShu(thresholds = (1.0e-6, 1.0e-
 ###############################################################################
 # run the simulation
 
-# Solve ODE with optimized timestep controller from https://arxiv.org/abs/2104.06836
-# (DOI: https://doi.org/10.1007/s42967-021-00159-w)
 sol = solve(ode, SSPRK43(stage_limiter! = stage_limiter!, thread = Trixi.Threaded());
-            controller = PIDController(0.55, -0.27, 0.05),
             dt = 1e-7, abstol = 1e-4, reltol = 1e-4,
             ode_default_options()..., callback = callbacks);
