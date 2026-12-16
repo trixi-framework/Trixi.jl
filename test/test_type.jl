@@ -2,6 +2,29 @@
     using ForwardDiff
 end
 
+@testitem "Type stability: Euler characteristic far-field boundary" setup=[
+    Setup, TypeStability
+] tags=[:misc_part1] begin
+    for RealT in (Float32, Float64)
+        for EulerEquations in (CompressibleEulerEquations1D, CompressibleEulerEquations2D,
+                               CompressibleEulerEquations3D)
+            equations = EulerEquations(RealT(1.4))
+            normal = SVector(ntuple(i -> RealT(i == 1), Val(ndims(equations))))
+            x = zero(normal)
+            t = zero(RealT)
+            u_inner = initial_condition_constant(x, t, equations)
+            boundary_condition = BoundaryConditionFarField(initial_condition_constant)
+            surface_flux = flux_lax_friedrichs
+            @test eltype(@inferred boundary_condition(u_inner, normal, x, t,
+                                                      surface_flux, equations)) == RealT
+            @test eltype(@inferred boundary_condition(u_inner, normal, 1, x, t,
+                                                      surface_flux, equations)) == RealT
+            @test eltype(@inferred boundary_condition(u_inner, 1, 1, x, t,
+                                                      surface_flux, equations)) == RealT
+        end
+    end
+end
+
 @testitem "Type stability: mean values" setup=[Setup, TypeStability] tags=[:misc_part1] begin
     for RealT1 in (Float32, Float64), RealT2 in (Float32, Float64)
         RealT = promote_type(RealT1, RealT2)
