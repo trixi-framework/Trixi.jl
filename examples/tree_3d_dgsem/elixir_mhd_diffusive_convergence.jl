@@ -105,5 +105,7 @@ callbacks = CallbackSet(summary_callback,
 
 # RDPK3SpFSAL49 in non-adaptive mode gives 4th-order temporal accuracy,
 # matching the polydeg=3 spatial accuracy for convergence testing.
-sol = solve(ode, RDPK3SpFSAL49(); adaptive = false, dt = 1.0,
+sol = solve(ode, RDPK3SpFSAL49(thread = Trixi.Threaded());
+            adaptive = false,
+            dt = 1, # solve needs some value here but it will be overwritten by the stepsize_callback
             ode_default_options()..., callback = callbacks)
