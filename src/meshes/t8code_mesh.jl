@@ -756,13 +756,27 @@ function T8codeMesh(meshfile::GmshFile{NDIMS}; use_cad_geometry = false,
 
     meshfile_prefix, meshfile_suffix = splitext(meshfile.path)
 
-    cmesh = t8_cmesh_new()
     if use_cad_geometry
         # Prevent `t8code` from crashing Julia if the CAD file doesn't exist.
         @assert isfile(meshfile_prefix * ".brep")
     end
-    t8_cmesh_from_msh_file(Ref(cmesh), meshfile_prefix, 0, mpi_comm(), NDIMS, 0,
+
+    # On failure (e.g., if `use_cad_geometry` is set but t8code was built without
+    # OpenCASCADE support), `t8code` destroys the cmesh and sets the handle to `NULL`.
+    # Thus, we need to read the handle back from the reference.
+    cmesh_ref = Ref(t8_cmesh_new())
+    t8_cmesh_from_msh_file(cmesh_ref, meshfile_prefix, 0, mpi_comm(), NDIMS, 0,
                            use_cad_geometry)
+    cmesh = cmesh_ref[]
+    if cmesh == C_NULL
+        if use_cad_geometry
+            error("t8code could not read the mesh file $(meshfile.path) with CAD " *
+                  "geometry. Note that `use_cad_geometry = true` requires t8code " *
+                  "with OpenCASCADE support.")
+        else
+            error("t8code could not read the mesh file $(meshfile.path).")
+        end
+    end
 
     return T8codeMesh(cmesh; kwargs...)
 end
