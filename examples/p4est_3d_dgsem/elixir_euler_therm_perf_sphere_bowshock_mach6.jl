@@ -186,7 +186,7 @@ function mapping_sphere_front(xi, eta, zeta;
 end
 
 @inline function initial_condition_mach6_8(x, t,
-                                              equations::NonIdealCompressibleEulerEquations3D)
+                                           equations::NonIdealCompressibleEulerEquations3D)
     RealT = eltype(x)
     eos = equations.equation_of_state
 
