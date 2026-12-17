@@ -408,6 +408,11 @@ function calc_boundary_flux_by_direction_divergence!(surface_flux_values::Abstra
                                        equations_parabolic, dg, cache)
     end
 
+    # Boundary conditions work with fluxes in outward normal direction, whereas
+    # `cache.boundaries.u` and `surface_flux_values` contain fluxes in positive coordinate
+    # direction. Both differ by a sign at boundaries in negative coordinate directions.
+    sign_normal = isodd(direction) ? -1 : 1
+
     @threaded for boundary in first_boundary:last_boundary
         @inbounds begin
             # Get neighboring element
@@ -429,13 +434,14 @@ function calc_boundary_flux_by_direction_divergence!(surface_flux_values::Abstra
             # This currently works with Dirichlet/Neumann boundary conditions for LaplaceDiffusion2D and
             # NoSlipWall/Adiabatic boundary conditions for CompressibleNavierStokesDiffusion2D as of 2022-6-27.
             # It will not work with implementations which utilize `u_inner` to impose boundary conditions.
-            flux = boundary_condition(flux_inner, nothing, orientations[boundary],
+            flux = boundary_condition(sign_normal * flux_inner, nothing,
+                                      orientations[boundary],
                                       direction,
                                       x, t, Divergence(), equations_parabolic)
 
             # Copy flux to left and right element storage
             for v in eachvariable(equations_parabolic)
-                surface_flux_values[v, direction, neighbor] = flux[v]
+                surface_flux_values[v, direction, neighbor] = sign_normal * flux[v]
             end
         end
     end
@@ -529,7 +535,8 @@ function calc_surface_integral_gradient!(gradients,
     @unpack inverse_weights = dg.basis
     @unpack surface_flux_values = cache.elements
 
-    # Note that all fluxes have been computed with outward-pointing normal vectors.
+    # Note that the numerical traces do not include the sign of the outward normal vector,
+    # which is applied below.
     # We also use explicit assignments instead of `+=` to let `@muladd` turn these
     # into FMAs (see comment at the top of the file).
     factor = inverse_weights[1] # For LGL basis: Identical to weighted boundary interpolation at x = ±1
@@ -568,7 +575,8 @@ function calc_surface_integral_gradient!(gradients,
     @unpack boundary_interpolation_inverse_weights = dg.basis
     @unpack surface_flux_values = cache.elements
 
-    # Note that all fluxes have been computed with outward-pointing normal vectors.
+    # Note that the numerical traces do not include the sign of the outward normal vector,
+    # which is applied below.
     # We also use explicit assignments instead of `+=` to let `@muladd` turn these
     # into FMAs (see comment at the top of the file).
 
