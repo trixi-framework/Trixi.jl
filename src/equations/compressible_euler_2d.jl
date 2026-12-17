@@ -904,6 +904,10 @@ Returns a tuple of the fluxes "minus" (associated with waves going into the
 negative axis direction) and "plus" (associated with waves going into the
 positive axis direction). If only one of the fluxes is required, use the
 function signature with argument `which` set to `Val{:minus}()` or `Val{:plus}()`.
+For a `normal_direction`, the splitting is not homogeneous of degree one, i.e., it
+differs in general from `norm(normal_direction)` times the splitting evaluated with the
+unit normal vector. [`FluxUpwind`](@ref) and [`VolumeIntegralUpwind`](@ref) take care of
+the scaling with the length of the `normal_direction`.
 
 ## References
 
@@ -1163,6 +1167,10 @@ Returns a tuple of the fluxes "minus" (associated with waves going into the
 negative axis direction) and "plus" (associated with waves going into the
 positive axis direction). If only one of the fluxes is required, use the
 function signature with argument `which` set to `Val{:minus}()` or `Val{:plus}()`.
+For a `normal_direction`, the splitting is not homogeneous of degree one, i.e., it
+differs in general from `norm(normal_direction)` times the splitting evaluated with the
+unit normal vector. [`FluxUpwind`](@ref) and [`VolumeIntegralUpwind`](@ref) take care of
+the scaling with the length of the `normal_direction`.
 
 ## References
 
@@ -1309,6 +1317,10 @@ Returns a tuple of the fluxes "minus" (associated with waves going into the
 negative axis direction) and "plus" (associated with waves going into the
 positive axis direction). If only one of the fluxes is required, use the
 function signature with argument `which` set to `Val{:minus}()` or `Val{:plus}()`.
+For a `normal_direction`, the splitting is not homogeneous of degree one, i.e., it
+differs in general from `norm(normal_direction)` times the splitting evaluated with the
+unit normal vector. [`FluxUpwind`](@ref) and [`VolumeIntegralUpwind`](@ref) take care of
+the scaling with the length of the `normal_direction`.
 """
 @inline function splitting_lax_friedrichs(u, orientation_or_normal_direction,
                                           equations::CompressibleEulerEquations2D)

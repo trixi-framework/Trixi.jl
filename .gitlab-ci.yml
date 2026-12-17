@@ -28,12 +28,17 @@ default:
     - export RESULTS="$CI_PROJECT_DIR/results/$CHECK/$JULIA_VERSION"
     - mkdir -p "$RESULTS"
     - |
-      project="$CI_PROJECT_DIR/run_hpc/$JULIA_VERSION/test"
-      julia_args=(--startup-file=no -C "$JULIA_CPU_TARGET" --check-bounds=yes "--project=$project")
-      bench_args=("${julia_args[@]/--check-bounds=yes/--check-bounds=auto}")
       # Each pipeline compiles Trixi from its own copy of the source into its own depot.
       # The caches depend on the source path, and Julia keeps only ten caches per package, so pipelines must not share them.
       pipeline_depot="$CI_DEPOT_ROOT/$JULIA_VERSION/pipelines/$CI_PIPELINE_ID"
+      # Cache file names depend on the project path, a project per pipeline keeps newer dependency versions from overwriting the caches of a running pipeline.
+      if [[ $CHECK == prepare ]]; then
+        project="$pipeline_depot/Trixi/run_hpc/$JULIA_VERSION/test"
+      else
+        project="$CI_PROJECT_DIR/run_hpc/$JULIA_VERSION/test"
+      fi
+      julia_args=(--startup-file=no -C "$JULIA_CPU_TARGET" --check-bounds=yes "--project=$project")
+      bench_args=("${julia_args[@]/--check-bounds=yes/--check-bounds=auto}")
       remove_depot() {
         [[ $1 =~ ^"$CI_DEPOT_ROOT/$JULIA_VERSION/pipelines/"[0-9]+$ ]] || { echo "Refusing to remove $1." >&2; return 1; }
         chmod -R u+w -- "$1" && rm -r -- "$1"
@@ -75,7 +80,7 @@ default:
 .prepare:
   stage: prepare
   tags: [otus-shell]
-  timeout: 4 hours
+  timeout: 2 hours
   resource_group: prepare-$JULIA_VERSION
   variables:
     CHECK: prepare
@@ -89,14 +94,14 @@ default:
       mkdir -p "$CI_DEPOT_ROOT/$JULIA_VERSION/pipelines"
       exec 8>"$CI_DEPOT_ROOT/$JULIA_VERSION/prepare.lock"
       flock 8
-      # Pipeline depots outlive the longest job timeout of seven days, a later retry needs a new pipeline.
+      # Pipeline depots outlive the longest job timeout of three days, a later retry needs a new pipeline.
       find "$CI_DEPOT_ROOT/$JULIA_VERSION/pipelines" -mindepth 1 -maxdepth 1 -type d -mtime +8 -print0 |
         while IFS= read -r -d '' old; do remove_depot "$old" || echo "Could not remove $old." >&2; done
       [[ ! -e $pipeline_depot ]] || remove_depot "$pipeline_depot"
       mkdir -p -- "$pipeline_depot/Trixi" "$pipeline_depot/depot"
       git archive HEAD | tar -x -C "$pipeline_depot/Trixi"
       bash hpc/install_libraries.sh 2>&1 | tee "$RESULTS/native.log"
-      julia --startup-file=no -C "$JULIA_CPU_TARGET" --check-bounds=yes --project=hpc hpc/ci/prepare.jl "$pipeline_depot/Trixi" 2>&1 | tee "$RESULTS/resolve.log"
+      julia --startup-file=no -C "$JULIA_CPU_TARGET" --check-bounds=yes --project="$pipeline_depot/Trixi/hpc" "$pipeline_depot/Trixi/hpc/ci/prepare.jl" "$pipeline_depot/Trixi" 2>&1 | tee "$RESULTS/resolve.log"
       # The dependencies go into the shared depot, Trixi and its extensions into the pipeline depot.
       julia "${julia_args[@]}" hpc/ci/precompile_dependencies.jl 2>&1 | tee "$RESULTS/precompile-dependencies.log"
       if [[ $HPC_BENCHMARKS != none ]]; then
@@ -108,6 +113,9 @@ default:
         julia "${bench_args[@]}" -e 'using Pkg; Pkg.precompile()' 2>&1 | tee "$RESULTS/precompile-benchmark.log"
       fi
       julia "${julia_args[@]}" --threads=1 hpc/check_environment.jl "$JULIA_VERSION" 2>&1 | tee "$RESULTS/check.log"
+      # The compute jobs receive the project as an artifact.
+      rm -rf -- "$CI_PROJECT_DIR/run_hpc/$JULIA_VERSION/test"
+      cp -r -- "$project" "$CI_PROJECT_DIR/run_hpc/$JULIA_VERSION/test"
       touch "$pipeline_depot/READY"
       chmod -R a-w "$pipeline_depot"
   artifacts:
@@ -119,7 +127,7 @@ default:
 
 .compute:
   stage: check
-  timeout: 7 days
+  timeout: 3 days
   variables:
     JACAMAR_SCHEDULER_JOB_PREFIX: "trixi-${CI_JOB_NAME_SLUG}"
 
@@ -160,7 +168,7 @@ default:
       julia "${julia_args[@]}" --threads=1 hpc/ci/mpi.jl cuda_mpi 2>&1 | tee "$RESULTS/cuda-mpi.log"
       check_job_depot
 
-# Each scaling point runs as its own matrix job, the job names end with the count of threads, ranks or GPUs.
+# Each scaling point runs as its own matrix job, the matrix values in the job names start with the count of threads, ranks or GPUs.
 # CPU points reserve whole nodes, so no other job shares the memory bandwidth, and fill the cores in order, the first socket before the second.
 # Each point writes its PID as a part of the benchmark suite "$SUITE $JULIA_VERSION PID", the GitHub workflow joins the parts of a suite.
 .bench:
@@ -220,14 +228,17 @@ default:
     SERIES: taylor_green_vortex/gpus
     SUITE: GPU
     OMPI_MCA_opal_cuda_support: "1"
-    SCHEDULER_PARAMETERS: "-A $HPC_ACCOUNT -p $GPU_PARTITION --gres=gpu:h100:$COUNT -N 1 -n $COUNT -c 24 --mem-per-gpu=90G -t 00:08:00"
+    SCHEDULER_PARAMETERS: "-A $HPC_ACCOUNT -p $GPU_PARTITION --gres=gpu:h100:$COUNT -N 1 -n $COUNT -c 24 --mem=$MEMORY -t 00:08:00"
   parallel:
     matrix:
-      - COUNT: ["1", "2"]
+      - COUNT: "1"
+        MEMORY: "90G"
+      - COUNT: "2"
+        MEMORY: "180G"
   script:
     - part="hpc-benchmarks/$SUITE $JULIA_VERSION PID/${SERIES##*/}=$COUNT.json"
     - require_compiled "${bench_args[@]}"
-    - mpiexec --map-by slot:PE=24 --bind-to core -n $COUNT julia "${bench_args[@]}" --threads=1 benchmark/scaling/run.jl "$GPU_CASE" "$SERIES=$COUNT" "$part" 2>&1 | tee "$RESULTS/pid-$COUNT.log"
+    - mpiexec --map-by slot --bind-to none -n $COUNT julia "${bench_args[@]}" --threads=1 benchmark/scaling/run.jl "$GPU_CASE" "$SERIES=$COUNT" "$part" 2>&1 | tee "$RESULTS/pid-$COUNT.log"
     - check_job_depot
 
 prepare:1.10:

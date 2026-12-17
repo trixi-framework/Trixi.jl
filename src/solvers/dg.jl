@@ -21,11 +21,15 @@ abstract type AbstractVolumeIntegral end
 #   integrals. Volume integrals used in a convex blend (e.g., as
 #   `volume_integral_blend_high_order` of a `VolumeIntegralShockCapturingHGType`)
 #   accept an additional argument `alpha` between 0 and 1 scaling their contribution.
+#   It must add the contribution to `du`, which is set to zero in this `element` by
+#   the caller (see `set_zero_element!`).
 # - `calc_volume_integral!(backend, du, u, mesh,
 #                          have_nonconservative_terms, equations,
 #                          volume_integral, dg, cache)`
 #   if the volume integral cannot be computed element by element, e.g., since an
 #   indicator needs to be evaluated for all elements first.
+#   It must not depend on the previous values of `du`, i.e., it must call
+#   `set_zero_element!` for each element before adding contributions or overwrite `du`.
 #
 # It can implement the following methods, whose defaults are defined below.
 # The storage of volume integrals is handled for every node of the tree spanned by
@@ -1056,6 +1060,18 @@ Specialized volume integral for finite difference summation-by-parts (FDSBP)
 solvers. Can be used together with the upwind SBP operators of Mattsson (2017)
 implemented in SummationByPartsOperators.jl. The `splitting` controls the
 discretization.
+
+On curvilinear meshes, the `splitting` is evaluated with the contravariant vectors divided
+by their maximum length in each element and coordinate direction, and the result is scaled
+back. Thus, the relative strength of the dissipation is independent of the element size.
+For this reason, the dissipation of the splittings is not scaled by the length of the
+`normal_direction`: scaling it by the length of the contravariant vectors at each node
+would break free-stream preservation on non-affine elements.
+Free-stream preservation requires that the upwind operators differentiate the split fluxes
+of a constant state exactly, e.g., if these are polynomials of sufficiently low degree in
+the reference coordinates. On non-affine elements, this is in general not the case for
+[`splitting_drikakis_tsangaris`](@ref) if an acoustic wave speed changes its sign within
+an element.
 
 See also [`splitting_steger_warming`](@ref), [`splitting_lax_friedrichs`](@ref),
 [`SplittingGlobalLaxFriedrichs`](@ref), [`splitting_vanleer_haenel`](@ref).

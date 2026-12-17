@@ -232,6 +232,8 @@ function calc_volume_integral!(du, flux_parabolic, mesh::P4estMesh{3},
 
     @threaded for element in eachelement(dg, cache)
         @inbounds begin
+            set_zero_element!(du, element)
+
             # Calculate volume terms in one element
             for k in eachnode(dg), j in eachnode(dg), i in eachnode(dg)
                 flux1 = get_node_vars(flux_parabolic_x, equations_parabolic, dg,
@@ -929,6 +931,10 @@ function calc_volume_integral_gradient!(gradients, u_transformed,
 
     @threaded for element in eachelement(dg, cache)
         @inbounds begin
+            set_zero_element!(gradients_x, element)
+            set_zero_element!(gradients_y, element)
+            set_zero_element!(gradients_z, element)
+
             # Calculate volume terms in one element,
             # corresponds to `kernel` functions for the hyperbolic part of the flux
             for k in eachnode(dg), j in eachnode(dg), i in eachnode(dg)

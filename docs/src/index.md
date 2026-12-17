@@ -344,7 +344,7 @@ Schlottke-Lakemper](https://www.uni-augsburg.de/fakultaet/mntf/math/prof/hpsc)
 [Gregor Gassner](https://www.mi.uni-koeln.de/NumSim/gregor-gassner)
 (University of Cologne, Germany). Together with [Hendrik Ranocha](https://ranocha.de)
 (Johannes Gutenberg University Mainz, Germany), [Andrew Winters](https://liu.se/en/employee/andwi94)
-(Linköping University, Sweden), [Jesse Chan](https://jlchan.github.io) (Rice University, US),
+(Linköping University, Sweden), [Jesse Chan](https://jlchan.github.io) (UT Austin, US),
 and [Andrés Rueda-Ramírez](https://andres.rueda-ramirez.com) (Polytechnic University of Madrid (UPM), Spain),
 they are the principal developers of Trixi.jl.
 The full list of contributors can be found under [Authors](@ref).
@@ -372,8 +372,6 @@ Participating research groups in alphabetical order:
 
 [Division of Applied Mathematics, Department of Mathematics, Linköping University 🇸🇪](https://liu.se/en/employee/andwi94)
 
-[Computational and Applied Mathematics, Rice University 🇺🇸](https://jlchan.github.io/)
-
 [High-Performance Computing, Institute of Software Technology, German Aerospace Center (DLR) 🇩🇪](https://www.dlr.de/en/sc/about-us/departments/high-performance-computing)
 
 [High-Performance Scientific Computing, University of Augsburg 🇩🇪](https://hpsc.math.uni-augsburg.de)
@@ -381,6 +379,8 @@ Participating research groups in alphabetical order:
 [Numerical Mathematics, Institute of Mathematics, Johannes Gutenberg University Mainz 🇩🇪](https://ranocha.de)
 
 [Numerical Simulation, Department of Mathematics and Computer Science, University of Cologne 🇩🇪](https://www.mi.uni-koeln.de/NumSim/)
+
+[Oden Institute for Computational Engineering and Sciences, UT Austin 🇺🇸](https://jlchan.github.io/)
 
 
 ## Acknowledgments
@@ -432,13 +432,22 @@ DMS-1719818 and DMS-1943186.
 
 This project has benefited from funding from the German
 [Federal Ministry of Education and Research](https://www.bmbf.de) (BMBF)
-through the project grant "Adaptive earth system modeling
-with significantly reduced computation time for exascale supercomputers
-(ADAPTEX)" (funding id: 16ME0668K).
+through the following grants:
+* Project grant "Adaptive earth system modeling with significantly reduced computation time for
+  exascale supercomputers (ADAPTEX)" (funding id: 16ME0668K)
+* Project grant "ICON-DG" of the WarmWorld initiative (funding id: 01LK2315B).
 
 This project has benefited from funding by the
 [Daimler und Benz Stiftung](https://www.daimler-benz-stiftung.de) (Daimler and Benz Foundation)
 through grant no. 32-10/22.
+
+This project has benefited from funding by the
+[Klaus Tschira Stiftung](https://klaus-tschira-stiftung.de/) (Klaus Tschira Foundation)
+through the project grant "High-Fidelity Laboratory for the Simulation of Celestial Bodies with their Space Environment (HiFiLab)" (funding id: 00.014.2021).
+
+This project has benefited from funding by the Spanish
+[Ministry of Science, Innovation, and Universities](https://www.ciencia.gob.es/en/)
+through the "Beatriz Galindo" grant no. BG23-00062.
 
 This project has benefited from funding by the
 [Mainz Institute of Multiscale Modeling (M³ODEL)](https://model.uni-mainz.de/).
