@@ -127,7 +127,7 @@ end
 # In the radial direction, the cells are clustered around the estimated shock position,
 # such that only a few cells lie in the freestream upstream of the shock.
 function mapping_sphere_front(xi, eta, zeta;
-                              mach = 6, angle_max = deg2rad(60),
+                              mach = 6.8, angle_max = deg2rad(60),
                               fraction_shock_layer = 3 / 4, stretching = 1.5)
     # 1. Angular coordinates `(eta, zeta)` -> unit vector `direction` pointing from the
     #    sphere center into the flow. The stagnation line is the negative x-axis.
@@ -186,7 +186,7 @@ function mapping_sphere_front(xi, eta, zeta;
 end
 
 @inline function initial_condition_mach6_8(x, t,
-                                              equations::NonIdealCompressibleEulerEquations3D)
+                                           equations::NonIdealCompressibleEulerEquations3D)
     RealT = eltype(x)
     eos = equations.equation_of_state
 
@@ -325,7 +325,7 @@ callbacks = CallbackSet(summary_callback,
                         analysis_callback, alive_callback,
                         save_solution)
 
-# At Mach 6, the internal energy is only a small fraction of the total energy.
+# At Mach 6.8, the internal energy is only a small fraction of the total energy.
 # Thus, small undershoots of the total energy at the shock can lead to inadmissible temperatures
 # for the non-ideal equation of state, which is only valid for temperatures above 200 K.
 # We prevent this by limiting the internal energy relative to its value at the lower
