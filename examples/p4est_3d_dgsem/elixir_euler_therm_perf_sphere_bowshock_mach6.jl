@@ -6,10 +6,10 @@ using LinearAlgebra: norm
 # Geometry & boundary conditions
 
 # Radius `R` of the sphere [m], used by the shock-shape correlation and the mesh mapping below
-sphere_radius() = 0.5
+sphere_radius() = 1.0
 
-# Hypersonic flow of air past a sphere at Mach 6 and 40 km altitude. 
-# This is the 3D counterpart of `p4est_2d_dgsem/elixir_euler_therm_perf_cylinder_bowshock_mach6.jl`.
+# Hypersonic flow of air past a sphere at Mach 6.8 and 40 km altitude. 
+# This is the 3D counterpart of `p4est_2d_dgsem/elixir_euler_therm_perf_cylinder_bowshock_mach6_8.jl`.
 # Behind the bow shock, the temperature rises to about 2000 K, so the temperature
 # dependence of the heat capacities of air (and thus of `gamma`) becomes important.
 # Note the "3d (pressure) relief", i.e., the fact that the flow can
@@ -58,9 +58,9 @@ sphere_radius() = 0.5
 # Squaring both sides and using
 # `semi_axis^2 * tan(beta)^2 / R_c^2 = cot(beta)^4 * tan(beta)^2 = cot(beta)^2` yields
 #   (x_center - r * cos_theta)^2 = semi_axis^2 + r^2 * sin_theta^2 * cot(beta)^2,
-# i.e., the full hyperbola with both branches. Its center lies at `x = x_center` on the
-# stagnation line, and `semi_axis` is its semi-axis, so that its vertex is at
-# `x = x_center - semi_axis = R + Delta`.
+# i.e., the full hyperbola with both branches.
+# Its center lies at `x = x_center` on the stagnation line,
+# and `semi_axis` is its semi-axis, so that its vertex is at `x = x_center - semi_axis = R + Delta`.
 # Squaring adds the second solution (more on that below).
 #
 # Expanding and sorting by powers of `r` gives the quadratic equation
@@ -185,7 +185,7 @@ function mapping_sphere_front(xi, eta, zeta;
     return radius * direction
 end
 
-@inline function initial_condition_mach6_flow(x, t,
+@inline function initial_condition_mach6_8(x, t,
                                               equations::NonIdealCompressibleEulerEquations3D)
     RealT = eltype(x)
     eos = equations.equation_of_state
@@ -201,7 +201,7 @@ end
                              tol = 100 * eps(RealT), maxiter = 100)
 
     a = Trixi.speed_of_sound(V, T, eos)
-    M = 6.0 # [1]
+    M = 6.8 # [1]
     v1 = M * a # [m/s]
 
     return thermo2cons(SVector(V, v1, 0, 0, T), equations)
@@ -212,7 +212,7 @@ end
                                                       x, t,
                                                       surface_flux_function,
                                                       equations)
-    u_boundary = initial_condition_mach6_flow(x, t, equations)
+    u_boundary = initial_condition_mach6_8(x, t, equations)
     return flux(u_boundary, normal_direction, equations)
 end
 
@@ -258,7 +258,7 @@ mesh = P4estMesh(trees_per_dimension, polydeg = polydeg,
                  mapping = mapping_sphere_front,
                  periodicity = false)
 
-semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition_mach6_flow, solver;
+semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition_mach6_8, solver;
                                     boundary_conditions = boundary_conditions)
 
 ###############################################################################
