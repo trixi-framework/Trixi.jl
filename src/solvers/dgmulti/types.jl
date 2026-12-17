@@ -296,9 +296,9 @@ function DGMultiMesh(dg::DGMulti{NDIMS}, cmesh::Ptr{t8_cmesh};
     # If the geometry registered in the `cmesh` is linear, use vertex-mapped (e.g., affine)
     # elements. Otherwise use the node coordinates computed by t8code to account for curved
     # geometries.
-    is_linear = all(t8_geometry_get_type(cmesh, itree) in
-                (T8_GEOMETRY_TYPE_LINEAR, T8_GEOMETRY_TYPE_LINEAR_AXIS_ALIGNED)
-                for itree in 0:(t8_cmesh_get_num_trees(cmesh) - 1))
+    is_linear = all(t8_geometry_get_type(cmesh, itree) in (T8_GEOMETRY_TYPE_LINEAR,
+                                                           T8_GEOMETRY_TYPE_LINEAR_AXIS_ALIGNED)
+                    for itree in 0:(t8_cmesh_get_num_trees(cmesh) - 1))
 
     do_face_ghost = 0
     # The forest takes ownership of the cmesh
@@ -310,7 +310,7 @@ function DGMultiMesh(dg::DGMulti{NDIMS}, cmesh::Ptr{t8_cmesh};
     t8_forest_unref(Ref(forest))
 
     md = StartUpDG.make_periodic(MeshData(VXYZ, EToV, dg.basis), periodicity)
-    
+
     # VertexMapped does not work for wedges yet
     if is_linear && !(dg.basis.element_type isa Wedge)
         mesh_type = VertexMapped()
