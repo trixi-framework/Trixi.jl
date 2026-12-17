@@ -51,9 +51,6 @@ function rhs_hyperbolic!(backend::Nothing,
                          mesh::Union{StructuredMesh, StructuredMeshView{2}}, equations,
                          boundary_conditions, source_terms::Source,
                          dg::DG, cache) where {Source}
-    # Reset du
-    @trixi_timeit timer() "reset ∂u/∂t" set_zero!(du, dg, cache)
-
     # Calculate volume integral
     @trixi_timeit timer() "volume integral" begin
         calc_volume_integral!(backend, du, u, mesh,

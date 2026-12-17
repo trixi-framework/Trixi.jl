@@ -8,6 +8,14 @@ for human readability.
 ## Changes in the v0.18 lifecycle
 
 #### Added
+- `DGMulti` solvers accept now also a single boundary condition instead of a `NamedTuple` (for
+  hyperbolic and parabolic boundary conditions), which is then applied to all tagged
+  boundaries of the `DGMultiMesh`. Moreover,
+  `boundary_condition_periodic` can be used in a `NamedTuple` of boundary conditions for
+  boundaries that are connected periodically by the mesh (e.g., with
+  `periodicity = (true, false)`); it throws an error if the mesh is not periodic there.
+- Added `BoundaryConditionFarField` for ideal-gas compressible Euler equations.
+  It reconstructs the far-field state from characteristic Riemann invariants ([#3525]).
 - Auxiliary variables are now also supported for `DGSEM` on (also statically refined)
   serial `P4estMesh{2}`es without AMR, also on GPUs (nonconservative terms only with
   combined conservative and nonconservative fluxes). The new equations
@@ -24,6 +32,11 @@ for human readability.
 - Mesh and solution files of a `DGMultiMesh` now also store the approximation type of the
   basis. This allows to correctly load meshes with approximation types other than
   `Polynomial()`, e.g., `SBP()` on triangles or `GaussSBP()`.
+- `DGMulti` solvers now support `SBP()` approximation types on tetrahedra (`Tet()`),
+  including shock capturing with `VolumeIntegralShockCapturingHG` and
+  `IndicatorHennemannGassner`. The SBP nodes on tetrahedra are provided by
+  SummationByParts.jl, which needs to be loaded (`using SummationByParts`) before
+  creating the solver ([#3465])
 - Add `@inbounds` statements and their correct propagation through
   `Base.@propagate_inbounds` for the `BlockFV` solver, together with
   explicit bounds checks before assuming inbounds access ([#3476]).
@@ -54,6 +67,16 @@ for human readability.
   ([#3516]).
 
 #### Changed
+- The time derivative `du` and the gradients of parabolic terms are no longer reset to
+  zero in a separate loop over all elements (except for `DGMulti` solvers). Instead,
+  the volume terms reset them element by element, which avoids an additional pass over
+  the memory. Thus, the timer entries `reset ∂u/∂t` and `reset gradients` were removed;
+  the resets are now part of `volume integral`. Custom methods of the internal function
+  `calc_volume_integral!` must reset `du`, e.g., via
+  `Trixi.set_zero_element!(du, element)` ([#3532]).
+- Timed sections of GPU code no longer synchronize the GPU if the timer is disabled via
+  `Trixi.TimerOutputs.disable_timer!(Trixi.timer())`. Thus, disabling the timer avoids
+  the synchronization overhead without invalidating compiled code ([#3526]).
 - Creating a semidiscretization on a `P4estMeshView` of a nonconforming parent mesh
   throws an `ArgumentError` instead of using the mortars of the parent mesh with the
   element indices of the view, which could lead to wrong results or out-of-bounds
@@ -66,6 +89,14 @@ for human readability.
 - Upwind SBP methods (`FDSBP` with upwind operators, `VolumeIntegralUpwind`,
   `SurfaceIntegralUpwind`, `FluxUpwind`, and the flux splittings) are no longer marked as
   experimental ([#3503]).
+- `FluxUpwind` with a `normal_direction` and `VolumeIntegralUpwind` on
+  `UnstructuredMesh2D` now scale the dissipation of flux splittings with the element size.
+  Before, the dissipation was too large on fine meshes, which reduced the order of accuracy
+  and the maximum stable CFL number. This changes the results of upwind `FDSBP` methods on
+  `UnstructuredMesh2D` ([#3521]).
+- `SplittingGlobalLaxFriedrichs` with a `normal_direction` no longer scales the dissipation
+  by `norm(normal_direction)`, consistent with the other flux splittings. With this,
+  `VolumeIntegralUpwind` preserves free streams also on non-affine elements ([#3521]).
 - The default reference length of `HyperbolicDiffusionEquations1D`,
   `HyperbolicDiffusionEquations2D`, and `HyperbolicDiffusionEquations3D` now uses
   the floating-point type of `nu`, avoiding promotion of `Float32` diffusion
@@ -85,6 +116,10 @@ for human readability.
   it previously only checked whether the time step is `NaN`. Results of error-based
   adaptive time stepping without MPI change at round-off level and should be faster
   with multiple threads and default settings ([#3510]).
+- Fixed the parabolic velocity boundary condition `Slip` of
+  `BoundaryConditionNavierStokesWall`, which returned the exterior states of Chan, Lin,
+  Warburton (2022) instead of the numerical boundary trace and flux and was therefore
+  unstable ([#3524]).
 
 #### Deprecated
 
