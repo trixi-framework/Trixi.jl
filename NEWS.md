@@ -89,6 +89,14 @@ for human readability.
 - Upwind SBP methods (`FDSBP` with upwind operators, `VolumeIntegralUpwind`,
   `SurfaceIntegralUpwind`, `FluxUpwind`, and the flux splittings) are no longer marked as
   experimental ([#3503]).
+- `FluxUpwind` with a `normal_direction` and `VolumeIntegralUpwind` on
+  `UnstructuredMesh2D` now scale the dissipation of flux splittings with the element size.
+  Before, the dissipation was too large on fine meshes, which reduced the order of accuracy
+  and the maximum stable CFL number. This changes the results of upwind `FDSBP` methods on
+  `UnstructuredMesh2D` ([#3521]).
+- `SplittingGlobalLaxFriedrichs` with a `normal_direction` no longer scales the dissipation
+  by `norm(normal_direction)`, consistent with the other flux splittings. With this,
+  `VolumeIntegralUpwind` preserves free streams also on non-affine elements ([#3521]).
 - The default reference length of `HyperbolicDiffusionEquations1D`,
   `HyperbolicDiffusionEquations2D`, and `HyperbolicDiffusionEquations3D` now uses
   the floating-point type of `nu`, avoiding promotion of `Float32` diffusion
