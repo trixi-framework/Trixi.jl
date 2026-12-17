@@ -330,8 +330,19 @@ callbacks = CallbackSet(summary_callback,
 # for the non-ideal equation of state, which is only valid for temperatures above 200 K.
 # We prevent this by limiting the internal energy relative to its value at the lower
 # temperature bound of the polynomial fit (200 K).
-# Note that for a thermally perfect gas, the internal energy is a strictly increasing (concave) function of temperature.
-# Thus, limiting the internal energy relative to its value at 200 K is equivalent to limiting the temperature to be above 200 K.
+# Since the internal energy of a thermally perfect gas depends only on the temperature and
+# increases strictly with it, `rho * e_internal >= rho * e_internal(T_min)` is equivalent to
+# `T >= T_min`.
+# We do not limit the temperature T directly since the Zhang-Shu limiter
+# requires the limited quantity to be a concave function of the conserved variables
+# `u = (rho, rho * v1, rho * v2, rho * v3, rho * e_total)`:
+# - The internal energy `rho * e_internal = rho * e_total - |rho * v|^2 / (2 * rho)` is
+#   concave in `u` (for `rho > 0`), since the kinetic energy `|rho * v|^2 / (2 * rho)` is
+#   jointly convex in `rho` and `rho * v`, and `rho * e_total` enters linearly.
+# - `rho * e_internal(T_min)` is linear in `rho`, so the limited quantity below is concave.
+# - In contrast, the temperature is not a concave function of `u`.
+#   Moreover, computing it requires a Newton iteration,
+#   which may fail for the inadmissible states the limiter is supposed to correct.
 @inline function rho_e_internal_above_T_min(u, equations)
     eos = equations.equation_of_state
     # temperature bounds of the polynomial fit (200 K, 1000 K, 6000 K)
