@@ -16,14 +16,20 @@ sphere_radius() = 0.5
 # expand in the two lateral directions perpendicular to the stagnation line,
 # which reduces the pressure (and temperature) behind the shock compared to the 2D cylinder simulation.
 #
-# The mesh is a single block covering the front part of the sphere,
-# i.e., a cone of about 60 degrees around the stagnation line.
+# The mesh is a single block covering the front part of the sphere. Its four lateral
+# boundaries are planes through the sphere center, so the domain is a cone with a square
+# cross section around the stagnation line: its half-angle, i.e., the angle between the
+# stagnation line and the lateral boundaries, is 60 degrees at the centers of the
+# lateral boundaries (`angle_max` in `mapping_sphere_front` below).
+# In the diagonal directions, i.e., at the corners of the square cross section,
+# the half-angle is larger, about 68 degrees.
 #
 # The shape of the shock is estimated with the correlations discussed in
 # - F. S. Billig (1967)
 #   Shock-wave shapes around spherical- and cylindrical-nosed bodies.
 #   Journal of Spacecraft and Rockets, 4(6), 822-823.
 #   [DOI: 10.2514/3.28969](https://doi.org/10.2514/3.28969)
+#
 # For a sphere of radius `R` and freestream Mach number `M`, eq. (2) gives the
 # shock standoff distance `Delta` on the stagnation line
 #   Delta / R = 0.143 * exp(3.24 / M^2)
@@ -37,25 +43,81 @@ sphere_radius() = 0.5
 #
 # The remaining two coordinates span the angles around the stagnation line.
 # The flow enters through the outer surface and leaves the domain supersonically
-# through the four lateral boundaries.
+# through the four lateral boundaries (can be checked via the saved Mach number in the saved solution).
 #
-# Distance of the bow shock from the sphere center in the direction with angle `theta`
-# to the stagnation line, according to the correlation of Billig.
-# A ray `x = r * cos(theta)`, `y = r * sin(theta)` intersects the hyperbola where
-#   (A - r * cos(theta))^2 = B^2 + (r * sin(theta))^2 * cot(beta)^2
-# with `B = R_c * cot(beta)^2` and `A = R + Delta + B`. This yields the quadratic equation
-#   (cos(theta)^2 - sin(theta)^2 * cot(beta)^2) * r^2 - 2 * A * cos(theta) * r + A^2 - B^2 = 0,
-# whose relevant (smaller) root is written such that it is also well-defined if the
-# coefficient of `r^2` vanishes. For `theta = 0`, it yields `r = R + Delta`.
+# To determine `r` for a given angle/direction, we insert the coordinates of the ray
+#   x = r * cos(theta),   y = r * sin(theta)
+# into the shock shape (1), which gives
+#   r * cos(theta) = R + Delta - R_c * cot(beta)^2
+#                    * (sqrt(1 + r^2 * sin(theta)^2 * tan(beta)^2 / R_c^2) - 1).
+# With the abbreviations `cos_theta = cos(theta)`, `sin_theta = sin(theta)`,
+# `semi_axis = R_c * cot(beta)^2`, and `x_center = R + Delta + semi_axis`,
+# we isolate the square root on the right-hand side:
+#   x_center - r * cos_theta
+#     = semi_axis * sqrt(1 + r^2 * sin_theta^2 * tan(beta)^2 / R_c^2).
+# Squaring both sides and using
+# `semi_axis^2 * tan(beta)^2 / R_c^2 = cot(beta)^4 * tan(beta)^2 = cot(beta)^2` yields
+#   (x_center - r * cos_theta)^2 = semi_axis^2 + r^2 * sin_theta^2 * cot(beta)^2,
+# i.e., the full hyperbola with both branches. Its center lies at `x = x_center` on the
+# stagnation line, and `semi_axis` is its semi-axis, so that its vertex is at
+# `x = x_center - semi_axis = R + Delta`.
+# Squaring adds the second solution (more on that below).
+#
+# Expanding and sorting by powers of `r` gives the quadratic equation
+#   a * r^2 - 2 * x_center * cos_theta * r + c = 0
+# with the coefficients
+#   a = cos_theta^2 - sin_theta^2 * cot(beta)^2,   c = x_center^2 - semi_axis^2.
+# For `a != 0`, i.e., `theta` different from the Mach angle `beta`, we divide by `a`
+# to obtain the normal form `r^2 + p * r + q = 0` with
+#   p = -2 * x_center * cos_theta / a,   q = c / a.
+# The p-q formula then gives the two roots
+#   r_(1,2) = -p / 2 +- sqrt((p / 2)^2 - q) = x_center * cos_theta / a +- sqrt(D) / |a|,
+# where
+#   D = a^2 * ((p / 2)^2 - q) = x_center^2 * cos_theta^2 - a * c
+#     = cos_theta^2 * semi_axis^2 + sin_theta^2 * cot(beta)^2 * c > 0,
+# since `c = (R + Delta) * (R + Delta + 2 * semi_axis) > 0`.
+# Which of the two roots is the shock depends on the sign of `a`:
+# - For `a > 0`, i.e., `theta < beta` (ray within the Mach cone), both roots are positive.
+#   The shock is the smaller root `r_shock = -p / 2 - sqrt((p / 2)^2 - q)`,
+#   while the larger one lies on the far branch. For `theta = 0`, we get
+#   `r_shock = x_center - semi_axis = R + Delta` and `x_center + semi_axis`.
+# - For `a < 0`, i.e., `theta > beta` (ray outside the Mach cone),
+#   we have `q < 0`, so the roots have opposite signs.
+#   The shock is the positive root `r_shock = -p / 2 + sqrt((p / 2)^2 - q)`,
+#   while the negative one points away from the flow.
+# In both cases, the other root is `r_other = (x_center * cos_theta + sqrt(D)) / a`.
+# Since the product of the two roots is `q` (Vieta), the shock radius can be written for
+# both signs of `a` as
+#   r_shock = q / r_other = (c / a) / ((x_center * cos_theta + sqrt(D)) / a)
+#           = c / (x_center * cos_theta + sqrt(D)).
+# In this form, `a` cancels.
+# It is thus also valid for `theta = beta`, where the equation is linear (`a = 0`) and its
+# solution `r = c / (2 * x_center * cos_theta)` is recovered since then
+# `sqrt(D) = x_center * cos_theta`.
+# Moreover, it avoids the division by the small `a` close to the Mach angle and the
+# cancellation in `x_center * cos_theta - sqrt(D)`, which the p-q formula suffers from.
 function radius_shock_billig(theta, mach)
-    standoff = sphere_radius() * 0.143f0 * exp(3.24f0 / mach^2) # `Delta`
-    radius_curvature = sphere_radius() * 1.143f0 * exp(0.54f0 / (mach - 1)^1.2f0) # `R_c`
+    R = sphere_radius()
+    standoff = R * 0.143f0 * exp(3.24f0 / mach^2) # `Delta`, eq. (2)
+    radius_curvature = R * 1.143f0 * exp(0.54f0 / (mach - 1)^1.2f0) # `R_c`, eq. (4)
     cot_beta_squared = mach^2 - 1 # `cot(beta)^2` for the Mach angle `beta = asin(1 / mach)`
 
-    B = radius_curvature * cot_beta_squared
-    A = sphere_radius() + standoff + B
-    c, s = cos(theta), sin(theta)
-    return (A^2 - B^2) / (A * c + sqrt(c^2 * B^2 + s^2 * cot_beta_squared * (A^2 - B^2)))
+    # Abbreviations from the derivation above
+    semi_axis = radius_curvature * cot_beta_squared
+    x_center = R + standoff + semi_axis
+    cos_theta, sin_theta = cos(theta), sin(theta)
+
+    # Constant coefficient of the quadratic equation. The leading coefficient `a` vanishes
+    # at the Mach angle, so we never divide by it, i.e., we do not form `p` and `q`
+    # explicitly, but only use `c = a * q`.
+    c = x_center^2 - semi_axis^2
+
+    # Discriminant `D = a^2 * ((p / 2)^2 - q)` in the form without cancellation
+    D = cos_theta^2 * semi_axis^2 + sin_theta^2 * cot_beta_squared * c
+
+    # Shock radius `r_shock = q / r_other` with the other root `r_other`, see above.
+    # The factors `1 / a` in numerator and denominator cancel.
+    return c / (x_center * cos_theta + sqrt(D))
 end
 
 # The sphere center is at the origin, and the freestream flows in +x direction, i.e.,
@@ -66,15 +128,18 @@ end
 # such that only a few cells lie in the freestream upstream of the shock.
 function mapping_sphere_front(xi, eta, zeta;
                               mach = 6, angle_max = deg2rad(60),
-                              fraction_shock_layer = 3 / 4, stretching = 1.2)
+                              fraction_shock_layer = 3 / 4, stretching = 1.5)
     # 1. Angular coordinates `(eta, zeta)` -> unit vector `direction` pointing from the
     #    sphere center into the flow. The stagnation line is the negative x-axis.
     #    We use an equiangular gnomonic projection as for cubed-sphere meshes: `eta` and
     #    `zeta` rotate the direction away from the stagnation line by up to `angle_max`
     #    in the x-y and x-z planes, respectively. The lateral boundaries `eta = +-1` and
-    #    `zeta = +-1` are thus planes through the sphere center, and the opening angle
-    #    of the domain is `angle_max` at their centers and
-    #    `atan(sqrt(2) * tan(angle_max))`, i.e., about 68 degrees, at the corners.
+    #    `zeta = +-1` are thus planes through the sphere center. The half-angle of the
+    #    domain, i.e., the angle between the stagnation line and the lateral boundaries,
+    #    is `angle_max` at the centers of the lateral boundaries (60 degrees by default)
+    #    and `atan(sqrt(2) * tan(angle_max))` in the diagonal directions
+    #    `|eta| = |zeta| = 1`, i.e., at the corners of the square cross section
+    #    (about 68 degrees by default).
     #    The sign of the y-component makes the mapping right-handed, i.e., it ensures
     #    a positive Jacobian.
     direction = SVector(-1, -tan(angle_max * eta), tan(angle_max * zeta))
@@ -82,9 +147,7 @@ function mapping_sphere_front(xi, eta, zeta;
 
     # 2. Angle `theta` between `direction` and the stagnation line, and estimated shock
     #    radius in this direction for the freestream Mach number `mach` from the
-    #    correlation of Billig (1967), see `radius_shock_billig` above. For `mach = 6`,
-    #    it ranges from `1.156 * sphere_radius()` on the stagnation line to about
-    #    `1.37 * sphere_radius()` at the corners of the domain.
+    #    correlation of Billig, see `radius_shock_billig` above.
     theta = acos(-direction[1])
     radius_shock = radius_shock_billig(theta, mach)
 
@@ -97,18 +160,14 @@ function mapping_sphere_front(xi, eta, zeta;
     #    `exp(stretching / n)` for `n` cells on the respective side.
     #    The sizes of the cells match at the shock if the outer surface (`xi = 1`) is
     #    located at `standoff / fraction_shock_layer` from the sphere, where `standoff`
-    #    is the local distance between the sphere and the estimated shock. With the
-    #    default `fraction_shock_layer = 3 / 4`, the outer surface thus encloses the
-    #    estimated shock with a margin of a third of the local standoff distance.
-    #    With 12 cells in radial direction, 3 of them lie upstream of the shock, and the
-    #    cells at the shock are about 1.8 times smaller than for uniform spacing in
-    #    the shock layer.
+    #    is the local distance between the sphere and the estimated shock.
     #    Since the shock position varies smoothly with `theta`, so does the clustering.
     standoff = radius_shock - sphere_radius()
-    xi_01 = (xi + 1) / 2 # transform `xi` in [-1, 1] to [0, 1]
+
+    xi_01 = (xi + 1) / 2
     # On both sides of the shock, `xi_from_shock` in [0, 1] is the distance from the
-    # estimated shock in the reference coordinate, normalized such that it is 0 at the
-    # shock and 1 at the sphere and the outer surface, respectively.
+    # estimated shock in the reference coordinate, rescaled such that it is 0 at the
+    # shock and 1 at the sphere or the outer surface, respectively.
     if xi_01 <= fraction_shock_layer
         # Shock layer: from the sphere to the shock
         xi_from_shock = (fraction_shock_layer - xi_01) / fraction_shock_layer
@@ -267,7 +326,8 @@ callbacks = CallbackSet(summary_callback,
                         save_solution)
 
 # At Mach 6, the internal energy is only a small fraction of the total energy.
-# Thus, small undershoots of the total energy at the shock can lead to inadmissible temperatures.
+# Thus, small undershoots of the total energy at the shock can lead to inadmissible temperatures
+# for the non-ideal equation of state, which is only valid for temperatures above 200 K.
 # We prevent this by limiting the internal energy relative to its value at the lower
 # temperature bound of the polynomial fit (200 K).
 # Note that for a thermally perfect gas, the internal energy is a strictly increasing (concave) function of temperature.
