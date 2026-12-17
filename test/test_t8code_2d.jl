@@ -2,6 +2,37 @@
     EXAMPLES_DIR = joinpath(examples_dir(), "t8code_2d_dgsem")
 end
 
+# Used by the 2D, 3D, and MPI test items of the `T8codeMesh`.
+@testsnippet T8codeBoundaryNames begin
+    # The test domain is a mesh of the square [-1, 1]^2 or the cube [-1, 1]^3. For each
+    # boundary face, find the side of the domain that the face lies on and check that the
+    # face has the name of this side. Return the number of faces with a wrong name.
+    # `side_names` lists the names of the sides in the order
+    # x = -1, x = +1, y = -1, y = +1 (, z = -1, z = +1).
+    # With MPI, each rank only checks its own faces.
+    function count_wrong_boundary_names(semi, side_names)
+        (; boundaries, elements) = semi.cache
+        n = Trixi.nnodes(semi.solver)
+        nwrong = 0
+        for boundary in 1:Trixi.nboundaries(boundaries)
+            # The nodes of the element that lie on the boundary face
+            node_ranges = map(boundaries.node_indices[boundary]) do index
+                index == NodeIndex.Begin ? (1:1) : index == NodeIndex.End ? (n:n) : (1:n)
+            end
+            element = boundaries.neighbor_ids[boundary]
+            face_nodes = view(elements.node_coordinates, :, node_ranges..., element)
+            midpoint = (vec(sum(face_nodes; dims = 2:ndims(face_nodes))) ./
+                        prod(length, node_ranges))
+            # The midpoint of the face is the mean of these nodes. Exactly one of its
+            # coordinates is -1 or +1, and this coordinate tells us the side.
+            d = argmax(abs.(midpoint))
+            expected_name = side_names[2 * d - (midpoint[d] < 0)]
+            nwrong += boundaries.name[boundary] != expected_name
+        end
+        return nwrong
+    end
+end
+
 @testitem "T8codeMesh2D: test load mesh from path" setup=[Setup, T8codeMesh2D] tags=[:t8code_part1] begin
     using Trixi: T8codeMesh
     mktempdir() do path
@@ -134,6 +165,36 @@ end
     @test adapt_family([-1, 0, 0, 0]) == (4, [0, 0, 0, 0])
     @test adapt_family([0, -1, -1, -1]) == (4, [0, 0, 0, 0])
     @test adapt_family([-1, -1, -1, 1]) == (7, [0, 0, 0, 1])
+end
+
+@testitem "T8codeMesh2D: elixir_advection_unstructured_flag.jl (Gmsh boundary names)" setup=[
+    Setup,
+    T8codeMesh2D,
+    T8codeBoundaryNames
+] tags=[:t8code_part1] begin
+    # The square [-1, 1]^2 with 4 x 4 quadrilaterals. Its sides are the physical groups
+    # "left", "right", "bottom", and "top" of the Gmsh file. Without the flag mapping, the
+    # sides stay at x = -1, x = 1, y = -1, and y = 1. With the advection velocity
+    # (0.2, -0.7) of the elixir, the inflow boundaries are "left" and "top".
+    # TODO: Insert the reference values after the first run.
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_advection_unstructured_flag.jl"),
+                        mesh_file=Trixi.download("https://media.githubusercontent.com/media/DLR-AMR/t8data/26728016e4cf414a17c9e2fd43ad2be5e2915c69/meshes/trixi/tests/square_boundary_names.msh",
+                                                 joinpath(examples_dir(),
+                                                          "t8code_2d_dgsem",
+                                                          "square_boundary_names.msh")),
+                        mapping_flag=nothing,
+                        boundary_conditions=(; left = boundary_condition,
+                                             top = boundary_condition,
+                                             right = boundary_condition_do_nothing,
+                                             bottom = boundary_condition_do_nothing),
+                        l2=[NaN],
+                        linf=[NaN])
+    # The boundary names are read from the physical groups of the Gmsh file.
+    @test sort(unique(semi.cache.boundaries.name)) == [:bottom, :left, :right, :top]
+    @test count_wrong_boundary_names(semi, (:left, :right, :bottom, :top)) == 0
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
 end
 
 @testitem "T8codeMesh2D: elixir_advection_basic.jl" setup=[Setup, T8codeMesh2D] tags=[:t8code_part1] begin

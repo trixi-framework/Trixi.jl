@@ -58,6 +58,34 @@ end
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
 end
 
+@testitem "T8codeMesh MPI 2D: elixir_advection_unstructured_flag.jl (Gmsh boundary names)" setup=[
+    Setup,
+    MPIT8codeMesh2D,
+    T8codeBoundaryNames
+] tags=[:mpi] begin
+    # Same as the serial test item in `test_t8code_2d.jl`.
+    # TODO: Insert the reference values of the serial test item after the first run.
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_advection_unstructured_flag.jl"),
+                        mesh_file=Trixi.download("https://media.githubusercontent.com/media/DLR-AMR/t8data/26728016e4cf414a17c9e2fd43ad2be5e2915c69/meshes/trixi/tests/square_boundary_names.msh",
+                                                 joinpath(examples_dir(),
+                                                          "t8code_2d_dgsem",
+                                                          "square_boundary_names.msh")),
+                        mapping_flag=nothing,
+                        boundary_conditions=(; left = boundary_condition,
+                                             top = boundary_condition,
+                                             right = boundary_condition_do_nothing,
+                                             bottom = boundary_condition_do_nothing),
+                        l2=[NaN],
+                        linf=[NaN])
+    # Each rank checks the names of its boundaries. Before the boundary names were
+    # indexed by the global tree id, the trees on ranks > 0 got the names of other trees.
+    @test count_wrong_boundary_names(semi, (:left, :right, :bottom, :top)) == 0
+
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+end
+
 @testitem "T8codeMesh MPI 2D: elixir_advection_amr_solution_independent.jl" setup=[
     Setup,
     MPIT8codeMesh2D
