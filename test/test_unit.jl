@@ -4619,6 +4619,97 @@ end
     @test_throws ArgumentError Trixi.get_approximation_type_from_string("Unknown")
 end
 
+@testitem "Unit: DGMultiMesh from t8code cmesh" setup=[Setup, UnitTests] tags=[:misc_part1] begin
+    using Trixi: t8_cmesh_new, t8_cmesh_new_hypercube, t8_geometry_linear_new,
+                 t8_cmesh_register_geometry, t8_cmesh_set_tree_class,
+                 t8_cmesh_set_tree_vertices, t8_cmesh_set_join, t8_cmesh_commit,
+                 t8_forest_new_uniform, t8_forest_unref, t8_scheme_new_default,
+                 T8_ECLASS_TRIANGLE, T8_ECLASS_QUAD, T8_ECLASS_TET, T8_ECLASS_HEX,
+                 T8_ECLASS_PRISM
+
+    function hypercube_cmesh(eclass)
+        cmesh_ref = Ref(t8_cmesh_new())
+        t8_cmesh_new_hypercube(cmesh_ref, eclass, Trixi.mpi_comm(), 0, 0, 0)
+        return cmesh_ref[]
+    end
+
+    # Unit square split into two triangles sharing the diagonal from (0, 0) to (1, 1).
+    # The first triangle is oriented counterclockwise, the second one clockwise.
+    function two_triangles_cmesh()
+        cmesh = t8_cmesh_new()
+        t8_cmesh_register_geometry(cmesh, t8_geometry_linear_new())
+        vertices = ([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0],
+                    [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0])
+        for (tree, tree_vertices) in enumerate(vertices)
+            t8_cmesh_set_tree_class(cmesh, tree - 1, T8_ECLASS_TRIANGLE)
+            t8_cmesh_set_tree_vertices(cmesh, tree - 1, tree_vertices, 3)
+        end
+        # The diagonal is face 1 (opposite to vertex 1) of both triangles
+        t8_cmesh_set_join(cmesh, 0, 1, 1, 1, 0)
+        t8_cmesh_commit(cmesh, Trixi.mpi_comm())
+        return cmesh
+    end
+
+    # The nodes computed by t8code must coincide with the vertex-mapped nodes
+    # for straight-sided elements, including elements with negative volume
+    function check_nodes(rd, cmesh, level)
+        forest = t8_forest_new_uniform(cmesh, t8_scheme_new_default(), level, 0,
+                                       Trixi.mpi_comm())
+        VXYZ, EToV, xyz = Trixi.t8code_forest_to_vertices_and_nodes(forest, rd)
+        t8_forest_unref(Ref(forest))
+        md = StartUpDG.MeshData(VXYZ, EToV, rd)
+        return all(map((x, y) -> isapprox(x, y; atol = 1.0e-13), xyz, md.xyz))
+    end
+
+    for level in 0:2
+        dg = DGMulti(polydeg = 3, element_type = Tri(),
+                     approximation_type = Polynomial(), surface_flux = flux_central)
+        @test check_nodes(dg.basis, two_triangles_cmesh(), level)
+
+        mesh = DGMultiMesh(dg, two_triangles_cmesh(); initial_refinement_level = level,
+                           is_on_boundary = (; bottom = x -> x[2] < 1.0e-12,
+                                             rest = x -> x[2] >= 1.0e-12))
+        md = mesh.md
+        @test mesh isa DGMultiMesh{2, Trixi.Affine}
+        @test md.num_elements == 2 * 4^level
+        @test all(md.J .> 0)
+        @test sum(md.wJq) ≈ 1
+        @test all(map((xf, xf_P) -> isapprox(xf, xf_P; atol = 1.0e-13),
+                      md.xyzf, map(xf -> xf[md.mapP], md.xyzf)))
+        # only the outer edges are boundary faces, i.e., the diagonal is an interior face
+        @test length(mesh.boundary_faces.bottom) == 2^level
+        @test length(mesh.boundary_faces.rest) == 3 * 2^level
+    end
+
+    for (element_type, eclass) in ((Tri(), T8_ECLASS_TRIANGLE), (Quad(), T8_ECLASS_QUAD),
+                                   (Tet(), T8_ECLASS_TET), (Hex(), T8_ECLASS_HEX),
+                                   (Wedge(), T8_ECLASS_PRISM))
+        dg = DGMulti(polydeg = 2, element_type = element_type,
+                     approximation_type = Polynomial(), surface_flux = flux_central)
+        @test check_nodes(dg.basis, hypercube_cmesh(eclass), 1)
+
+        # Tagging boundaries is not yet supported for `Wedge` elements
+        is_on_boundary = element_type isa Wedge ? nothing :
+                         (; left = x -> x[1] < 1.0e-12, rest = x -> x[1] >= 1.0e-12)
+        mesh = DGMultiMesh(dg, hypercube_cmesh(eclass); initial_refinement_level = 1,
+                           is_on_boundary)
+        md = mesh.md
+        @test all(md.J .> 0)
+        @test sum(md.wJq) ≈ 1
+        element_type isa Wedge && continue
+
+        # all nodes of faces tagged as `left` are located at x = 0
+        num_faces = StartUpDG.num_faces(element_type)
+        num_nodes_per_face = div(dg.basis.Nfq, num_faces)
+        for f in mesh.boundary_faces.left
+            element = div(f - 1, num_faces) + 1
+            face = (f - 1) % num_faces + 1
+            face_nodes = ((face - 1) * num_nodes_per_face + 1):(face * num_nodes_per_face)
+            @test all(abs.(md.xf[face_nodes, element]) .< 1.0e-12)
+        end
+    end
+end
+
 @testitem "Unit: is_github_url" setup=[Setup, UnitTests] tags=[:misc_part1] begin
     # The `GITHUB_TOKEN` used by `Trixi.download` must only be sent to GitHub
     @test Trixi.is_github_url("https://github.com/trixi-framework/Trixi.jl")
