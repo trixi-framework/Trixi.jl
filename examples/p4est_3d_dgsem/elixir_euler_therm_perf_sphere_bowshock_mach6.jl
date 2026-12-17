@@ -1,8 +1,12 @@
 using OrdinaryDiffEqSSPRK
 using Trixi
+using LinearAlgebra: norm
 
 ###############################################################################
 # Geometry & boundary conditions
+
+# Radius `R` of the sphere [m], used by the shock-shape correlation and the mesh mapping below
+sphere_radius() = 0.5
 
 # Hypersonic flow of air past a sphere at Mach 6 and 40 km altitude. 
 # This is the 3D counterpart of `p4est_2d_dgsem/elixir_euler_therm_perf_cylinder_bowshock_mach6.jl`.
@@ -15,17 +19,17 @@ using Trixi
 # The mesh is a single block covering the front part of the sphere,
 # i.e., a cone of about 60 degrees around the stagnation line.
 #
-# The shape of the shock is estimated with the correlation of
+# The shape of the shock is estimated with the correlations discussed in
 # - F. S. Billig (1967)
 #   Shock-wave shapes around spherical- and cylindrical-nosed bodies.
 #   Journal of Spacecraft and Rockets, 4(6), 822-823.
 #   [DOI: 10.2514/3.28969](https://doi.org/10.2514/3.28969)
-# For a sphere of radius `R` and freestream Mach number `M`, this correlation gives the
+# For a sphere of radius `R` and freestream Mach number `M`, eq. (2) gives the
 # shock standoff distance `Delta` on the stagnation line
 #   Delta / R = 0.143 * exp(3.24 / M^2)
-# and the radius of curvature `R_c` of the shock at its vertex as
+# and the radius of curvature `R_c` of the shock at its vertex, eq. (4), as
 #   R_c / R   = 1.143 * exp(0.54 / (M - 1)^1.2),
-# and the shock shape as the hyperbola
+# and the shock shape as the hyperbola (see eq. (1))
 #   x = R + Delta - R_c * cot(beta)^2 * (sqrt(1 + y^2 * tan(beta)^2 / R_c^2) - 1),
 # which approaches the Mach angle `beta = asin(1 / M)` far from the sphere.
 # Here, `x` is the distance upstream of the sphere center along the stagnation line,
@@ -35,15 +39,34 @@ using Trixi
 # The flow enters through the outer surface and leaves the domain supersonically
 # through the four lateral boundaries.
 #
+# Distance of the bow shock from the sphere center in the direction with angle `theta`
+# to the stagnation line, according to the correlation of Billig.
+# A ray `x = r * cos(theta)`, `y = r * sin(theta)` intersects the hyperbola where
+#   (A - r * cos(theta))^2 = B^2 + (r * sin(theta))^2 * cot(beta)^2
+# with `B = R_c * cot(beta)^2` and `A = R + Delta + B`. This yields the quadratic equation
+#   (cos(theta)^2 - sin(theta)^2 * cot(beta)^2) * r^2 - 2 * A * cos(theta) * r + A^2 - B^2 = 0,
+# whose relevant (smaller) root is written such that it is also well-defined if the
+# coefficient of `r^2` vanishes. For `theta = 0`, it yields `r = R + Delta`.
+function radius_shock_billig(theta, mach)
+    standoff = sphere_radius() * 0.143f0 * exp(3.24f0 / mach^2) # `Delta`
+    radius_curvature = sphere_radius() * 1.143f0 * exp(0.54f0 / (mach - 1)^1.2f0) # `R_c`
+    cot_beta_squared = mach^2 - 1 # `cot(beta)^2` for the Mach angle `beta = asin(1 / mach)`
+
+    B = radius_curvature * cot_beta_squared
+    A = sphere_radius() + standoff + B
+    c, s = cos(theta), sin(theta)
+    return (A^2 - B^2) / (A * c + sqrt(c^2 * B^2 + s^2 * cot_beta_squared * (A^2 - B^2)))
+end
+
 # The sphere center is at the origin, and the freestream flows in +x direction, i.e.,
 # the domain lies upstream of the sphere at x < 0. The mapping from the reference
 # coordinates `(xi, eta, zeta)` in [-1, 1]^3 to the physical coordinates consists of
 # the three steps described in the function below.
 # In the radial direction, the cells are clustered around the estimated shock position,
 # such that only a few cells lie in the freestream upstream of the shock.
-function mapping_sphere_front(xi, eta, zeta, sphere_radius;
-                              angle_max = deg2rad(60), fraction_shock_layer = 3 / 4,
-                              stretching = 1.2)
+function mapping_sphere_front(xi, eta, zeta;
+                              mach = 6, angle_max = deg2rad(60),
+                              fraction_shock_layer = 3 / 4, stretching = 1.2)
     # 1. Angular coordinates `(eta, zeta)` -> unit vector `direction` pointing from the
     #    sphere center into the flow. The stagnation line is the negative x-axis.
     #    We use an equiangular gnomonic projection as for cubed-sphere meshes: `eta` and
@@ -55,15 +78,15 @@ function mapping_sphere_front(xi, eta, zeta, sphere_radius;
     #    The sign of the y-component makes the mapping right-handed, i.e., it ensures
     #    a positive Jacobian.
     direction = SVector(-1, -tan(angle_max * eta), tan(angle_max * zeta))
-    direction = direction / sqrt(sum(abs2, direction))
+    direction = direction / norm(direction)
 
     # 2. Angle `theta` between `direction` and the stagnation line, and estimated shock
-    #    radius in this direction. The polynomial `1.16 + 0.05 * theta^2 + 0.07 * theta^4`
-    #    (in units of `sphere_radius`) fits the correlation of Billig (1967) for Mach 6
-    #    within `0.002 * sphere_radius` for `theta` up to 70 degrees. In particular, the
-    #    shock standoff distance on the stagnation line is about `0.16 * sphere_radius`.
+    #    radius in this direction for the freestream Mach number `mach` from the
+    #    correlation of Billig (1967), see `radius_shock_billig` above. For `mach = 6`,
+    #    it ranges from `1.156 * sphere_radius()` on the stagnation line to about
+    #    `1.37 * sphere_radius()` at the corners of the domain.
     theta = acos(-direction[1])
-    radius_shock = sphere_radius * (1.16f0 + 0.05f0 * theta^2 + 0.07f0 * theta^4)
+    radius_shock = radius_shock_billig(theta, mach)
 
     # 3. Radial coordinate `xi` -> distance from the sphere center. The fraction
     #    `fraction_shock_layer` of the cells in radial direction lies in the shock layer
@@ -81,19 +104,24 @@ function mapping_sphere_front(xi, eta, zeta, sphere_radius;
     #    cells at the shock are about 1.8 times smaller than for uniform spacing in
     #    the shock layer.
     #    Since the shock position varies smoothly with `theta`, so does the clustering.
-    standoff = radius_shock - sphere_radius
+    standoff = radius_shock - sphere_radius()
     xi_01 = (xi + 1) / 2 # transform `xi` in [-1, 1] to [0, 1]
+    # On both sides of the shock, `xi_from_shock` in [0, 1] is the distance from the
+    # estimated shock in the reference coordinate, normalized such that it is 0 at the
+    # shock and 1 at the sphere and the outer surface, respectively.
     if xi_01 <= fraction_shock_layer
         # Shock layer: from the sphere to the shock
-        t = (fraction_shock_layer - xi_01) / fraction_shock_layer
-        distance = standoff * (1 - expm1(stretching * t) / expm1(stretching))
+        xi_from_shock = (fraction_shock_layer - xi_01) / fraction_shock_layer
+        distance = standoff *
+                   (1 - expm1(stretching * xi_from_shock) / expm1(stretching))
     else
         # Upstream of the shock: from the shock to the outer surface
-        t = (xi_01 - fraction_shock_layer) / (1 - fraction_shock_layer)
+        xi_from_shock = (xi_01 - fraction_shock_layer) / (1 - fraction_shock_layer)
         margin = standoff * (1 - fraction_shock_layer) / fraction_shock_layer
-        distance = standoff + margin * expm1(stretching * t) / expm1(stretching)
+        distance = standoff +
+                   margin * expm1(stretching * xi_from_shock) / expm1(stretching)
     end
-    radius = sphere_radius + distance
+    radius = sphere_radius() + distance
 
     return radius * direction
 end
@@ -164,13 +192,11 @@ volume_integral = VolumeIntegralShockCapturingHG(shock_indicator;
 solver = DGSEM(polydeg = polydeg, surface_flux = surface_flux,
                volume_integral = volume_integral)
 
-sphere_radius = 0.5 # [m]
 # More cells in the radial direction (from the sphere to the outer surface) than in
 # the angular directions to resolve the bow shock and the shock layer
 trees_per_dimension = (12, 8, 8)
 mesh = P4estMesh(trees_per_dimension, polydeg = polydeg,
-                 mapping = (xi, eta, zeta) -> mapping_sphere_front(xi, eta, zeta,
-                                                                   sphere_radius),
+                 mapping = mapping_sphere_front,
                  periodicity = false)
 
 semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition_mach6_flow, solver;
