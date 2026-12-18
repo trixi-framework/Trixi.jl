@@ -117,7 +117,7 @@ end
     @test_throws "boundary names :Bottom, :Top, :Left, and :Right" Trixi.init_interfaces(mesh_periodic,
                                                                                          elements)
 
-    # Periodic boundary surfaces must form matching pairs. The neighbour information
+    # Periodic boundary surfaces must form matching pairs. The neighbor information
     # describes a single element whose four sides are boundary surfaces.
     edge_information = [0 0 0 0; 0 0 0 0; 1 1 1 1; 0 0 0 0; 1 2 3 4; 0 0 0 0]
     interfaces = Trixi.UnstructuredInterfaceContainer2D{Float64}(2, 4, 3)

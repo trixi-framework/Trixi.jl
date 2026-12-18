@@ -69,7 +69,7 @@ for human readability.
 #### Changed
 - A periodic `UnstructuredMesh2D` now stores each periodic connection as a single
   interface instead of two. Previously, two interfaces wrote the surface fluxes of the
-  same element sides, which made multithreaded runs nondeterministic at round-off level.
+  same element sides, which made multithreaded runs nondeterministic at round-off level ([#3541]).
 - The time derivative `du` and the gradients of parabolic terms are no longer reset to
   zero in a separate loop over all elements (except for `DGMulti` solvers). Instead,
   the volume terms reset them element by element, which avoids an additional pass over
