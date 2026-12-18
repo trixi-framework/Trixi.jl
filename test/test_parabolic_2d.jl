@@ -1572,7 +1572,7 @@ end
     Setup,
     Parabolic2D
 ] tags=[:parabolic_part1] begin
-    using LinearAlgebra: dot
+    using LinearAlgebra: dot, norm
 
     # The parabolic terms must vanish for a linear solution with the corresponding
     # nonzero fluxes in outward normal direction prescribed at the boundaries. Since the
@@ -1671,6 +1671,48 @@ end
                                 boundary_conditions_neumann,
                                 BoundaryConditionDirichlet(initial_condition_linear)) <
           1.0e-9
+
+    # Robin-type boundary conditions prescribing the state-dependent outward normal flux
+    # `diffusivity * du/dn = diffusivity * du_exact/dn - alpha * (u - u_exact)` with the
+    # linear solution `u_exact`. They require the solution `u_inner` at the boundary node
+    # in the `Divergence` stage. The parabolic terms vanish only if the solution at the
+    # correct boundary node is passed (interpolated to the boundary for Gauss-Legendre
+    # bases).
+    function boundary_condition_robin(flux_inner, u_inner, normal_direction, x, t,
+                                      operator_type::Trixi.Gradient, equations_parabolic)
+        return u_inner
+    end
+    function boundary_condition_robin(flux_inner, u_inner, normal_direction, x, t,
+                                      operator_type::Trixi.Divergence, equations_parabolic)
+        alpha = 5
+        u_exact = initial_condition_linear(x, t, equations_parabolic)
+        # `normal_direction` need not be a unit vector, see `BoundaryConditionNeumann`
+        return (SVector(diffusivity * dot(SVector(2, 3), normal_direction)) -
+                alpha * (u_inner - u_exact) * norm(normal_direction))
+    end
+    boundary_conditions_robin = map(_ -> boundary_condition_robin,
+                                    boundary_conditions_neumann)
+    @test max_abs_rhs_parabolic(mesh_dgmulti, solver_dgmulti, equations,
+                                equations_parabolic, initial_condition_linear,
+                                boundary_conditions_robin,
+                                BoundaryConditionDirichlet(initial_condition_linear)) <
+          1.0e-9
+    boundary_conditions_robin = (; x_neg = boundary_condition_robin,
+                                 x_pos = boundary_condition_robin,
+                                 y_neg = boundary_condition_robin,
+                                 y_pos = boundary_condition_robin)
+    @test max_abs_rhs_parabolic(mesh_p4est, solver_p4est, equations,
+                                equations_parabolic, initial_condition_linear,
+                                boundary_conditions_robin,
+                                BoundaryConditionDirichlet(initial_condition_linear)) <
+          1.0e-9
+    for solver_tree in solvers_tree
+        @test max_abs_rhs_parabolic(mesh_tree, solver_tree, equations,
+                                    equations_parabolic, initial_condition_linear,
+                                    boundary_conditions_robin,
+                                    BoundaryConditionDirichlet(initial_condition_linear)) <
+              1.0e-9
+    end
 
     # Fluid at rest with constant density and linear temperature; adiabatic walls
     # prescribing the outward normal heat flux `kappa * dT/dn`
