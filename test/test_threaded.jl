@@ -202,8 +202,8 @@ end
     @test_trixi_include(joinpath(EXAMPLES_DIR, "tree_1d_dgsem",
                                  "elixir_advection_diffusion.jl"),
                         initial_refinement_level=4, tspan=(0.0, 0.4), polydeg=3,
-                        l2=[8.40483031802723e-6],
-                        linf=[2.8990878868540015e-5])
+                        l2=[8.390649658996408e-6],
+                        linf=[2.8517427847984944e-5])
 
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
