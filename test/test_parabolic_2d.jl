@@ -1773,12 +1773,12 @@ end
     @test Trixi.get_boundary_element(semi.cache.boundaries, 1) == 1
 end
 
-@testitem "Parabolic2D: P4estMesh2D: elixir_advection_diffusion_robin.jl" setup=[
+@testitem "Parabolic2D: P4estMesh2D: elixir_advection_diffusion_robin_bc.jl" setup=[
     Setup,
     Parabolic2D
 ] tags=[:parabolic_part1] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR, "p4est_2d_dgsem",
-                                 "elixir_advection_diffusion_robin.jl"),
+                                 "elixir_advection_diffusion_robin_bc.jl"),
                         l2=[507.2375026850025],
                         linf=[623.021223393797])
     # Ensure that we do not have excessive memory allocations
