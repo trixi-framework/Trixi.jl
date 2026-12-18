@@ -1051,10 +1051,12 @@ end
 
     # Robin-type boundary conditions prescribing the state-dependent outward normal flux
     # `diffusivity * du/dn = diffusivity * du_exact/dn - alpha * (u - u_exact)` with the
-    # linear solution `u_exact`. They require the solution `u_inner` at the boundary node
-    # in the `Divergence` stage. The parabolic terms vanish only if the solution at the
-    # correct boundary node is passed (interpolated to the boundary for Gauss-Legendre
-    # bases).
+    # linear solution `u_exact`, based on `boundary_condition_normal` above. They require
+    # the solution `u_inner` at the boundary node in the `Divergence` stage. The parabolic
+    # terms vanish only if the solution at the correct boundary node is passed
+    # (interpolated to the boundary for Gauss-Legendre bases). The `Gradient` stage does
+    # not use `boundary_condition_normal`, which checks the outward normal only for the
+    # domain of the `TreeMesh`.
     function boundary_condition_robin(flux_inner, u_inner, normal_direction, x, t,
                                       operator_type::Trixi.Gradient, equations_parabolic)
         return u_inner
@@ -1063,8 +1065,8 @@ end
                                       operator_type::Trixi.Divergence, equations_parabolic)
         alpha = 5
         u_exact = initial_condition_linear(x, t, equations_parabolic)
-        # `normal_direction` need not be a unit vector, see `BoundaryConditionNeumann`
-        return (SVector(diffusivity * dot(SVector(2, 3, -1), normal_direction)) -
+        return (boundary_condition_normal(flux_inner, u_inner, normal_direction, x, t,
+                                          operator_type, equations_parabolic) -
                 alpha * (u_inner - u_exact) * norm(normal_direction))
     end
     boundary_conditions_robin = map(_ -> boundary_condition_robin,
