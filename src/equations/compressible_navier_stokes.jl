@@ -161,9 +161,7 @@ It is converted by [`trixi_adapt`](@ref) together with the semidiscretization.
 !!! note
     The wall temperature is required in the divergence of the parabolic fluxes. Currently,
     this boundary condition is only implemented for [`CompressibleNavierStokesDiffusion2D`](@ref)
-    and [`CompressibleNavierStokesDiffusion3D`](@ref) on [`P4estMesh`](@ref)es and on [`DGMultiMesh`](@ref)es.
-    It is not supported on the [`TreeMesh`](@ref), where the parabolic boundary conditions receive the
-    normal vector in positive coordinate direction instead of the outward normal vector.
+    and [`CompressibleNavierStokesDiffusion3D`](@ref).
 
 ## References
 See Chapter 3 and in particular equations (3.12) to (3.14) in
