@@ -9,17 +9,17 @@ using LinearAlgebra: norm, dot
 # Heat transport in air parameters
 k() = 0.026 # [W / (m K)]; thermal conductivity
 density() = 1.2 # [kg / m^3]
-heat_capacity() = 1005.0 # specific heat capacity c_p in [J / (kg K)]
-volumetric_heat_capacity() = density() * heat_capacity() # [J / (m^3 K)]
-alpha() = k() / volumetric_heat_capacity() # [m^2 / s]; thermal diffusivity
+cp() = 1005.0 # [J / (kg K)]; specific heat capacity 
+cp_vol() = density() * cp() # [J / (m^3 K)]; volumetric heat capacity
+alpha() = k() / cp_vol() # [m^2 / s]; thermal diffusivity
 
 advection_velocity() = (1.0, 0.5) # [m / s]
 equations = LinearScalarAdvectionEquation2D(advection_velocity())
 equations_parabolic = LaplaceDiffusion2D(alpha(), equations)
 
 half_width() = 1.0 # [m]
-reference_temperature() = 293.15 # [K]
-temperature_amplitude() = 10.0 # [K]
+temp_inf() = 293.15 # [K]
+temp_ampl() = 10.0 # [K]
 
 # A decaying sine mode on top of the reference temperature.
 # This is an analytical solution of the linear advection-diffusion equation.
@@ -29,8 +29,8 @@ function initial_condition_decaying_sine(x, t, equations)
     x_trans = (x[1] - a1 * t) / L
     y_trans = (x[2] - a2 * t) / L
     damping = exp(-2 * alpha() * (pi / L)^2 * t)
-    return SVector(reference_temperature() +
-                   temperature_amplitude() * damping * sinpi(x_trans) * sinpi(y_trans))
+    return SVector(temp_inf() +
+                   temp_ampl() * damping * sinpi(x_trans) * sinpi(y_trans))
 end
 initial_condition = initial_condition_decaying_sine
 
@@ -41,13 +41,13 @@ function gradient_decaying_sine(x, t)
     x_trans = (x[1] - a1 * t) / L
     y_trans = (x[2] - a2 * t) / L
     damping = exp(-2 * alpha() * (pi / L)^2 * t)
-    factor = temperature_amplitude() * damping * pi / L
+    factor = temp_ampl() * damping * pi / L
     return SVector(factor * cospi(x_trans) * sinpi(y_trans),
                    factor * sinpi(x_trans) * cospi(y_trans))
 end
 
 # Robin boundary condition `k * dT/dn + h * T = g` with the outward unit normal vector `n`
-# and the heat transfer coefficient `h`. 
+# and the heat transfer coefficient `h`.
 # With `g = h * T_ambient`, this is Newton's law of cooling
 # `-k * dT/dn = h * (T - T_ambient)`.
 # Here, the data `g` is computed from the exact solution such that the errors can be
@@ -80,10 +80,9 @@ function boundary_condition_robin(flux_inner, u_inner, normal_direction::Abstrac
     T_exact = initial_condition_decaying_sine(x, t, equations_parabolic)
     g = k() * dot(gradient, normal) + h * T_exact[1]
 
-    # Prescribed normal flux
+    # Prescribe normal flux according to the (BC) flux of the Diffusion operator at divergence step:
     # `alpha * dT/dn = (g - h * T) / (rho * c_p)`
-    #          dT/dn = (g - h * T) / (rho * c_p * alpha)`
-    return SVector((g - h * u_inner[1]) / volumetric_heat_capacity() * norm_)
+    return SVector((g - h * u_inner[1]) / cp_vol() * norm_)
 end
 
 boundary_conditions = (; x_neg = BoundaryConditionDirichlet(initial_condition),
@@ -119,7 +118,7 @@ semi = SemidiscretizationHyperbolicParabolic(mesh, (equations, equations_parabol
 ###############################################################################
 # ODE solvers, callbacks etc.
 
-tspan = (0.0, 0.5) # s
+tspan = (0.0, 0.0) # s
 ode = semidiscretize(semi, tspan)
 
 summary_callback = SummaryCallback()
