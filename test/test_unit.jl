@@ -3033,9 +3033,11 @@ end
         fm_normal, fp_normal = splitting(u_ll, normal_direction, equations)
         @test fm ≈ fm_normal
         @test fp ≈ fp_normal
+        # As for the other splittings, the dissipation is not scaled by the length of the
+        # `normal_direction`
         fm_normal, fp_normal = splitting(u_ll, 2 * normal_direction, equations)
-        @test 2 * fm ≈ fm_normal
-        @test 2 * fp ≈ fp_normal
+        @test fm_normal + fp_normal ≈ 2 * (fm + fp)
+        @test fp_normal - fm_normal ≈ fp - fm
     end
 
     # No dissipation is added to the mean values of the acoustic perturbation equations
@@ -4183,7 +4185,10 @@ end
                u_values = [prim2cons(SVector(1.0, 0.3, -0.2, 2.0), equations),
                    prim2cons(SVector(0.5, -0.7, 0.4, 0.4), equations),
                    prim2cons(SVector(1.7, 1.2, 0.9, 1.1), equations)],
-               fluxes = euler_fluxes))
+               fluxes = [euler_fluxes; FluxUpwind(splitting_lax_friedrichs);
+                         FluxUpwind(splitting_vanleer_haenel);
+                         FluxUpwind(splitting_drikakis_tsangaris);
+                         FluxUpwind(SplittingGlobalLaxFriedrichs(3.0))]))
 
         equations = CompressibleEulerEquations3D(1.4)
         push!(test_cases,

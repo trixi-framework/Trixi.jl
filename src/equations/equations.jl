@@ -410,7 +410,9 @@ end
 
 Similar to `BoundaryConditionDirichlet`, but creates a Neumann boundary condition for parabolic
 equations that uses the function `boundary_normal_flux_function` to specify the values of the normal
-flux at the boundary.
+flux at the boundary, i.e., the parabolic flux in outward normal direction (e.g.,
+`diffusivity * dot(grad(u), n)` with the outward unit normal vector `n` for
+[`LaplaceDiffusion2D`](@ref)).
 The passed boundary value function will be called with the same arguments as an initial condition function is called, i.e., as
 ```julia
 boundary_normal_flux_function(x, t, equations)

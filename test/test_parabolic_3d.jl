@@ -978,16 +978,19 @@ end
     @test max_abs_rhs_parabolic(semi, ode) < 1.0e-9
 end
 
-@testitem "Parabolic3D: P4estMesh3D/TreeMesh3D: Neumann, adiabatic, and radiative wall BCs (linear solution)" setup=[
+@testitem "Parabolic3D: TreeMesh3D/P4estMesh3D: Neumann, adiabatic, and radiative wall BCs (linear solution)" setup=[
     Setup,
     Parabolic3D
 ] tags=[:parabolic_part3] begin
+    using LinearAlgebra: dot
+
     # The parabolic terms must vanish for a linear solution with the corresponding
-    # nonzero normal fluxes prescribed at the boundaries. Since the surface Jacobians
-    # are not one, this checks that the prescribed normal fluxes are scaled correctly.
-    function max_abs_rhs_parabolic(mesh, solver, equations, equations_parabolic,
-                                   initial_condition, boundary_conditions_parabolic,
-                                   boundary_condition_hyperbolic)
+    # nonzero fluxes in outward normal direction prescribed at the boundaries. Since the
+    # surface Jacobians of the `P4estMesh` are not one, this also checks that the
+    # prescribed normal fluxes are scaled correctly.
+    function rhs_parabolic(mesh, solver, equations, equations_parabolic,
+                           initial_condition, boundary_conditions_parabolic,
+                           boundary_condition_hyperbolic)
         boundary_conditions = map(_ -> boundary_condition_hyperbolic,
                                   boundary_conditions_parabolic)
         semi = SemidiscretizationHyperbolicParabolic(mesh, (equations, equations_parabolic),
@@ -997,11 +1000,14 @@ end
         u_ode = Trixi.compute_coefficients(0.0, semi)
         du_ode = similar(u_ode)
         Trixi.rhs_parabolic!(du_ode, u_ode, semi, 0.0)
-        return maximum(abs, du_ode)
+        return du_ode
     end
+    max_abs_rhs_parabolic(args...) = maximum(abs, rhs_parabolic(args...))
 
     mesh = P4estMesh((2, 3, 2), polydeg = 3, coordinates_min = (-1.0, 0.0, 0.0),
                      coordinates_max = (0.0, 0.5, 2.0), periodicity = false)
+    mesh_tree = TreeMesh((-1.0, -0.5, 0.0), (0.0, 0.5, 1.0), initial_refinement_level = 1,
+                         periodicity = false)
     solver = DGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs)
 
     # Neumann BCs prescribing the outward normal flux of `diffusivity * grad(u)`
@@ -1021,13 +1027,36 @@ end
                                 BoundaryConditionDirichlet(initial_condition_linear)) <
           1.0e-9
 
+    # The same boundary condition can be used at all boundaries if the flux is computed
+    # from the outward normal direction. The gradient variables are set to `NaN` if the
+    # normal direction points into the domain.
+    function boundary_condition_normal(flux_inner, u_inner, normal_direction, x, t,
+                                       operator_type::Trixi.Gradient, equations_parabolic)
+        is_outward = dot(normal_direction, x - SVector(-0.5, 0.0, 0.5)) > 0
+        return is_outward ? u_inner : NaN * u_inner
+    end
+    function boundary_condition_normal(flux_inner, u_inner, normal_direction, x, t,
+                                       operator_type::Trixi.Divergence, equations_parabolic)
+        return SVector(diffusivity * dot(SVector(2, 3, -1), normal_direction))
+    end
+    boundary_conditions_normal = map(_ -> boundary_condition_normal,
+                                     boundary_conditions_neumann)
+    for boundary_conditions_parabolic in (boundary_conditions_neumann,
+                                          boundary_conditions_normal)
+        @test max_abs_rhs_parabolic(mesh_tree, solver, equations, equations_parabolic,
+                                    initial_condition_linear, boundary_conditions_parabolic,
+                                    BoundaryConditionDirichlet(initial_condition_linear)) <
+              1.0e-9
+    end
+
     # Fluid at rest with constant density and linear temperature; adiabatic walls
     # prescribing the outward normal heat flux `kappa * dT/dn`
     equations = CompressibleEulerEquations3D(1.4)
-    equations_parabolic = CompressibleNavierStokesDiffusion3D(equations, mu = 0.01,
+    mu = 0.01
+    equations_parabolic = CompressibleNavierStokesDiffusion3D(equations; mu,
                                                               Prandtl = 0.72)
     (; R) = equations_parabolic
-    kappa = 1.4 * 0.01 * R / ((1.4 - 1) * 0.72)
+    kappa = 1.4 * mu * R / ((1.4 - 1) * 0.72)
     temperature(x) = 2 + 0.3 * x[1] - 0.2 * x[2] + 0.1 * x[3]
     function initial_condition_rest(x, t, equations)
         return prim2cons(SVector(1, 0, 0, 0, R * temperature(x)), equations)
@@ -1047,6 +1076,26 @@ end
                                     initial_condition_rest, boundary_conditions_parabolic,
                                     boundary_condition_slip_wall) < 1.0e-9
     end
+
+    # Moving adiabatic walls: The viscous stresses of the linear velocity are constant,
+    # so only the viscous dissipation
+    # `tau_12 * dv1/dy + tau_23 * dv2/dz + tau_13 * dv3/dx` remains.
+    velocity(x) = SVector(0.5 + 0.4 * x[2], -0.1 + 0.2 * x[3], 0.3 + 0.1 * x[1])
+    function initial_condition_moving(x, t, equations)
+        return prim2cons(SVector(1, velocity(x)..., R * temperature(x)), equations)
+    end
+    velocity_bc = NoSlip((x, t, equations) -> velocity(x))
+    boundary_conditions_parabolic = (; x_neg = wall(velocity_bc, -0.3 * kappa),
+                                     x_pos = wall(velocity_bc, 0.3 * kappa),
+                                     y_neg = wall(velocity_bc, 0.2 * kappa),
+                                     y_pos = wall(velocity_bc, -0.2 * kappa),
+                                     z_neg = wall(velocity_bc, -0.1 * kappa),
+                                     z_pos = wall(velocity_bc, 0.1 * kappa))
+    du_ode = rhs_parabolic(mesh_tree, solver, equations, equations_parabolic,
+                           initial_condition_moving, boundary_conditions_parabolic,
+                           boundary_condition_slip_wall)
+    du = reshape(du_ode, nvariables(equations), :)
+    @test maximum(abs, du .- SVector(0, 0, 0, 0, mu * (0.4^2 + 0.2^2 + 0.1^2))) < 1.0e-9
 
     # Fluid at rest with a linear temperature in x-direction and radiative-adiabatic
     # walls at x = -1 and x = 0. The far-field temperatures are chosen such that the
@@ -1081,26 +1130,27 @@ end
                                 initial_condition_rest_x, boundary_conditions_parabolic,
                                 boundary_condition_slip_wall) < 1.0e-9
 
-    # On the `TreeMesh`, the parabolic boundary conditions receive the normal vector in
-    # positive coordinate direction instead of the outward normal vector. Thus, the
-    # radiative-adiabatic wall is only tested at the boundaries in positive coordinate
-    # directions, where both coincide, with an isothermal wall at the opposite boundary.
+    # On the `TreeMesh`, the radiative-adiabatic walls are tested for all orientations.
     # This checks that the solution at the correct boundary node is passed as `u_inner`
-    # in the `Divergence` stage for all orientations.
-    mesh_tree = TreeMesh((-1.0, -1.0, -1.0), (0.0, 0.0, 0.0), initial_refinement_level = 1,
-                         periodicity = false)
+    # in the `Divergence` stage.
     for orientation in 1:3
         temperature_linear(x) = 2 + 0.3 * x[orientation]
         function initial_condition_rest_linear(x, t, equations)
             return prim2cons(SVector(1, 0, 0, 0, R * temperature_linear(x)), equations)
         end
-        wall_isothermal = BoundaryConditionNavierStokesWall(velocity_bc_noslip,
-                                                            Isothermal((x, t, equations) -> temperature_linear(x)))
-        # The temperature at the boundary in positive coordinate direction is 2
-        wall_radiative = radiative_wall(2.0, 0.3 * kappa)
-        walls = ntuple(direction -> direction == 2 * orientation - 1 ? wall_isothermal :
-                                    direction == 2 * orientation ? wall_radiative :
-                                    wall_noslip, 6)
+        # Boundaries of the domain [-1, 0] x [-0.5, 0.5] x [0, 1] in the direction
+        # `orientation`
+        x_min = SVector(-1.0, -0.5, 0.0)
+        x_max = SVector(0.0, 0.5, 1.0)
+        walls = ntuple(6) do direction
+            if direction == 2 * orientation - 1
+                return radiative_wall(temperature_linear(x_min), -0.3 * kappa)
+            elseif direction == 2 * orientation
+                return radiative_wall(temperature_linear(x_max), 0.3 * kappa)
+            else
+                return wall_noslip
+            end
+        end
         boundary_conditions_parabolic = NamedTuple{(:x_neg, :x_pos, :y_neg, :y_pos,
                                                     :z_neg, :z_pos)}(walls)
         @test max_abs_rhs_parabolic(mesh_tree, solver, equations, equations_parabolic,
