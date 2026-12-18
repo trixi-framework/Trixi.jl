@@ -373,6 +373,32 @@ end
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
 end
 
+@testitem "P4estMesh3D: elixir_euler_therm_perf_sphere_bowshock_mach6_8.jl" setup=[
+    Setup,
+    P4estMesh3D
+] tags=[:p4est_part2] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR,
+                                 "elixir_euler_therm_perf_sphere_bowshock_mach6_8.jl"),
+                        l2=[
+                            0.0037195920420747923,
+                            6.290255203660844,
+                            0.6917017229641406,
+                            0.6917017229641409,
+                            8431.962089748693
+                        ],
+                        linf=[
+                            0.0340286702418363,
+                            45.15871454576142,
+                            9.241783590716457,
+                            9.24178359071643,
+                            76331.4083472275
+                        ],
+                        trees_per_dimension=(3, 4, 4), tspan=(0.0, 5e-5))
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+end
+
 @testitem "P4estMesh3D: elixir_euler_sedov.jl" setup=[Setup, P4estMesh3D] tags=[:p4est_part2] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_euler_sedov.jl"),
                         l2=[
