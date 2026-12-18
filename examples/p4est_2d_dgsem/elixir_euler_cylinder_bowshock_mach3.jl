@@ -73,6 +73,11 @@ function mapping_cylinder_shock_fitted(xi_, eta_,
     angle = -π / 4 + eta_ * π / 4 # Angle runs from -90° to 0°
     r = (cylinder_radius + xi_01 * (R_outer - cylinder_radius))
 
+    # Round the coordinates to remove floating-point errors of `sin` and `cos`.
+    # In particular, the nodes on the stagnation line (`y_neg`, angle = -90°) then lie exactly
+    # on y = 0, since `cos(-π / 2) ≈ 6.1e-17` is not zero in floating-point arithmetic.
+    # The rounding changes the coordinates by at most 5e-9, which is far below the mesh
+    # resolution.
     return SVector(round(r * sin(angle); digits = 8), round(r * cos(angle); digits = 8))
 end
 
