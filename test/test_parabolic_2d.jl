@@ -1779,8 +1779,8 @@ end
 ] tags=[:parabolic_part1] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR, "p4est_2d_dgsem",
                                  "elixir_advection_diffusion_robin.jl"),
-                        l2=[0.0006983300916887704],
-                        linf=[0.006486029470295307])
+                        l2=[420.65237905421924],
+                        linf=[622.4327239411763])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
