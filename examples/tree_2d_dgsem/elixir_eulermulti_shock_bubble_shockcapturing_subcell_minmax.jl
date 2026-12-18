@@ -95,6 +95,8 @@ volume_flux = flux_ranocha
 basis = LobattoLegendreBasis(3)
 
 limiter_idp = SubcellLimiterIDP(equations, basis;
+                                positivity_variables_cons = ["rho" * string(i)
+                                                             for i in eachcomponent(equations)],
                                 local_twosided_variables_cons = ["rho" * string(i)
                                                                  for i in eachcomponent(equations)])
 volume_integral = VolumeIntegralSubcellLimiting(limiter_idp;

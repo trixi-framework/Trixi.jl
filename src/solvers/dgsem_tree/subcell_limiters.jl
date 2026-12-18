@@ -383,7 +383,8 @@ end
     beta_R = beta # No higher beta (lower alpha) than the current one
 
     # Newton iterations
-    for iter in 1:(limiter.max_iterations_newton)
+    converged = false
+    for _ in 1:(limiter.max_iterations_newton)
         beta_old = beta
 
         # If the state is valid, evaluate d(goal)/d(beta)
@@ -437,17 +438,20 @@ end
 
         # Check relative tolerance
         if abs(beta_old - beta) <= newton_reltol
+            converged = true
             break
         end
 
         # Check absolute tolerance
         if final_check(bound, goal, newton_abstol)
+            converged = true
             break
         end
+    end
 
-        if iter == limiter.max_iterations_newton
-            limiter.cache.idp_newton_converged[] = false
-        end
+    # Check convergence after the loop
+    if !converged
+        limiter.cache.idp_newton_converged[] = false
     end
 
     alpha[indices...] = 1 - beta # new alpha
