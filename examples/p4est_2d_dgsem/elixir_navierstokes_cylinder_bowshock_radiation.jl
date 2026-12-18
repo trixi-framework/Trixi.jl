@@ -81,7 +81,7 @@ function mapping_cylinder_shock_fitted(xi_, eta_,
 
     R_outer = R[1] + spline_coeffs[1] * eta_01^2 + spline_coeffs[2] * eta_01^3
 
-    angle = -π / 4 + eta_ * π / 4 # Angle runs from -90° to 0°
+    angle = -pi / 4 + eta_ * pi / 4 # Angle runs from -90° to 0°
     r = (cylinder_radius + xi_bl * (R_outer - cylinder_radius))
 
     return SVector(round(r * sin(angle); digits = 8), round(r * cos(angle); digits = 8))

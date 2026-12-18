@@ -69,14 +69,14 @@ for human readability.
   `BoundaryConditionNavierStokesWall` models no-slip walls in radiative equilibrium,
   i.e., walls radiating away all the heat conducted into them as for objects in
   hypersonic flows, for `CompressibleNavierStokesDiffusion2D` and
-  `CompressibleNavierStokesDiffusion3D` on `P4estMesh`es and `DGMultiMesh`es.
+  `CompressibleNavierStokesDiffusion3D` on `P4estMesh`es and `DGMultiMesh`es ([#3520]).
 
 #### Changed
 - Parabolic boundary conditions now receive the transformed solution at the boundary
   node as `u_inner` also in the `Divergence` stage on all meshes, as on `DGMultiMesh`es,
   in addition to the normal parabolic flux passed as `flux_inner`. Previously,
   `P4estMesh`es passed the normal parabolic flux and `TreeMesh`es passed `nothing` as
-  `u_inner`.
+  `u_inner` ([#3520]).
 - The time derivative `du` and the gradients of parabolic terms are no longer reset to
   zero in a separate loop over all elements (except for `DGMulti` solvers). Instead,
   the volume terms reset them element by element, which avoids an additional pass over
