@@ -6,26 +6,23 @@ using LinearAlgebra: norm
 # semidiscretization of the linear advection-diffusion equation with Robin-type
 # boundary conditions for the parabolic terms
 
-# Heat transport in air at about 20 °C (SI units, temperatures in Kelvin):
-# The temperature `T` is advected with a constant velocity and diffuses with the thermal diffusivity
-# `k / (rho * c_p)`.
-thermal_conductivity() = 0.026 # W / (m K)
-density() = 1.2 # kg / m^3
-heat_capacity() = 1005.0 # specific heat capacity c_p in J / (kg K)
-volumetric_heat_capacity() = density() * heat_capacity() # J / (m^3 K)
-thermal_diffusivity() = thermal_conductivity() / volumetric_heat_capacity() # m^2 / s
+# Heat transport in air parameters
+thermal_conductivity() = 0.026 # [W / (m K)]
+density() = 1.2 # [kg / m^3]
+heat_capacity() = 1005.0 # specific heat capacity c_p in [J / (kg K)]
+volumetric_heat_capacity() = density() * heat_capacity() # [J / (m^3 K)]
+thermal_diffusivity() = thermal_conductivity() / volumetric_heat_capacity() # [m^2 / s]
 
-advection_velocity() = (1.0, 0.5) # m / s
+advection_velocity() = (1.0, 0.5) # [m / s]
 equations = LinearScalarAdvectionEquation2D(advection_velocity())
 equations_parabolic = LaplaceDiffusion2D(thermal_diffusivity(), equations)
 
 # The domain is the square [-L, L]^2 with half width `L`
-half_width() = 1.0 # m
-reference_temperature() = 293.15 # K
-temperature_amplitude() = 10.0 # K
+half_width() = 1.0 # [m]
+reference_temperature() = 293.15 # [K]
+temperature_amplitude() = 10.0 # [K]
 
-# A decaying sine mode on top of the reference temperature, which is translated by the
-# advection velocity.
+# A decaying sine mode on top of the reference temperature.
 # This is an analytical solution of the linear advection-diffusion equation.
 function initial_condition_decaying_sine(x, t, equations)
     a1, a2 = advection_velocity()
