@@ -1,23 +1,22 @@
 using OrdinaryDiffEqLowStorageRK
 using Trixi
-using LinearAlgebra: norm
+using LinearAlgebra: norm, dot
 
 ###############################################################################
 # semidiscretization of the linear advection-diffusion equation with Robin-type
 # boundary conditions for the parabolic terms
 
 # Heat transport in air parameters
-thermal_conductivity() = 0.026 # [W / (m K)]
+k() = 0.026 # [W / (m K)]; thermal conductivity
 density() = 1.2 # [kg / m^3]
 heat_capacity() = 1005.0 # specific heat capacity c_p in [J / (kg K)]
 volumetric_heat_capacity() = density() * heat_capacity() # [J / (m^3 K)]
-thermal_diffusivity() = thermal_conductivity() / volumetric_heat_capacity() # [m^2 / s]
+alpha() = k() / volumetric_heat_capacity() # [m^2 / s]; thermal diffusivity
 
 advection_velocity() = (1.0, 0.5) # [m / s]
 equations = LinearScalarAdvectionEquation2D(advection_velocity())
-equations_parabolic = LaplaceDiffusion2D(thermal_diffusivity(), equations)
+equations_parabolic = LaplaceDiffusion2D(alpha(), equations)
 
-# The domain is the square [-L, L]^2 with half width `L`
 half_width() = 1.0 # [m]
 reference_temperature() = 293.15 # [K]
 temperature_amplitude() = 10.0 # [K]
@@ -29,7 +28,7 @@ function initial_condition_decaying_sine(x, t, equations)
     L = half_width()
     x_trans = (x[1] - a1 * t) / L
     y_trans = (x[2] - a2 * t) / L
-    damping = exp(-2 * thermal_diffusivity() * (pi / L)^2 * t)
+    damping = exp(-2 * alpha() * (pi / L)^2 * t)
     return SVector(reference_temperature() +
                    temperature_amplitude() * damping * sinpi(x_trans) * sinpi(y_trans))
 end
@@ -41,7 +40,7 @@ function gradient_decaying_sine(x, t)
     L = half_width()
     x_trans = (x[1] - a1 * t) / L
     y_trans = (x[2] - a2 * t) / L
-    damping = exp(-2 * thermal_diffusivity() * (pi / L)^2 * t)
+    damping = exp(-2 * alpha() * (pi / L)^2 * t)
     factor = temperature_amplitude() * damping * pi / L
     return SVector(factor * cospi(x_trans) * sinpi(y_trans),
                    factor * sinpi(x_trans) * cospi(y_trans))
@@ -54,12 +53,11 @@ end
 # Here, the data `g` is computed from the exact solution such that the errors can be
 # measured.
 #
-# The parabolic flux of `LaplaceDiffusion2D` is `thermal_diffusivity * grad(T)`, i.e.,
+# The parabolic flux of `LaplaceDiffusion2D` is `alpha * grad(T)`, i.e.,
 # the heat flux divided by `rho * c_p`. Thus, the prescribed normal flux is
-# `thermal_diffusivity * dT/dn = (g - h * T) / (rho * c_p)`.
+# `alpha * dT/dn = (g - h * T) / (rho * c_p)`.
 # In contrast to Dirichlet and Neumann boundary conditions, it depends on the solution
 # `u_inner` at the boundary node, which is passed in the `Divergence` stage.
-heat_transfer_coefficient() = 5.0 # W / (m^2 K)
 
 function boundary_condition_robin(flux_inner, u_inner, normal_direction::AbstractVector,
                                   x, t, operator_type::Trixi.Gradient,
@@ -75,15 +73,16 @@ function boundary_condition_robin(flux_inner, u_inner, normal_direction::Abstrac
     # Thus, the prescribed normal flux must be scaled by its norm.
     norm_ = norm(normal_direction)
     normal = normal_direction / norm_
-    h = heat_transfer_coefficient()
+    h = 5.0 # W / (m^2 K); typical value for convective heat transfer in air
 
     # Robin data `g = k * dT/dn + h * T` of the exact solution
     gradient = gradient_decaying_sine(x, t)
     T_exact = initial_condition_decaying_sine(x, t, equations_parabolic)
-    g = thermal_conductivity() * (gradient[1] * normal[1] + gradient[2] * normal[2]) +
-        h * T_exact[1]
+    g = k() * dot(gradient, normal) + h * T_exact[1]
 
-    # Prescribed normal flux `thermal_diffusivity * dT/dn = (g - h * T) / (rho * c_p)`
+    # Prescribed normal flux
+    # `alpha * dT/dn = (g - h * T) / (rho * c_p)`
+    #          dT/dn = (g - h * T) / (rho * c_p * alpha)`
     return SVector((g - h * u_inner[1]) / volumetric_heat_capacity() * norm_)
 end
 
@@ -99,7 +98,7 @@ boundary_conditions_parabolic = (; x_neg = boundary_condition_robin,
 
 solver = DGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs)
 
-# Warped mesh: The normal directions at the boundary are not unit vectors.
+# Warped mesh => normal directions at the boundary are not unit vectors.
 function mapping(xi, eta)
     L = half_width()
     x = L * (xi + 0.1 * sinpi(xi) * sinpi(eta))
