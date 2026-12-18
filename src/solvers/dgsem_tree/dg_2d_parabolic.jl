@@ -773,9 +773,11 @@ function calc_boundary_flux_by_direction_divergence!(surface_flux_values::Abstra
 
     normal_direction = get_outward_normal_vector_2d(direction,
                                                     eltype(node_coordinates))
-    # Boundary conditions work with fluxes in outward normal direction, whereas
-    # `cache.boundaries.u` and `surface_flux_values` contain fluxes in positive coordinate
-    # direction. Both differ by a sign at boundaries in negative coordinate directions.
+    # `cache.boundaries.u` and `surface_flux_values` contain fluxes in positive
+    # coordinate direction. Boundary conditions receive and return fluxes in outward
+    # normal direction, as for the other mesh types (see, e.g., `prolong2boundaries!`
+    # for the `P4estMesh`). Both differ by a sign at boundaries in negative coordinate
+    # directions.
     sign_normal = isodd(direction) ? -1 : 1
 
     @threaded for boundary in first_boundary:last_boundary
@@ -806,7 +808,8 @@ function calc_boundary_flux_by_direction_divergence!(surface_flux_values::Abstra
                                           normal_direction,
                                           x, t, Divergence(), equations_parabolic)
 
-                # Copy flux to left and right element storage
+                # Convert back to the flux in positive coordinate direction and copy it to
+                # the element storage
                 for v in eachvariable(equations_parabolic)
                     surface_flux_values[v, i, direction, neighbor] = sign_normal *
                                                                      flux[v]
