@@ -16,6 +16,15 @@ end
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+
+    # Each element side of the fully periodic mesh belongs to exactly one interface
+    interfaces = semi.cache.interfaces
+    element_sides = [(interfaces.element_ids[k, interface],
+                      interfaces.element_side_ids[k, interface])
+                     for k in 1:2,
+                         interface in Trixi.eachinterface(semi.solver, semi.cache)]
+    @test length(element_sides) == 4 * Trixi.nelements(semi.solver, semi.cache)
+    @test allunique(element_sides)
 end
 
 @testitem "UnstructuredMesh2D: elixir_euler_periodic.jl (O2 inner reconstruction)" setup=[
@@ -101,6 +110,27 @@ end
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+
+    # Periodicity requires the boundary names of a square mesh
+    mesh_periodic = UnstructuredMesh2D(mesh_file, periodicity = true)
+    elements = semi.cache.elements
+    @test_throws "boundary names :Bottom, :Top, :Left, and :Right" Trixi.init_interfaces(mesh_periodic,
+                                                                                         elements)
+
+    # Periodic boundary surfaces must form matching pairs. The neighbour information
+    # describes a single element whose four sides are boundary surfaces.
+    edge_information = [0 0 0 0; 0 0 0 0; 1 1 1 1; 0 0 0 0; 1 2 3 4; 0 0 0 0]
+    interfaces = Trixi.UnstructuredInterfaceContainer2D{Float64}(2, 4, 3)
+    function init_periodic_interfaces!(names)
+        return Trixi.init_interfaces!(interfaces, edge_information,
+                                      reshape(names, 4, 1), 1, Trixi.True())
+    end
+    @test isnothing(init_periodic_interfaces!([:Bottom, :Right, :Top, :Left]))
+    @test interfaces.element_side_ids == [2 3; 4 1]
+    names_unmatched = [:Bottom, :Right, :Right, :Left]
+    @test_throws "each :Top surface matches exactly one :Bottom surface" init_periodic_interfaces!(names_unmatched)
+    names_excess = [:Top, :Right, :Top, :Left]
+    @test_throws "as many :Top as :Bottom" init_periodic_interfaces!(names_excess)
 end
 
 @testitem "UnstructuredMesh2D: elixir_euler_restart.jl" setup=[Setup, UnstructuredMesh2D] tags=[:unstructured_dgmulti] begin

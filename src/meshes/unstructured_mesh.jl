@@ -87,7 +87,14 @@ function UnstructuredMesh2D(filename; RealT = Float64, periodicity = false,
 
     # get the number of internal interfaces in the mesh
     if periodicity
-        n_interfaces = n_surfaces
+        # Each periodic connection joins two boundary surfaces and is stored as a
+        # single interface, so that every element side receives its surface flux
+        # from exactly one interface.
+        iseven(n_boundaries) ||
+            throw(ArgumentError("a periodic `UnstructuredMesh2D` requires an even " *
+                                "number of boundary surfaces, but the mesh file " *
+                                "contains $n_boundaries"))
+        n_interfaces = n_surfaces - div(n_boundaries, 2)
         n_boundaries = 0
     else
         n_interfaces = n_surfaces - n_boundaries
