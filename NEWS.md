@@ -123,6 +123,17 @@ for human readability.
   `BoundaryConditionNavierStokesWall`, which returned the exterior states of Chan, Lin,
   Warburton (2022) instead of the numerical boundary trace and flux and was therefore
   unstable ([#3524]).
+- Fixes a bug in parabolic boundary conditions on `TreeMesh`es: they now receive the outward
+  normal, and the fluxes passed to and returned from them for the `Divergence()` operator
+  are fluxes in outward normal direction, as for the other mesh types. Before, the normal
+  and the fluxes pointed in positive coordinate direction. Thus, results with nonzero
+  normal fluxes prescribed by `BoundaryConditionNeumann` or `Adiabatic` walls at boundaries
+  in negative coordinate directions (`x_neg`, `y_neg`, `z_neg`) change. User code that
+  compensated for the sign at these boundaries must be adapted, as must user-defined
+  parabolic boundary conditions that prescribe a nonzero flux without using the passed
+  normal or that rely on the normal pointing in positive coordinate direction. Conditions
+  that return `flux_inner` or compute the flux from the passed normal are not affected
+  ([#3540]).
 
 #### Deprecated
 
