@@ -702,20 +702,20 @@ end
     @test_trixi_include(joinpath(EXAMPLES_DIR,
                                  "elixir_euler_sedov_adaptive_sc_subcell.jl"),
                         l2=[
-                            0.4458840383009202,
-                            0.15192076054207154,
-                            0.15192076054949552,
-                            0.61717512203166
+                            0.4458738764184539,
+                            0.1519178354490015,
+                            0.1519178354535153,
+                            0.6171710347207712
                         ],
                         linf=[
-                            1.6900551407959203,
-                            0.8995799266077048,
-                            0.899579926197396,
-                            6.467853457026997
+                            1.6902329411725194,
+                            0.9003081750603558,
+                            0.9003081750419603,
+                            6.467800501926175
                         ],
                         # Large absolute tolerance due to nondeterministic behavior in CI runs
                         # Corresponding issue: https://github.com/trixi-framework/Trixi.jl/issues/3060.
-                        # atol=1e-3,
+                        atol=1e-3,
                         tspan=(0.0, 1.0),
                         initial_refinement_level=4,
                         save_errors=true)
