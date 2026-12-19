@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797642921409,
+  "lastUpdate": 1797642941267,
   "repoUrl": "https://github.com/trixi-framework/Trixi.jl",
   "entries": {
     "GPU 1.10 PID": [
@@ -218,6 +218,58 @@ window.BENCHMARK_DATA = {
           {
             "name": "euler_source_terms/ranks=96",
             "value": 1.3423934836720022e-7,
+            "unit": "s"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Hendrik Ranocha",
+            "username": "ranocha",
+            "email": "ranocha@users.noreply.github.com"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "70c44df184415847bb87178ae7d41353bf6ccb72",
+          "message": "use outward normal also for parabolic BCs on the TreeMesh (#3540)\n\n* use outward normal also for parabolic BCs on the TreeMesh\n\n* update comments",
+          "timestamp": "2026-12-18T15:56:10Z",
+          "url": "https://github.com/trixi-framework/Trixi.jl/commit/70c44df184415847bb87178ae7d41353bf6ccb72"
+        },
+        "date": 1797642941257,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "euler_source_terms/ranks=192",
+            "value": 9.938369020581905e-8,
+            "unit": "s"
+          },
+          {
+            "name": "euler_source_terms/ranks=24",
+            "value": 1.465987781016696e-7,
+            "unit": "s"
+          },
+          {
+            "name": "euler_source_terms/ranks=384",
+            "value": 2.1897459783167516e-7,
+            "unit": "s"
+          },
+          {
+            "name": "euler_source_terms/ranks=48",
+            "value": 1.4278335861942137e-7,
+            "unit": "s"
+          },
+          {
+            "name": "euler_source_terms/ranks=8",
+            "value": 1.4285989234503797e-7,
+            "unit": "s"
+          },
+          {
+            "name": "euler_source_terms/ranks=96",
+            "value": 1.3645818062549305e-7,
             "unit": "s"
           }
         ]
