@@ -236,6 +236,8 @@ end
     c = sqrt(c_squared)
     v_normal = dot(v, normal)
     v_squared = dot(v, v)
+
+    # total specific enthalpy `H = (rho_e + p) / rho`
     H = 0.5f0 * v_squared + c_squared * equations.inv_gamma_minus_one
 
     du = u_outer - u_inner
@@ -243,26 +245,41 @@ end
     dm = SVector(ntuple(i -> du[i + 1], Val(NDIMS)))
     drho_e = du[NDIMS + 2]
 
-    # Project `du = u_outer - u_inner` onto the acoustic eigenvectors `r_minus`, `r_plus`
-    # with eigenvalues `v_normal - c`, `v_normal + c`. Since the entropy wave and all
-    # `NDIMS - 1` shear waves share the eigenvalue `v_normal`, their combined contribution
-    # is the residual `w_zero = du - alpha_minus * r_minus - alpha_plus * r_plus`, which
-    # avoids constructing an explicit eigenvector basis in 2D/3D or solving a linear system.
+    # The following code computes the matrix-vector product
+    #
+    #     `A_n^-(u_inner) * du = R * min(Lambda, 0) * R^{-1} * du`
+    #
+    # without forming the eigenvector matrix `R`, its inverse, or `A_n^-`. 
+    # We expand `du = u_outer - u_inner` in the eigenvectors `r_k` of `A_n` as 
+    # 
+    #     `du = sum_k alpha_k * r_k`
+    #     
+    # then compute the matrix-vector product `A_n^- * du` as
+    #
+    #    `A_n^- * du = sum_k min(lambda_k, 0) * alpha_k * r_k`.
+    # 
+
+    # We first explicitly form the two acoustic eigenvectors `r_minus`, `r_plus` 
+    # with eigenvalues `v_normal - c`, `v_normal + c`. 
     dp = (equations.gamma - 1) * (drho_e - dot(v, dm) + 0.5f0 * v_squared * drho)
     rho_dv_normal = dot(dm, normal) - v_normal * drho
     inv_2c_squared = 0.5f0 / c_squared
+
     alpha_minus = (dp - c * rho_dv_normal) * inv_2c_squared
     alpha_plus = (dp + c * rho_dv_normal) * inv_2c_squared
-
     r_minus = SVector(one(rho), (v - c * normal)..., H - c * v_normal)
     r_plus = SVector(one(rho), (v + c * normal)..., H + c * v_normal)
+
+    # Since all remaining eigenvectors share the eigenvalue `v_normal`, 
+    # only their combined contribution is needed, which turns out to 
+    # admit a simple expression `w_zero`
     w_zero = du - alpha_minus * r_minus - alpha_plus * r_plus
 
-    zero_ = zero(v_normal)
-    lambda_minus = min(v_normal - c, zero_)
-    lambda_zero = min(v_normal, zero_)
-    lambda_plus = min(v_normal + c, zero_)
-
+    # Finally, the matrix-vector product `A_n^-(u_inner) * (u_outer - u_inner)`
+    # is calculated by scaling with the upwind eigenvalues `min(Lambda, 0)`
+    lambda_minus = min(v_normal - c, zero(v_normal))
+    lambda_zero = min(v_normal, zero(v_normal))
+    lambda_plus = min(v_normal + c, zero(v_normal))
     upwind_correction = (lambda_minus * alpha_minus * r_minus +
                          lambda_zero * w_zero +
                          lambda_plus * alpha_plus * r_plus)
