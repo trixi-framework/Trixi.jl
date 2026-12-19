@@ -33,5 +33,10 @@
     "verdict": "success",
     "summary": "Benchmark suite GPU 1.13 PID.\n\n| Measurement | Current | Baseline | Unit | Ratio | Status |\n| --- | --- | --- | --- | --- | --- |\n| taylor_green_vortex/gpus=1 | 7.750987824535065e-10 | unavailable | s | unavailable | no baseline |\n| taylor_green_vortex/gpus=2 | 9.072028595299945e-10 | unavailable | s | unavailable | no baseline |\n\nBaseline commit none, initial measurement.\n\nMeasured commit 70c44df184415847bb87178ae7d41353bf6ccb72, benchmark result success.\n\nWarning threshold 120%, failure threshold 200%.\n",
     "warnings": 0
+  },
+  "10376/170120/MPI 1.10 PID": {
+    "verdict": "success",
+    "summary": "Benchmark suite MPI 1.10 PID.\n\n| Measurement | Current | Baseline | Unit | Ratio | Status |\n| --- | --- | --- | --- | --- | --- |\n| euler_source_terms/ranks=192 | 1.0179005980769573e-07 | 8.861647665010762e-08 | s | 1.149 | ok |\n| euler_source_terms/ranks=24 | 1.449309564774715e-07 | 1.523813901258822e-07 | s | 0.951 | ok |\n| euler_source_terms/ranks=384 | 1.5759551385143345e-07 | 1.5308730802590346e-07 | s | 1.029 | ok |\n| euler_source_terms/ranks=48 | 1.4306850745886213e-07 | 1.456878554203675e-07 | s | 0.982 | ok |\n| euler_source_terms/ranks=8 | 1.4330244914377768e-07 | 1.4767655757393424e-07 | s | 0.970 | ok |\n| euler_source_terms/ranks=96 | 1.36506223552095e-07 | 1.3577527577154802e-07 | s | 1.005 | ok |\n\nBaseline commit a86977aa32c6f896f71bb960e0736ed5a9c3220e.\n\nMeasured commit 70c44df184415847bb87178ae7d41353bf6ccb72, benchmark result success.\n\nWarning threshold 130%, failure threshold 200%.\n",
+    "warnings": 0
   }
 }
