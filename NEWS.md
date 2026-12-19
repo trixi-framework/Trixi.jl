@@ -65,8 +65,18 @@ for human readability.
 - The experimental solver `CGSEM` now supports auxiliary variables of the hyperbolic
   terms, passed via the keyword argument `aux_field` of `SemidiscretizationHyperbolic`
   ([#3516]).
+- The new thermal boundary condition `RadiativeAdiabatic` for
+  `BoundaryConditionNavierStokesWall` models no-slip walls in radiative equilibrium,
+  i.e., walls radiating away all the heat conducted into them as for objects in
+  hypersonic flows, for `CompressibleNavierStokesDiffusion2D` and
+  `CompressibleNavierStokesDiffusion3D` ([#3520]).
 
 #### Changed
+- Parabolic boundary conditions now receive the transformed solution at the boundary
+  node as `u_inner` also in the `Divergence` stage on all meshes, as on `DGMultiMesh`es,
+  in addition to the normal parabolic flux passed as `flux_inner`. Previously,
+  `P4estMesh`es passed the normal parabolic flux and `TreeMesh`es passed `nothing` as
+  `u_inner` ([#3520]).
 - A periodic `UnstructuredMesh2D` now stores each periodic connection as a single
   interface instead of two. Previously, two interfaces wrote the surface fluxes of the
   same element sides, which made multithreaded runs nondeterministic at round-off level ([#3541]).

@@ -370,7 +370,6 @@ end
 # boundary is the gradient variable, which is consistent with BR1 and LDG.
 # `inner_flux_or_state` are the gradient variables, i.e., `u_inner`, in the `Gradient`
 # stage and the fluxes at the boundary, i.e., `flux_inner`, in the `Divergence` stage.
-# Some solvers pass `u_inner = nothing` in the `Divergence` stage.
 # TODO: revisit if we want more general boundary treatments.
 #
 # This version can be called by parabolic solvers passing a normal direction. It has the

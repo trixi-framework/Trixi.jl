@@ -507,14 +507,18 @@ end
     return SVector(dv3dy - dv2dz, dv1dz - dv3dx, dv2dx - dv1dy)
 end
 
+# The gradient computation is the same for `Adiabatic` and `RadiativeAdiabatic` walls,
+# since both prescribe the normal heat flux in the `Divergence` stage. Thus, the
+# temperature at the wall is taken from the interior.
 @inline function (boundary_condition::BoundaryConditionNavierStokesWall{<:NoSlip,
-                                                                        <:Adiabatic})(flux_inner,
-                                                                                      u_inner,
-                                                                                      normal::AbstractVector,
-                                                                                      x,
-                                                                                      t,
-                                                                                      operator_type::Gradient,
-                                                                                      equations::CompressibleNavierStokesDiffusion3D{GradientVariablesPrimitive})
+                                                                        <:Union{Adiabatic,
+                                                                                RadiativeAdiabatic}})(flux_inner,
+                                                                                                      u_inner,
+                                                                                                      normal::AbstractVector,
+                                                                                                      x,
+                                                                                                      t,
+                                                                                                      operator_type::Gradient,
+                                                                                                      equations::CompressibleNavierStokesDiffusion3D{GradientVariablesPrimitive})
     v1, v2, v3 = boundary_condition.boundary_condition_velocity.boundary_value_function(x,
                                                                                         t,
                                                                                         equations)
@@ -523,19 +527,17 @@ end
 
 # The BC imposition is the same for both `GradientVariablesPrimitive` and `GradientVariablesEntropy`.
 @inline function (boundary_condition::BoundaryConditionNavierStokesWall{<:NoSlip,
-                                                                        <:Adiabatic})(flux_inner,
-                                                                                      u_inner,
-                                                                                      normal::AbstractVector,
-                                                                                      x,
-                                                                                      t,
-                                                                                      operator_type::Divergence,
-                                                                                      equations::CompressibleNavierStokesDiffusion3D)
-    # `flux_inner` is the parabolic flux dotted with `normal`, which need not be a
-    # unit vector (it includes the surface scaling on curvilinear meshes).
-    # Thus, the prescribed normal heat flux must be scaled by `norm(normal)` as well.
-    (; boundary_value_normal_flux_function) = boundary_condition.boundary_condition_heat_flux
-    normal_heat_flux = boundary_value_normal_flux_function(x, t, equations) *
-                       norm(normal)
+                                                                        <:Union{Adiabatic,
+                                                                                RadiativeAdiabatic}})(flux_inner,
+                                                                                                      u_inner,
+                                                                                                      normal::AbstractVector,
+                                                                                                      x,
+                                                                                                      t,
+                                                                                                      operator_type::Divergence,
+                                                                                                      equations::CompressibleNavierStokesDiffusion3D)
+    normal_heat_flux = normal_heat_flux_wall(u_inner, normal, x, t,
+                                             boundary_condition.boundary_condition_heat_flux,
+                                             equations)
     v1, v2, v3 = boundary_condition.boundary_condition_velocity.boundary_value_function(x,
                                                                                         t,
                                                                                         equations)
@@ -581,14 +583,18 @@ end
 # Taken from "Entropy stable modal discontinuous Galerkin schemes and wall boundary conditions
 #             for the compressible Navier-Stokes equations" by Chan, Lin, Warburton 2022.
 # DOI: 10.1016/j.jcp.2021.110723
+#
+# As for `GradientVariablesPrimitive`, this is the same for `Adiabatic` and
+# `RadiativeAdiabatic` walls.
 @inline function (boundary_condition::BoundaryConditionNavierStokesWall{<:NoSlip,
-                                                                        <:Adiabatic})(flux_inner,
-                                                                                      w_inner,
-                                                                                      normal::AbstractVector,
-                                                                                      x,
-                                                                                      t,
-                                                                                      operator_type::Gradient,
-                                                                                      equations::CompressibleNavierStokesDiffusion3D{GradientVariablesEntropy})
+                                                                        <:Union{Adiabatic,
+                                                                                RadiativeAdiabatic}})(flux_inner,
+                                                                                                      w_inner,
+                                                                                                      normal::AbstractVector,
+                                                                                                      x,
+                                                                                                      t,
+                                                                                                      operator_type::Gradient,
+                                                                                                      equations::CompressibleNavierStokesDiffusion3D{GradientVariablesEntropy})
     v1, v2, v3 = boundary_condition.boundary_condition_velocity.boundary_value_function(x,
                                                                                         t,
                                                                                         equations)

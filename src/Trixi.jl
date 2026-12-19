@@ -287,7 +287,7 @@ export boundary_condition_do_nothing,
        boundary_condition_wall,
        BoundaryConditionNavierStokesWall,
        NoSlip, Slip,
-       Adiabatic, Isothermal,
+       Adiabatic, Isothermal, RadiativeAdiabatic,
        BoundaryConditionCoupled, BoundaryConditionCoupledP4est
 
 export NodeIndex
