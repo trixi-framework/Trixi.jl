@@ -2,6 +2,24 @@
     EXAMPLES_DIR = joinpath(examples_dir(), "p4est_2d_dgsem")
 end
 
+@testitem "P4estMesh2D: characteristic far-field preserves the free stream" setup=[
+    Setup, P4estMesh2D
+] tags=[:p4est_part1] begin
+    equations = CompressibleEulerEquations2D(1.4)
+    freestream(x, t, equations) = prim2cons(SVector(1.0, 0.3, -0.2, 1.0), equations)
+    mapping(x, y) = SVector(x + 0.1 * x * y, y + 0.1 * x^2)
+    polydeg = 2
+    mesh = P4estMesh((2, 2); polydeg, mapping, periodicity = false)
+    solver = DGSEM(; polydeg, surface_flux = flux_lax_friedrichs)
+    boundary_conditions = BoundaryConditionFarField(freestream)
+    semi = SemidiscretizationHyperbolic(mesh, equations, freestream, solver;
+                                        boundary_conditions)
+    ode = semidiscretize(semi, (0.0, 0.1))
+    du_ode = similar(ode.u0)
+    ode.f(du_ode, ode.u0, ode.p, first(ode.tspan))
+    @test maximum(abs, du_ode) < 100 * eps(eltype(du_ode))
+end
+
 @testitem "P4estMesh2D: elixir_advection_basic.jl" setup=[Setup, P4estMesh2D] tags=[:p4est_part1] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_advection_basic.jl"),
                         # Expected errors are exactly the same as with TreeMesh!
@@ -171,6 +189,39 @@ end
     # Load the mesh file for code coverage.
     loaded_mesh = Trixi.load_mesh_serial(joinpath("out", "mesh.h5");
                                          RealT = typeof(parent_mesh).parameters[3])
+end
+
+@testitem "P4estMeshView: nonconforming parent mesh" setup=[Setup, P4estMesh2D] tags=[:p4est_part1] begin
+    mesh = P4estMesh((2, 2), polydeg = 3,
+                     coordinates_min = (-1.0, -1.0), coordinates_max = (1.0, 1.0),
+                     periodicity = true, initial_refinement_level = 1)
+    equations = LinearScalarAdvectionEquation2D(1.0, 1.0)
+    solver = DGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs)
+
+    # A view of a conforming parent mesh is fine
+    mesh_view = P4estMeshView(mesh, [1, 2])
+    cache_view = Trixi.create_cache_hyperbolic(mesh_view, equations, solver,
+                                               nothing, Float64)
+    @test Trixi.nmortars(cache_view.mortars) == 0
+
+    # Refine the quadrant at the origin of each tree once
+    function refine_fn(p4est, which_tree, quadrant)
+        quadrant_obj = unsafe_load(quadrant)
+        if quadrant_obj.x == 0 && quadrant_obj.y == 0 && quadrant_obj.level < 2
+            return Cint(1)
+        else
+            return Cint(0)
+        end
+    end
+    refine_fn_c = @cfunction(refine_fn, Cint,
+                             (Ptr{Trixi.p4est_t}, Ptr{Trixi.p4est_topidx_t},
+                              Ptr{Trixi.p4est_quadrant_t}))
+    Trixi.refine_p4est!(mesh.p4est, false, refine_fn_c, C_NULL)
+
+    mesh_view = P4estMeshView(mesh, [1, 2])
+    message = "`P4estMeshView` requires a conforming parent mesh"
+    @test_throws message Trixi.create_cache_hyperbolic(mesh_view, equations, solver,
+                                                       nothing, Float64)
 end
 
 @testitem "P4estMesh2D: elixir_advection_basic.jl (initial_refinement_level=0)" setup=[

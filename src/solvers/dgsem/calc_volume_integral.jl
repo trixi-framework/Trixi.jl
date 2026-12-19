@@ -97,7 +97,7 @@ Base.@propagate_inbounds function volume_integral_kernel!(du, u, element, MeshT,
         # Reset default volume integral contribution.
         # Note that this assumes that the volume terms are computed first,
         # before any surface terms are added.
-        du[.., element] .= zero(eltype(du))
+        set_zero_element!(du, element)
 
         volume_integral_kernel!(du, u, element, MeshT,
                                 have_nonconservative_terms, equations,
@@ -152,7 +152,7 @@ Base.@propagate_inbounds function volume_integral_kernel!(du, u, element, MeshT,
         # Reset pure flux-differencing volume integral
         # Note that this assumes that the volume terms are computed first,
         # before any surface terms are added.
-        du[.., element] .= zero(eltype(du))
+        set_zero_element!(du, element)
 
         # Calculate entropy stable volume integral contribution
         volume_integral_kernel!(du, u, element, MeshT,
@@ -205,9 +205,12 @@ function calc_volume_integral!(backend::Nothing, du, u, mesh,
 
     MeshT = typeof(mesh)
     @threaded for element in eachelement(dg, cache)
-        @inbounds volume_integral_kernel!(du, u, element, MeshT,
-                                          have_nonconservative_terms, equations,
-                                          volume_integral, dg, cache)
+        @inbounds begin
+            set_zero_element!(du, element)
+            volume_integral_kernel!(du, u, element, MeshT,
+                                    have_nonconservative_terms, equations,
+                                    volume_integral, dg, cache)
+        end
     end
 
     return nothing
@@ -245,6 +248,8 @@ function calc_volume_integral!(backend::Nothing, du, u, mesh,
     MeshT = typeof(mesh)
     @threaded for element in eachelement(dg, cache)
         @inbounds begin
+            set_zero_element!(du, element)
+
             alpha_element = alpha[element]
             # Clip blending factor for values close to zero (-> default volume integral)
             default_volume_integral = isapprox(alpha_element, 0, atol = atol)
@@ -293,6 +298,8 @@ function calc_volume_integral!(backend::Nothing, du, u, mesh,
     MeshT = typeof(mesh)
     @threaded for element in eachelement(dg, cache)
         @inbounds begin
+            set_zero_element!(du, element)
+
             alpha_element = alpha[element]
             # Clip blending factor for values close to zero (-> pure DG)
             dg_only = isapprox(alpha_element, 0, atol = atol)
@@ -357,6 +364,8 @@ function calc_volume_integral!(backend::Nothing, du, u, mesh,
     MeshT = typeof(mesh)
     @threaded for element in eachelement(dg, cache)
         @inbounds begin
+            set_zero_element!(du, element)
+
             # run default volume integral
             volume_integral_kernel!(du, u, element, MeshT,
                                     have_nonconservative_terms, equations,
@@ -395,7 +404,7 @@ function calc_volume_integral!(backend::Nothing, du, u, mesh,
                 # Reset pure flux-differencing volume integral
                 # Note that this assumes that the volume terms are computed first,
                 # before any surface terms are added.
-                du[.., element] .= zero(eltype(du))
+                set_zero_element!(du, element)
 
                 # Calculate entropy stable volume integral contribution
                 volume_integral_kernel!(du, u, element, MeshT,

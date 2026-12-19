@@ -48,7 +48,7 @@ end
 #####################################################################
 # Volume integral: FV flux differences at internal faces in x and y
 # For cell (i,j):
-#   du[v,i,j] += inv_h * (fstar_x[v,i+1,j] - fstar_x[v,i,j])
+#   du[v,i,j] = inv_h * (fstar_x[v,i+1,j] - fstar_x[v,i,j])
 #              + inv_h * (fstar_y[v,i,j+1] - fstar_y[v,i,j])
 # Boundary slots in fstar are kept zero; the surface integral adds the
 # actual element-boundary fluxes.
@@ -99,8 +99,7 @@ function calc_volume_integral!(backend::Nothing, du, u,
                     for v in eachvariable(equations)
                         flux_difference_x = fstar_x[v, i + 1, j] - fstar_x[v, i, j]
                         flux_difference_y = fstar_y[v, i, j + 1] - fstar_y[v, i, j]
-                        du[v, i, j, element] = (du[v, i, j, element] +
-                                                inv_h * flux_difference_x +
+                        du[v, i, j, element] = (inv_h * flux_difference_x +
                                                 inv_h * flux_difference_y)
                     end
                 end

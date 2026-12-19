@@ -282,8 +282,6 @@ Participating research groups in alphabetical order:
 
 [Division of Applied Mathematics, Department of Mathematics, Linköping University :sweden:](https://liu.se/en/employee/andwi94)
 
-[Oden Institute for Computational Engineering and Sciences, UT Austin :us:](https://jlchan.github.io/)
-
 [High-Performance Computing, Institute of Software Technology, German Aerospace Center (DLR) :de:](https://www.dlr.de/en/sc/about-us/departments/high-performance-computing)
 
 [High-Performance Scientific Computing, University of Augsburg :de:](https://hpsc.math.uni-augsburg.de)
@@ -291,6 +289,8 @@ Participating research groups in alphabetical order:
 [Numerical Mathematics, Institute of Mathematics, Johannes Gutenberg University Mainz :de:](https://ranocha.de)
 
 [Numerical Simulation, Department of Mathematics and Computer Science, University of Cologne :de:](https://www.mi.uni-koeln.de/NumSim/)
+
+[Oden Institute for Computational Engineering and Sciences, UT Austin :us:](https://jlchan.github.io/)
 
 
 ## Acknowledgments

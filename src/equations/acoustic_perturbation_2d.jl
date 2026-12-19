@@ -456,7 +456,7 @@ end
                                                            normal_direction::AbstractVector,
                                                            equations::AcousticPerturbationEquations2D)
     @unpack λ = splitting
-    f = 0.5f0 * (flux(u, normal_direction, equations) + λ * norm(normal_direction) * u)
+    f = 0.5f0 * (flux(u, normal_direction, equations) + λ * u)
     z = zero(eltype(f))
 
     return SVector(f[1], f[2], f[3], z, z, z, z)
@@ -466,7 +466,7 @@ end
                                                            normal_direction::AbstractVector,
                                                            equations::AcousticPerturbationEquations2D)
     @unpack λ = splitting
-    f = 0.5f0 * (flux(u, normal_direction, equations) - λ * norm(normal_direction) * u)
+    f = 0.5f0 * (flux(u, normal_direction, equations) - λ * u)
     z = zero(eltype(f))
 
     return SVector(f[1], f[2], f[3], z, z, z, z)

@@ -8,6 +8,14 @@ for human readability.
 ## Changes in the v0.18 lifecycle
 
 #### Added
+- `DGMulti` solvers accept now also a single boundary condition instead of a `NamedTuple` (for
+  hyperbolic and parabolic boundary conditions), which is then applied to all tagged
+  boundaries of the `DGMultiMesh`. Moreover,
+  `boundary_condition_periodic` can be used in a `NamedTuple` of boundary conditions for
+  boundaries that are connected periodically by the mesh (e.g., with
+  `periodicity = (true, false)`); it throws an error if the mesh is not periodic there.
+- Added `BoundaryConditionFarField` for ideal-gas compressible Euler equations.
+  It reconstructs the far-field state from characteristic Riemann invariants ([#3525]).
 - Auxiliary variables are now also supported for `DGSEM` on (also statically refined)
   serial `P4estMesh{2}`es without AMR, also on GPUs (nonconservative terms only with
   combined conservative and nonconservative fluxes). The new equations
@@ -24,6 +32,11 @@ for human readability.
 - Mesh and solution files of a `DGMultiMesh` now also store the approximation type of the
   basis. This allows to correctly load meshes with approximation types other than
   `Polynomial()`, e.g., `SBP()` on triangles or `GaussSBP()`.
+- `DGMulti` solvers now support `SBP()` approximation types on tetrahedra (`Tet()`),
+  including shock capturing with `VolumeIntegralShockCapturingHG` and
+  `IndicatorHennemannGassner`. The SBP nodes on tetrahedra are provided by
+  SummationByParts.jl, which needs to be loaded (`using SummationByParts`) before
+  creating the solver ([#3465])
 - Add `@inbounds` statements and their correct propagation through
   `Base.@propagate_inbounds` for the `BlockFV` solver, together with
   explicit bounds checks before assuming inbounds access ([#3476]).
@@ -40,8 +53,37 @@ for human readability.
 - `ParabolicFormulationLocalDG` is now supported for `DGMulti` solvers, i.e., the
   alternating one-sided LDG fluxes for the gradient and the divergence are available
   on `DGMultiMesh` ([#3324]).
+- Experimental support for continuous Galerkin spectral element methods via the new
+  solver `CGSEM`, which reuses the DGSEM kernels and assembles the element-local
+  residuals at shared nodes. It supports conforming `P4estMesh`es in 2D with the weak
+  form, flux differencing, pure LGL finite volume, and Hennemann-Gassner shock-capturing
+  volume integrals, weakly imposed boundary conditions, source terms, and parabolic
+  terms of a `SemidiscretizationHyperbolicParabolic` (with element-local gradients), see
+  `examples/p4est_2d_cgsem/` ([#3469], [#3470]).
+- The experimental solver `CGSEM` now supports equations with nonconservative terms,
+  e.g., the ideal GLM-MHD equations together with the `GlmSpeedCallback` ([#3514]).
+- The experimental solver `CGSEM` now supports auxiliary variables of the hyperbolic
+  terms, passed via the keyword argument `aux_field` of `SemidiscretizationHyperbolic`
+  ([#3516]).
 
 #### Changed
+- A periodic `UnstructuredMesh2D` now stores each periodic connection as a single
+  interface instead of two. Previously, two interfaces wrote the surface fluxes of the
+  same element sides, which made multithreaded runs nondeterministic at round-off level ([#3541]).
+- The time derivative `du` and the gradients of parabolic terms are no longer reset to
+  zero in a separate loop over all elements (except for `DGMulti` solvers). Instead,
+  the volume terms reset them element by element, which avoids an additional pass over
+  the memory. Thus, the timer entries `reset ∂u/∂t` and `reset gradients` were removed;
+  the resets are now part of `volume integral`. Custom methods of the internal function
+  `calc_volume_integral!` must reset `du`, e.g., via
+  `Trixi.set_zero_element!(du, element)` ([#3532]).
+- Timed sections of GPU code no longer synchronize the GPU if the timer is disabled via
+  `Trixi.TimerOutputs.disable_timer!(Trixi.timer())`. Thus, disabling the timer avoids
+  the synchronization overhead without invalidating compiled code ([#3526]).
+- Creating a semidiscretization on a `P4estMeshView` of a nonconforming parent mesh
+  throws an `ArgumentError` instead of using the mortars of the parent mesh with the
+  element indices of the view, which could lead to wrong results or out-of-bounds
+  accesses ([#3513]).
 - Fixes non-periodic boundary conditions for `FDSBP` solvers on `TreeMesh{1}` and
   `TreeMesh{2}`, which failed with a `MethodError` since v0.15.7 ([#3490]).
 - `SurfaceIntegralUpwind(splitting)` now returns the equivalent
@@ -50,6 +92,14 @@ for human readability.
 - Upwind SBP methods (`FDSBP` with upwind operators, `VolumeIntegralUpwind`,
   `SurfaceIntegralUpwind`, `FluxUpwind`, and the flux splittings) are no longer marked as
   experimental ([#3503]).
+- `FluxUpwind` with a `normal_direction` and `VolumeIntegralUpwind` on
+  `UnstructuredMesh2D` now scale the dissipation of flux splittings with the element size.
+  Before, the dissipation was too large on fine meshes, which reduced the order of accuracy
+  and the maximum stable CFL number. This changes the results of upwind `FDSBP` methods on
+  `UnstructuredMesh2D` ([#3521]).
+- `SplittingGlobalLaxFriedrichs` with a `normal_direction` no longer scales the dissipation
+  by `norm(normal_direction)`, consistent with the other flux splittings. With this,
+  `VolumeIntegralUpwind` preserves free streams also on non-affine elements ([#3521]).
 - The default reference length of `HyperbolicDiffusionEquations1D`,
   `HyperbolicDiffusionEquations2D`, and `HyperbolicDiffusionEquations3D` now uses
   the floating-point type of `nu`, avoiding promotion of `Float32` diffusion
@@ -69,6 +119,21 @@ for human readability.
   it previously only checked whether the time step is `NaN`. Results of error-based
   adaptive time stepping without MPI change at round-off level and should be faster
   with multiple threads and default settings ([#3510]).
+- Fixed the parabolic velocity boundary condition `Slip` of
+  `BoundaryConditionNavierStokesWall`, which returned the exterior states of Chan, Lin,
+  Warburton (2022) instead of the numerical boundary trace and flux and was therefore
+  unstable ([#3524]).
+- Fixes a bug in parabolic boundary conditions on `TreeMesh`es: they now receive the outward
+  normal, and the fluxes passed to and returned from them for the `Divergence()` operator
+  are fluxes in outward normal direction, as for the other mesh types. Before, the normal
+  and the fluxes pointed in positive coordinate direction. Thus, results with nonzero
+  normal fluxes prescribed by `BoundaryConditionNeumann` or `Adiabatic` walls at boundaries
+  in negative coordinate directions (`x_neg`, `y_neg`, `z_neg`) change. User code that
+  compensated for the sign at these boundaries must be adapted, as must user-defined
+  parabolic boundary conditions that prescribe a nonzero flux without using the passed
+  normal or that rely on the normal pointing in positive coordinate direction. Conditions
+  that return `flux_inner` or compute the flux from the passed normal are not affected
+  ([#3540]).
 - Multi-threaded reductions, e.g., for the time step of the `StepsizeCallback`, the
   `AnalysisCallback`, the `GlmSpeedCallback`, and the bounds checks of subcell limiters,
   now respect the threading backend selected via `Trixi.set_threading_backend!`. They

@@ -16,7 +16,7 @@ function set_zero!(::Nothing, du, dg, cache)
     # du .= zero(eltype(du)) doesn't scale when using multiple threads.
     # See https://github.com/trixi-framework/Trixi.jl/pull/924 for a performance comparison.
     @threaded for element in eachelement(dg, cache)
-        du[.., element] .= zero(eltype(du))
+        set_zero_element!(du, element)
     end
 
     return nothing
@@ -25,6 +25,19 @@ end
 function set_zero!(::Backend, du, dg, cache)
     # Broadcasting is parallel on the GPU
     du .= zero(eltype(du))
+    return nothing
+end
+
+# Set all values of `du` in a single `element` to zero.
+# The volume terms are the first contributions to `du` (and to the gradients of
+# parabolic terms). Thus, each loop over the elements computing them must either
+# overwrite `du` or call this function for an `element` directly before adding the
+# contributions of this `element`. Compared to a separate loop over all elements, this
+# avoids an additional pass over the memory since the values of the `element` are still
+# in the cache when they are updated.
+Base.@propagate_inbounds function set_zero_element!(du, element)
+    du[.., element] .= zero(eltype(du))
+
     return nothing
 end
 
@@ -177,5 +190,6 @@ include("solvers_parabolic.jl")
 
 include("dg.jl")
 include("dg_gpu.jl")
+include("cg.jl")
 include("dgmulti/dgmulti.jl")
 end # @muladd

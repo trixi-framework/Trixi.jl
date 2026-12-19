@@ -88,18 +88,28 @@ end
 This macro is an extension of [`@trixi_timeit`](@ref) that also synchronizes the given `backend` after executing the given `expression`.
 This is useful to get accurate timing measurements for GPU backends, where the execution of kernels is asynchronous.
 The synchronization ensures that all GPU operations are completed before the timer is stopped.
+The synchronization is skipped if timings are disabled, either via
+`TrixiBase.disable_debug_timings()` (or the corresponding preference of TrixiBase.jl)
+or via `TimerOutputs.disable_timer!(timer())`.
 
 See also [`@trixi_timeit`](@ref).
 """
 macro trixi_timeit_ext(backend, timer_output, label, expr)
+    # Evaluate `timer_output` only once, since it is required to check whether the
+    # timer is enabled
+    to = gensym("timer_output")
     expr = quote
         local val = $(esc(expr))
-        if $(esc(backend)) !== nothing && $(TrixiBase).timeit_debug_enabled()
+        if $(esc(backend)) !== nothing && $(TrixiBase).timeit_debug_enabled() &&
+           $to.enabled
             $(KernelAbstractions.synchronize)($(esc(backend)))
         end
         val
     end
-    return :(@trixi_timeit($(esc(timer_output)), $(esc(label)), $(expr)))
+    return quote
+        local $to = $(esc(timer_output))
+        @trixi_timeit($to, $(esc(label)), $(expr))
+    end
 end
 
 # Compatibility shim for `AcceleratedKernels.mapreduce`, which takes the `backend` as

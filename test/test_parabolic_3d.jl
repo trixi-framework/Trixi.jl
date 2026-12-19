@@ -111,6 +111,21 @@ end
     @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
 end
 
+@testitem "Parabolic3D: DGMulti: elixir_advection_diffusion_nonperiodic.jl" setup=[
+    Setup,
+    Parabolic3D
+] tags=[:parabolic_part3] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "dgmulti_3d",
+                                 "elixir_advection_diffusion_nonperiodic.jl"),
+                        tspan=(0.0, 0.001), time_int_tol=1.0e-11,
+                        l2=[0.0003246577885828051],
+                        linf=[0.011752351728940073])
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
+end
+
 @testitem "Parabolic3D: TreeMesh3D: elixir_navierstokes_convergence.jl" setup=[
     Setup,
     Parabolic3D
@@ -963,16 +978,19 @@ end
     @test max_abs_rhs_parabolic(semi, ode) < 1.0e-9
 end
 
-@testitem "Parabolic3D: P4estMesh3D: Neumann and adiabatic wall BCs (linear solution)" setup=[
+@testitem "Parabolic3D: TreeMesh3D/P4estMesh3D: Neumann and adiabatic wall BCs (linear solution)" setup=[
     Setup,
     Parabolic3D
 ] tags=[:parabolic_part3] begin
+    using LinearAlgebra: dot
+
     # The parabolic terms must vanish for a linear solution with the corresponding
-    # nonzero normal fluxes prescribed at the boundaries. Since the surface Jacobians
-    # are not one, this checks that the prescribed normal fluxes are scaled correctly.
-    function max_abs_rhs_parabolic(mesh, solver, equations, equations_parabolic,
-                                   initial_condition, boundary_conditions_parabolic,
-                                   boundary_condition_hyperbolic)
+    # nonzero fluxes in outward normal direction prescribed at the boundaries. Since the
+    # surface Jacobians of the `P4estMesh` are not one, this also checks that the
+    # prescribed normal fluxes are scaled correctly.
+    function rhs_parabolic(mesh, solver, equations, equations_parabolic,
+                           initial_condition, boundary_conditions_parabolic,
+                           boundary_condition_hyperbolic)
         boundary_conditions = map(_ -> boundary_condition_hyperbolic,
                                   boundary_conditions_parabolic)
         semi = SemidiscretizationHyperbolicParabolic(mesh, (equations, equations_parabolic),
@@ -982,11 +1000,14 @@ end
         u_ode = Trixi.compute_coefficients(0.0, semi)
         du_ode = similar(u_ode)
         Trixi.rhs_parabolic!(du_ode, u_ode, semi, 0.0)
-        return maximum(abs, du_ode)
+        return du_ode
     end
+    max_abs_rhs_parabolic(args...) = maximum(abs, rhs_parabolic(args...))
 
     mesh = P4estMesh((2, 3, 2), polydeg = 3, coordinates_min = (-1.0, 0.0, 0.0),
                      coordinates_max = (0.0, 0.5, 2.0), periodicity = false)
+    mesh_tree = TreeMesh((-1.0, -0.5, 0.0), (0.0, 0.5, 1.0), initial_refinement_level = 1,
+                         periodicity = false)
     solver = DGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs)
 
     # Neumann BCs prescribing the outward normal flux of `diffusivity * grad(u)`
@@ -1006,13 +1027,36 @@ end
                                 BoundaryConditionDirichlet(initial_condition_linear)) <
           1.0e-9
 
+    # The same boundary condition can be used at all boundaries if the flux is computed
+    # from the outward normal direction. The gradient variables are set to `NaN` if the
+    # normal direction points into the domain.
+    function boundary_condition_normal(flux_inner, u_inner, normal_direction, x, t,
+                                       operator_type::Trixi.Gradient, equations_parabolic)
+        is_outward = dot(normal_direction, x - SVector(-0.5, 0.0, 0.5)) > 0
+        return is_outward ? u_inner : NaN * u_inner
+    end
+    function boundary_condition_normal(flux_inner, u_inner, normal_direction, x, t,
+                                       operator_type::Trixi.Divergence, equations_parabolic)
+        return SVector(diffusivity * dot(SVector(2, 3, -1), normal_direction))
+    end
+    boundary_conditions_normal = map(_ -> boundary_condition_normal,
+                                     boundary_conditions_neumann)
+    for boundary_conditions_parabolic in (boundary_conditions_neumann,
+                                          boundary_conditions_normal)
+        @test max_abs_rhs_parabolic(mesh_tree, solver, equations, equations_parabolic,
+                                    initial_condition_linear, boundary_conditions_parabolic,
+                                    BoundaryConditionDirichlet(initial_condition_linear)) <
+              1.0e-9
+    end
+
     # Fluid at rest with constant density and linear temperature; adiabatic walls
     # prescribing the outward normal heat flux `kappa * dT/dn`
     equations = CompressibleEulerEquations3D(1.4)
-    equations_parabolic = CompressibleNavierStokesDiffusion3D(equations, mu = 0.01,
+    mu = 0.01
+    equations_parabolic = CompressibleNavierStokesDiffusion3D(equations; mu,
                                                               Prandtl = 0.72)
     (; R) = equations_parabolic
-    kappa = 1.4 * 0.01 * R / ((1.4 - 1) * 0.72)
+    kappa = 1.4 * mu * R / ((1.4 - 1) * 0.72)
     temperature(x) = 2 + 0.3 * x[1] - 0.2 * x[2] + 0.1 * x[3]
     function initial_condition_rest(x, t, equations)
         return prim2cons(SVector(1, 0, 0, 0, R * temperature(x)), equations)
@@ -1032,6 +1076,26 @@ end
                                     initial_condition_rest, boundary_conditions_parabolic,
                                     boundary_condition_slip_wall) < 1.0e-9
     end
+
+    # Moving adiabatic walls: The viscous stresses of the linear velocity are constant,
+    # so only the viscous dissipation
+    # `tau_12 * dv1/dy + tau_23 * dv2/dz + tau_13 * dv3/dx` remains.
+    velocity(x) = SVector(0.5 + 0.4 * x[2], -0.1 + 0.2 * x[3], 0.3 + 0.1 * x[1])
+    function initial_condition_moving(x, t, equations)
+        return prim2cons(SVector(1, velocity(x)..., R * temperature(x)), equations)
+    end
+    velocity_bc = NoSlip((x, t, equations) -> velocity(x))
+    boundary_conditions_parabolic = (; x_neg = wall(velocity_bc, -0.3 * kappa),
+                                     x_pos = wall(velocity_bc, 0.3 * kappa),
+                                     y_neg = wall(velocity_bc, 0.2 * kappa),
+                                     y_pos = wall(velocity_bc, -0.2 * kappa),
+                                     z_neg = wall(velocity_bc, -0.1 * kappa),
+                                     z_pos = wall(velocity_bc, 0.1 * kappa))
+    du_ode = rhs_parabolic(mesh_tree, solver, equations, equations_parabolic,
+                           initial_condition_moving, boundary_conditions_parabolic,
+                           boundary_condition_slip_wall)
+    du = reshape(du_ode, nvariables(equations), :)
+    @test maximum(abs, du .- SVector(0, 0, 0, 0, mu * (0.4^2 + 0.2^2 + 0.1^2))) < 1.0e-9
 end
 
 @testitem "Parabolic3D: P4estMesh3D: elixir_advection_diffusion_nonperiodic.jl (LDG)" setup=[

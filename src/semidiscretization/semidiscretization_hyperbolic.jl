@@ -526,6 +526,36 @@ function Base.show(io::IO, ::MIME"text/plain", semi::SemidiscretizationHyperboli
     end
 end
 
+# CGSEM stores the solution element-locally like DGSEM, which `ndofsglobal` tracks across
+# MPI ranks. The summary shows both this number and the number of unique C0 nodes.
+function Base.show(io::IO, ::MIME"text/plain",
+                   semi::SemidiscretizationHyperbolic{<:Any, <:Any, <:Any, <:Any, <:Any,
+                                                      <:CGSEM})
+    @nospecialize semi # reduce precompilation time
+
+    if get(io, :compact, false)
+        show(io, semi)
+    else
+        summary_header(io, "SemidiscretizationHyperbolic")
+        summary_line(io, "#spatial dimensions", ndims(semi.equations))
+        summary_line(io, "mesh", semi.mesh)
+        summary_line(io, "equations", semi.equations |> typeof |> nameof)
+        summary_line(io, "initial condition", semi.initial_condition)
+
+        print_boundary_conditions(io, semi)
+
+        summary_line(io, "source terms", semi.source_terms)
+        if nauxvariables(semi.equations) > 0
+            summary_line(io, "auxiliary variables", semi.cache.aux_vars.aux_field)
+        end
+        summary_line(io, "solver", semi.solver |> typeof |> nameof)
+        summary_line(io, "total DGSEM #DOFs per field", ndofsglobal(semi))
+        summary_line(io, "total unique CGSEM #DOFs per field",
+                     nnodes_unique(semi.cache.assembly))
+        summary_footer(io)
+    end
+end
+
 # type alias for dispatch in printing of boundary conditions
 #! format: off
 const SemiHypMeshBCSolver{Mesh, BoundaryConditions, Solver} =
