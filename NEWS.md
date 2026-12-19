@@ -134,6 +134,12 @@ for human readability.
   normal or that rely on the normal pointing in positive coordinate direction. Conditions
   that return `flux_inner` or compute the flux from the passed normal are not affected
   ([#3540]).
+- Multi-threaded reductions, e.g., for the time step of the `StepsizeCallback`, the
+  `AnalysisCallback`, the `GlmSpeedCallback`, and the bounds checks of subcell limiters,
+  now respect the threading backend selected via `Trixi.set_threading_backend!`. They
+  previously always used Polyester.jl, even with the `:serial` or `:static` backends.
+  With the `:static` and `:kernelabstractions` backends and multiple threads, results
+  of sums may change at round-off level ([#3517]).
 
 #### Deprecated
 
