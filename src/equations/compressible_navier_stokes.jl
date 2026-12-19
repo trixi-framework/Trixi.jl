@@ -138,6 +138,9 @@ gray body wall, ``\sigma`` is the Stefan-Boltzmann constant, and ``T_\infty`` is
 far-field temperature of the surroundings to which the wall radiates.
 In steady state, the wall temperature is the radiation-adiabatic temperature.
 
+Since the prescribed normal heat flux depends on the wall temperature itself,
+this can be interpreted as a nonlinear Robin boundary condition for the temperature.
+
 The boundary condition is imposed weakly as a (nonlinear) heat flux boundary condition:
 As for [`Adiabatic`](@ref), the temperature at the wall is taken from the interior
 for the computation of the gradients. In the divergence of the parabolic fluxes,
