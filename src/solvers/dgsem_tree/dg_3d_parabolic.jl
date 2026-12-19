@@ -57,16 +57,6 @@ function transform_variables!(u_transformed, u, mesh::Union{TreeMesh{3}, P4estMe
     return nothing
 end
 
-function reset_gradients!(gradients::NTuple{3}, dg::DG, cache)
-    gradients_x, gradients_y, gradients_z = gradients
-
-    set_zero!(gradients_x, dg, cache)
-    set_zero!(gradients_y, dg, cache)
-    set_zero!(gradients_z, dg, cache)
-
-    return nothing
-end
-
 # This is the version used when calculating the divergence of the parabolic fluxes.
 # Identical to weak-form volume integral/kernel for the purely hyperbolic case,
 # except that the fluxes are here already precomputed in `calc_parabolic_fluxes!`
@@ -86,6 +76,8 @@ function calc_volume_integral!(du, flux_parabolic, mesh::TreeMesh{3},
 
     @threaded for element in eachelement(dg, cache)
         @inbounds begin
+            set_zero_element!(du, element)
+
             # Calculate volume terms in one element
             for k in eachnode(dg), j in eachnode(dg), i in eachnode(dg)
                 flux_1_node = get_node_vars(flux_parabolic_x, equations_parabolic, dg,
@@ -406,17 +398,19 @@ function calc_parabolic_fluxes!(flux_parabolic,
     return nothing
 end
 
-# TODO: parabolic; decide if we should keep this.
-function get_unsigned_normal_vector_3d(direction)
+# Unit normal vector pointing out of the domain at a boundary in the given `direction`,
+# i.e., 1 => -x, 2 => +x, 3 => -y, 4 => +y, 5 => -z, 6 => +z
+@inline function get_outward_normal_vector_3d(direction, ::Type{RealT}) where {RealT}
     if direction > 6 || direction < 1
         error("Direction = $direction; in 3D, direction should be 1, 2, 3, 4, 5, or 6.")
     end
+    sign_normal = isodd(direction) ? -one(RealT) : one(RealT)
     if direction == 1 || direction == 2
-        return SVector(1.0, 0.0, 0.0)
+        return SVector(sign_normal, zero(RealT), zero(RealT))
     elseif direction == 3 || direction == 4
-        return SVector(0.0, 1.0, 0.0)
+        return SVector(zero(RealT), sign_normal, zero(RealT))
     else
-        return SVector(0.0, 0.0, 1.0)
+        return SVector(zero(RealT), zero(RealT), sign_normal)
     end
 end
 
@@ -484,6 +478,9 @@ function calc_boundary_flux_by_direction_gradient!(surface_flux_values::Abstract
                                        equations_parabolic, dg, cache)
     end
 
+    normal_direction = get_outward_normal_vector_3d(direction,
+                                                    eltype(node_coordinates))
+
     @threaded for boundary in first_boundary:last_boundary
         @inbounds begin
             # Get neighboring element
@@ -507,7 +504,7 @@ function calc_boundary_flux_by_direction_gradient!(surface_flux_values::Abstract
                 x = get_node_coords(node_coordinates, equations_parabolic, dg,
                                     i, j, boundary)
                 flux = boundary_condition(flux_inner, u_inner,
-                                          get_unsigned_normal_vector_3d(direction),
+                                          normal_direction,
                                           x, t, Gradient(), equations_parabolic)
 
                 # Copy flux to left and right element storage
@@ -589,6 +586,15 @@ function calc_boundary_flux_by_direction_divergence!(surface_flux_values::Abstra
                                        equations_parabolic, dg, cache)
     end
 
+    normal_direction = get_outward_normal_vector_3d(direction,
+                                                    eltype(node_coordinates))
+    # `cache.boundaries.u` and `surface_flux_values` contain fluxes in positive
+    # coordinate direction. Boundary conditions receive and return fluxes in outward
+    # normal direction, as for the other mesh types (see, e.g., `prolong2boundaries!`
+    # for the `P4estMesh`). Both differ by a sign at boundaries in negative coordinate
+    # directions.
+    sign_normal = isodd(direction) ? -1 : 1
+
     @threaded for boundary in first_boundary:last_boundary
         @inbounds begin
             # Get neighboring element
@@ -613,13 +619,15 @@ function calc_boundary_flux_by_direction_divergence!(surface_flux_values::Abstra
                 # NoSlipWall/Adiabatic boundary conditions for CompressibleNavierStokesDiffusion3D as of 2022-6-27.
                 # It will not work with implementations which utilize `u_inner` to impose boundary conditions, such as
                 # the `Slip` boundary condition, which can be imposed to realize reflective or symmetric boundaries.
-                flux = boundary_condition(flux_inner, nothing,
-                                          get_unsigned_normal_vector_3d(direction),
+                flux = boundary_condition(sign_normal * flux_inner, nothing,
+                                          normal_direction,
                                           x, t, Divergence(), equations_parabolic)
 
-                # Copy flux to left and right element storage
+                # Convert back to the flux in positive coordinate direction and copy it to
+                # the element storage
                 for v in eachvariable(equations_parabolic)
-                    surface_flux_values[v, i, j, direction, neighbor] = flux[v]
+                    surface_flux_values[v, i, j, direction, neighbor] = sign_normal *
+                                                                        flux[v]
                 end
             end
         end
@@ -1053,6 +1061,10 @@ function calc_volume_integral_gradient!(gradients, u_transformed,
 
     @threaded for element in eachelement(dg, cache)
         @inbounds begin
+            set_zero_element!(gradients_x, element)
+            set_zero_element!(gradients_y, element)
+            set_zero_element!(gradients_z, element)
+
             # Calculate volume terms in one element,
             # corresponds to `kernel` functions for the hyperbolic part of the flux
             for k in eachnode(dg), j in eachnode(dg), i in eachnode(dg)
@@ -1139,7 +1151,8 @@ function calc_surface_integral_gradient!(gradients,
 
     gradients_x, gradients_y, gradients_z = gradients
 
-    # Note that all fluxes have been computed with outward-pointing normal vectors.
+    # Note that the numerical traces do not include the sign of the outward normal vector,
+    # which is applied below.
     # We also use explicit assignments instead of `+=` to let `@muladd` turn these
     # into FMAs (see comment at the top of the file).
     factor = inverse_weights[1] # For LGL basis: Identical to weighted boundary interpolation at x = ±1
