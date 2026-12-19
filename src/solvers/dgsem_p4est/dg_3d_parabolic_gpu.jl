@@ -371,6 +371,7 @@ end
 
 @kernel inbounds=true function calc_boundary_flux_KAkernel!(surface_flux_values,
                                                             u_or_flux,
+                                                            u_transformed,
                                                             aux,
                                                             boundary_condition_indices,
                                                             neighbor_ids,
@@ -388,7 +389,8 @@ end
     # Use the local index to get the global boundary index from the pre-sorted list
     boundary = boundary_condition_indices[local_index]
 
-    calc_boundary_flux_per_node!(surface_flux_values, u_or_flux, aux, t,
+    calc_boundary_flux_per_node!(surface_flux_values, u_or_flux, u_transformed,
+                                 aux, t,
                                  boundary_condition, operator_type, MeshT,
                                  equations_parabolic, dg, boundary, neighbor_ids,
                                  node_indices_arr, index_range, node_coordinates,
@@ -396,7 +398,9 @@ end
 end
 
 Base.@propagate_inbounds function calc_boundary_flux_per_node!(surface_flux_values,
-                                                               u_or_flux, aux, t,
+                                                               u_or_flux,
+                                                               u_transformed,
+                                                               aux, t,
                                                                boundary_condition,
                                                                operator_type,
                                                                MeshT::Type{<:P4estMesh{3}},
@@ -430,14 +434,17 @@ Base.@propagate_inbounds function calc_boundary_flux_per_node!(surface_flux_valu
                                             i_node, j_node, k_node, element)
 
     # Prolong the inner value to the boundary node, which is stored in
-    # `boundaries.u` in the CPU version
-    u_inner = boundary_inner_value_parabolic(operator_type, u_or_flux,
-                                             normal_direction, equations_parabolic,
-                                             dg, i_node, j_node, k_node, element)
+    # `boundaries.u` in the CPU version.
+    # TODO: revisit if we want more general boundary treatments.
+    # This interior trace is used directly as the inner value of the boundary numerical
+    # flux, which is consistent with BR1 and LDG.
+    flux_inner = boundary_inner_value_parabolic(operator_type, u_or_flux,
+                                                normal_direction, equations_parabolic,
+                                                dg, i_node, j_node, k_node, element)
 
-    # This assumes the gradient numerical flux at the boundary is the gradient variable,
-    # which is consistent with BR1, LDG.
-    flux_inner = u_inner
+    # The transformed solution at the boundary node is passed in both stages, see 2D
+    u_inner = get_node_vars(u_transformed, equations_parabolic, dg,
+                            i_node, j_node, k_node, element)
 
     # Coordinates at boundary node
     x = get_node_coords(node_coordinates, equations_parabolic, dg,
