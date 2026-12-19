@@ -66,7 +66,7 @@ function boundary_condition_newton_cooling(flux_inner, u_inner,
     return SVector(-h() * (u_inner[1] - temp_wall()) / cp_vol() * norm(normal_direction))
 end
 
-# Inflow at the left and outflow at the right. 
+# Inflow at the left and outflow at the right.
 # The flow is parallel to the bottom and top, so nothing has to be imposed there for the advection.
 boundary_conditions = (; x_neg = BoundaryConditionDirichlet(boundary_value_inflow),
                        x_pos = boundary_condition_do_nothing,
