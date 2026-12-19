@@ -43,5 +43,10 @@
     "verdict": "success",
     "summary": "Benchmark suite MPI 1.13 PID.\n\n| Measurement | Current | Baseline | Unit | Ratio | Status |\n| --- | --- | --- | --- | --- | --- |\n| euler_source_terms/ranks=192 | 9.938369020581905e-08 | 1.0986492913363226e-07 | s | 0.905 | ok |\n| euler_source_terms/ranks=24 | 1.465987781016696e-07 | 1.5365004250349636e-07 | s | 0.954 | ok |\n| euler_source_terms/ranks=384 | 2.1897459783167516e-07 | 1.9668049525453897e-07 | s | 1.113 | ok |\n| euler_source_terms/ranks=48 | 1.4278335861942137e-07 | 1.4563887545350636e-07 | s | 0.980 | ok |\n| euler_source_terms/ranks=8 | 1.4285989234503797e-07 | 1.4865480442197305e-07 | s | 0.961 | ok |\n| euler_source_terms/ranks=96 | 1.3645818062549305e-07 | 1.3423934836720022e-07 | s | 1.017 | ok |\n\nBaseline commit a86977aa32c6f896f71bb960e0736ed5a9c3220e.\n\nMeasured commit 70c44df184415847bb87178ae7d41353bf6ccb72, benchmark result success.\n\nWarning threshold 130%, failure threshold 200%.\n",
     "warnings": 0
+  },
+  "10376/170120/Threads 1.10 PID": {
+    "verdict": "success",
+    "summary": "Benchmark suite Threads 1.10 PID.\n\n| Measurement | Current | Baseline | Unit | Ratio | Status |\n| --- | --- | --- | --- | --- | --- |\n| euler_source_terms/threads=1 | 5.0545420932769776e-08 | 5.52849599647522e-08 | s | 0.914 | ok |\n| euler_source_terms/threads=192 | 3.281007709906878e-07 | 3.221774927187106e-07 | s | 1.018 | ok |\n| euler_source_terms/threads=24 | 1.5010645889401747e-07 | 1.5500122522498547e-07 | s | 0.968 | ok |\n| euler_source_terms/threads=48 | 1.6253429012572127e-07 | 1.6328146470926575e-07 | s | 0.995 | ok |\n| euler_source_terms/threads=8 | 1.4044232883603555e-07 | 1.4745263765590398e-07 | s | 0.952 | ok |\n| euler_source_terms/threads=96 | 2.0600237295939792e-07 | 2.1172523327756004e-07 | s | 0.973 | ok |\n\nBaseline commit a86977aa32c6f896f71bb960e0736ed5a9c3220e.\n\nMeasured commit 70c44df184415847bb87178ae7d41353bf6ccb72, benchmark result success.\n\nWarning threshold 130%, failure threshold 200%.\n",
+    "warnings": 0
   }
 }
