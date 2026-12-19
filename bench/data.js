@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797642881708,
+  "lastUpdate": 1797642902296,
   "repoUrl": "https://github.com/trixi-framework/Trixi.jl",
   "entries": {
     "GPU 1.10 PID": [
@@ -274,6 +274,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "euler_source_terms/threads=96",
             "value": 2.0558873302944322e-7,
+            "unit": "s"
+          }
+        ]
+      }
+    ],
+    "GPU 1.13 PID": [
+      {
+        "commit": {
+          "author": {
+            "name": "Hendrik Ranocha",
+            "username": "ranocha",
+            "email": "ranocha@users.noreply.github.com"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "70c44df184415847bb87178ae7d41353bf6ccb72",
+          "message": "use outward normal also for parabolic BCs on the TreeMesh (#3540)\n\n* use outward normal also for parabolic BCs on the TreeMesh\n\n* update comments",
+          "timestamp": "2026-12-18T15:56:10Z",
+          "url": "https://github.com/trixi-framework/Trixi.jl/commit/70c44df184415847bb87178ae7d41353bf6ccb72"
+        },
+        "date": 1797642902285,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "taylor_green_vortex/gpus=1",
+            "value": 7.750987824535065e-10,
+            "unit": "s"
+          },
+          {
+            "name": "taylor_green_vortex/gpus=2",
+            "value": 9.072028595299945e-10,
             "unit": "s"
           }
         ]
