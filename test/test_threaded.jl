@@ -199,11 +199,20 @@ end
     Setup,
     ThreadedExamples
 ] tags=[:threaded] begin
+    # The errors depend on the version of OrdinaryDiffEqNonlinearSolve.jl, which changed
+    # the Newton iterations of `KenCarp4` in v2.12.0 (SciML/OrdinaryDiffEq.jl#4882).
+    # The `downgrade` CI job uses an older version.
+    if get(ENV, "TRIXI_TEST", "") == "downgrade"
+        l2_expected = [8.40483031802723e-6]
+        linf_expected = [2.8990878868540015e-5]
+    else
+        l2_expected = [8.390649658996408e-6]
+        linf_expected = [2.8517427847984944e-5]
+    end
     @test_trixi_include(joinpath(EXAMPLES_DIR, "tree_1d_dgsem",
                                  "elixir_advection_diffusion.jl"),
                         initial_refinement_level=4, tspan=(0.0, 0.4), polydeg=3,
-                        l2=[8.40483031802723e-6],
-                        linf=[2.8990878868540015e-5])
+                        l2=l2_expected, linf=linf_expected)
 
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)

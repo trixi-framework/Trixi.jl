@@ -9,8 +9,8 @@ end
     @test_trixi_include(joinpath(EXAMPLES_DIR, "tree_1d_dgsem",
                                  "elixir_advection_diffusion.jl"),
                         initial_refinement_level=4, tspan=(0.0, 0.4), polydeg=3,
-                        l2=[8.40483031802723e-6],
-                        linf=[2.8990878868540015e-5])
+                        l2=[8.390649658996408e-6],
+                        linf=[2.8517427847984944e-5])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
@@ -67,8 +67,8 @@ end
 ] tags=[:parabolic_part1] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR, "tree_1d_dgsem",
                                  "elixir_advection_diffusion_restart.jl"),
-                        l2=[1.0679933947301556e-5],
-                        linf=[3.910500545667439e-5])
+                        l2=[1.068119836727418e-5],
+                        linf=[3.913755963289023e-5])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
@@ -142,8 +142,8 @@ end
                 abstol = time_abs_tol, reltol = time_int_tol,
                 ode_default_options()..., callback = callbacks)
     l2_error, linf_error = analysis_callback(sol)
-    @test l2_error ≈ [6.487940740394583e-6]
-    @test linf_error ≈ [3.262867898701227e-5]
+    @test l2_error ≈ [6.551367209839249e-6]
+    @test linf_error ≈ [3.38347053217003e-5]
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
