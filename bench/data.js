@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797642967791,
+  "lastUpdate": 1797642991888,
   "repoUrl": "https://github.com/trixi-framework/Trixi.jl",
   "entries": {
     "GPU 1.10 PID": [
@@ -430,6 +430,58 @@ window.BENCHMARK_DATA = {
           {
             "name": "euler_source_terms/threads=96",
             "value": 2.0558873302944322e-7,
+            "unit": "s"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Hendrik Ranocha",
+            "username": "ranocha",
+            "email": "ranocha@users.noreply.github.com"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "70c44df184415847bb87178ae7d41353bf6ccb72",
+          "message": "use outward normal also for parabolic BCs on the TreeMesh (#3540)\n\n* use outward normal also for parabolic BCs on the TreeMesh\n\n* update comments",
+          "timestamp": "2026-12-18T15:56:10Z",
+          "url": "https://github.com/trixi-framework/Trixi.jl/commit/70c44df184415847bb87178ae7d41353bf6ccb72"
+        },
+        "date": 1797642991878,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "euler_source_terms/threads=1",
+            "value": 5.508330589930216e-8,
+            "unit": "s"
+          },
+          {
+            "name": "euler_source_terms/threads=192",
+            "value": 3.215351874313926e-7,
+            "unit": "s"
+          },
+          {
+            "name": "euler_source_terms/threads=24",
+            "value": 1.4855307182929535e-7,
+            "unit": "s"
+          },
+          {
+            "name": "euler_source_terms/threads=48",
+            "value": 1.6310163974090537e-7,
+            "unit": "s"
+          },
+          {
+            "name": "euler_source_terms/threads=8",
+            "value": 1.382923190079336e-7,
+            "unit": "s"
+          },
+          {
+            "name": "euler_source_terms/threads=96",
+            "value": 2.0476733785126033e-7,
             "unit": "s"
           }
         ]
