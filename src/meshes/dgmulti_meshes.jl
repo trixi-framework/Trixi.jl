@@ -85,6 +85,14 @@ function get_approximation_type_string(::SBP{StartUpDG.Kubatko{StartUpDG.Legendr
     return "SBP{Kubatko{LegendreFaceNodes}}"
 end
 get_approximation_type_string(::SBP{StartUpDG.Hicken}) = "SBP{Hicken}"
+# The number of nodes of `SummationByPartsDiagE` depends on the quadrature degree, which is
+# thus stored, too. It is always set for the approximation type of a `RefElemData`.
+function get_approximation_type_string(approximation_type::SBP{<:StartUpDG.SummationByPartsDiagE{FaceNodeType}}) where {FaceNodeType}
+    (; quadrature_degree) = approximation_type.data
+    str = "SBP{SummationByPartsDiagE{$(nameof(FaceNodeType))}}"
+    return quadrature_degree === nothing ? str :
+           str * "(quadrature_degree=$quadrature_degree)"
+end
 get_approximation_type_string(::TensorProductWedge) = "TensorProductWedge"
 # Fallback for approximation types which cannot be reconstructed from a string
 function get_approximation_type_string(approximation_type)
@@ -93,7 +101,21 @@ end
 
 # "Inverse" of `get_approximation_type_string`. `TensorProductWedge` is not supported here
 # since it is reconstructed from the polynomial degrees of its factors when loading a mesh.
+# Constructing a `RefElemData` with `SummationByPartsDiagE` nodes (e.g., `SBP()` on `Tet()`)
+# requires loading SummationByParts.jl.
 function get_approximation_type_from_string(input::String)
+    # Files written by Trixi.jl v0.18.14 and earlier contain module prefixes (`StartUpDG.`) and
+    # no quadrature degree, in which case we use the default of StartUpDG.jl.
+    match_diagE = match(r"^SBP\{(?:StartUpDG\.)?SummationByPartsDiagE\{(?:StartUpDG\.)?(Lobatto|Legendre)FaceNodes\}\}(?:\(quadrature_degree=(\d+)\))?$",
+                        input)
+    if match_diagE !== nothing
+        face_node_type = match_diagE[1] == "Lobatto" ? StartUpDG.LobattoFaceNodes :
+                         StartUpDG.LegendreFaceNodes
+        quadrature_degree = match_diagE[2] === nothing ? nothing :
+                            parse(Int, match_diagE[2])
+        return SBP(StartUpDG.SummationByPartsDiagE{face_node_type}(; quadrature_degree))
+    end
+
     if input == "Polynomial"
         return Polynomial()
     elseif input == "GaussSBP"
