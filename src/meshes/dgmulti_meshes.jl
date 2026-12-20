@@ -101,8 +101,10 @@ end
 
 # "Inverse" of `get_approximation_type_string`. `TensorProductWedge` is not supported here
 # since it is reconstructed from the polynomial degrees of its factors when loading a mesh.
-# Constructing a `RefElemData` with `SummationByPartsDiagE` nodes (e.g., `SBP()` on `Tet()`)
-# requires loading SummationByParts.jl.
+# Note that constructing a `RefElemData` from the returned approximation type requires loading
+# SummationByParts.jl for `SummationByPartsDiagE` nodes (the default of `SBP()` on `Tet()`), but
+# not for the other SBP nodes (`TensorProductLobatto`, `Kubatko`, `Hicken`), which are provided
+# by StartUpDG.jl itself.
 function get_approximation_type_from_string(input::String)
     # `SummationByPartsDiagE` nodes are stored as, e.g.,
     #   "SBP{SummationByPartsDiagE{LobattoFaceNodes}}(quadrature_degree)".
