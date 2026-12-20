@@ -436,9 +436,9 @@ function max_dt(u, t, mesh::DGMultiMesh,
     rd = dg.basis
 
     dt_min = floatmax(typeof(t))
-    for e in eachelement(mesh, dg, cache)
+    @batch reduction=(min, dt_min) for e in eachelement(mesh, dg, cache)
         h_e = StartUpDG.estimate_h(e, rd, md)
-        max_speeds = ntuple(_ -> nextfloat(zero(t)), NDIMS)
+        max_speeds = ntuple(Returns(nextfloat(zero(t))), Val(NDIMS))
         for i in Base.OneTo(rd.Np) # loop over nodes
             lambda_i = max_abs_speeds(u[i, e], equations)
 
@@ -464,17 +464,17 @@ function max_dt(u, t, mesh::DGMultiMesh,
     @unpack md = mesh
     rd = dg.basis
 
-    # Compute max_speeds only once, since it's constant for all nodes/elements
-    max_speeds = max_abs_speeds(equations)
+    # Compute max_speeds_hyperbolic only once, since it's constant for all nodes/elements
+    max_speeds_hyperbolic = max_abs_speeds(equations)
 
     # estimate diffusive "wavespeed" as diffusivity / h
     # this corresponds to a CFL of h^2 * diffusivity
     diffusivity = max_diffusivity(equations_parabolic)
 
     dt_min = floatmax(typeof(t))
-    for e in eachelement(mesh, dg, cache)
+    @batch reduction=(min, dt_min) for e in eachelement(mesh, dg, cache)
         h_e = StartUpDG.estimate_h(e, rd, md)
-        max_speeds = max.(max_speeds, diffusivity / h_e)
+        max_speeds = max.(max_speeds_hyperbolic, diffusivity / h_e)
         dt_min = min(dt_min, h_e / sum(max_speeds))
     end
     # This mimics `max_dt` for `TreeMesh`, except that `nnodes(dg)` is replaced by
@@ -492,9 +492,9 @@ function max_dt(u, t, mesh::DGMultiMesh,
     rd = dg.basis
 
     dt_min = floatmax(typeof(t))
-    for e in eachelement(mesh, dg, cache)
+    @batch reduction=(min, dt_min) for e in eachelement(mesh, dg, cache)
         h_e = StartUpDG.estimate_h(e, rd, md)
-        max_speeds = ntuple(_ -> nextfloat(zero(t)), NDIMS)
+        max_speeds = ntuple(Returns(nextfloat(zero(t))), Val(NDIMS))
         for i in Base.OneTo(rd.Np) # loop over nodes
             lambda_i = max_abs_speeds(u[i, e], equations)
             max_speeds = max.(max_speeds, lambda_i)
@@ -518,7 +518,7 @@ function max_dt(u, t, mesh::DGMultiMesh,
     max_speeds = max_abs_speeds(equations)
 
     dt_min = floatmax(typeof(t))
-    for e in eachelement(mesh, dg, cache)
+    @batch reduction=(min, dt_min) for e in eachelement(mesh, dg, cache)
         h_e = StartUpDG.estimate_h(e, rd, md)
         dt_min = min(dt_min, h_e / sum(max_speeds))
     end
