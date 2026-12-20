@@ -104,8 +104,17 @@ end
 # Constructing a `RefElemData` with `SummationByPartsDiagE` nodes (e.g., `SBP()` on `Tet()`)
 # requires loading SummationByParts.jl.
 function get_approximation_type_from_string(input::String)
-    # Files written by Trixi.jl v0.18.14 and earlier contain module prefixes (`StartUpDG.`) and
-    # no quadrature degree, in which case we use the default of StartUpDG.jl.
+    # `SummationByPartsDiagE` nodes are stored as, e.g.,
+    #   "SBP{SummationByPartsDiagE{LobattoFaceNodes}}(quadrature_degree)".
+    # Trixi.jl v0.18.14 and earlier had no specialized string for these nodes and stored the
+    # printed Julia type instead, e.g.,
+    #   "SBP{StartUpDG.SummationByPartsDiagE{StartUpDG.LobattoFaceNodes}}".
+    # To still be able to load such files, the regex below treats two parts as optional:
+    # - The prefix `StartUpDG.`, which Julia prints for names not available in `Main`.
+    # - The quadrature degree, which is a field value and thus not part of the printed type.
+    #   If it is missing, we pass `nothing`, for which StartUpDG.jl uses its default
+    #   `2 * polydeg - 1`. This is correct unless the simulation used a custom degree, which
+    #   cannot be recovered from these old files.
     match_diagE = match(r"^SBP\{(?:StartUpDG\.)?SummationByPartsDiagE\{(?:StartUpDG\.)?(Lobatto|Legendre)FaceNodes\}\}(?:\(quadrature_degree=(\d+)\))?$",
                         input)
     if match_diagE !== nothing
