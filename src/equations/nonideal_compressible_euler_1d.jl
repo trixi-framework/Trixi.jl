@@ -76,45 +76,6 @@ varnames(::typeof(cons2prim), ::NonIdealCompressibleEulerEquations1D) = ("rho",
                                                                          "v1",
                                                                          "p")
 
-"""
-    cons2thermo(u, equations::AbstractNonIdealCompressibleEulerEquations)
-
-Convert conservative variables to specific volume, velocity, and temperature
-variables `V, v1, T`. These are referred to as "thermodynamic" variables since
-equation of state routines are assumed to be evaluated in terms of `V` and `T`.
-"""
-@inline function cons2thermo(u, equations::NonIdealCompressibleEulerEquations1D)
-    eos = equations.equation_of_state
-    rho, rho_v1, rho_e_total = u
-
-    V = inv(rho)
-    v1 = rho_v1 * V
-    e_internal = (rho_e_total - 0.5f0 * rho_v1 * v1) * V
-    T = temperature(V, e_internal, eos)
-
-    return SVector(V, v1, T)
-end
-
-varnames(::typeof(cons2thermo), ::NonIdealCompressibleEulerEquations1D) = ("V",
-                                                                           "v1",
-                                                                           "T")
-
-"""
-    thermo2cons(thermo, equations::AbstractNonIdealCompressibleEulerEquations)
-
-Convert "thermodynamic" variables (specific volume, velocity, and temperature) to
-conserved variables (density, momentum, and total energy).
-"""
-@inline function thermo2cons(thermo, equations::NonIdealCompressibleEulerEquations1D)
-    eos = equations.equation_of_state
-    V, v1, T = thermo
-    rho = inv(V)
-    rho_v1 = rho * v1
-    e_internal = energy_internal_specific(V, T, eos)
-    rho_e_total = rho * e_internal + 0.5f0 * rho_v1 * v1
-    return SVector(rho, rho_v1, rho_e_total)
-end
-
 # Calculate 1D flux for a single point
 @inline function flux(u, orientation::Integer,
                       equations::NonIdealCompressibleEulerEquations1D)
@@ -318,6 +279,45 @@ end
     c = speed_of_sound(V, T, eos)
 
     return (abs(v1) + c,)
+end
+
+"""
+    cons2thermo(u, equations::AbstractNonIdealCompressibleEulerEquations)
+
+Convert conservative variables to specific volume, velocity, and temperature
+variables `V, v1, T`. These are referred to as "thermodynamic" variables since
+equation of state routines are assumed to be evaluated in terms of `V` and `T`.
+"""
+@inline function cons2thermo(u, equations::NonIdealCompressibleEulerEquations1D)
+    eos = equations.equation_of_state
+    rho, rho_v1, rho_e_total = u
+
+    V = inv(rho)
+    v1 = rho_v1 * V
+    e_internal = (rho_e_total - 0.5f0 * rho_v1 * v1) * V
+    T = temperature(V, e_internal, eos)
+
+    return SVector(V, v1, T)
+end
+
+varnames(::typeof(cons2thermo), ::NonIdealCompressibleEulerEquations1D) = ("V",
+                                                                           "v1",
+                                                                           "T")
+
+"""
+    thermo2cons(thermo, equations::AbstractNonIdealCompressibleEulerEquations)
+
+Convert "thermodynamic" variables (specific volume, velocity, and temperature) to
+conserved variables (density, momentum, and total energy).
+"""
+@inline function thermo2cons(thermo, equations::NonIdealCompressibleEulerEquations1D)
+    eos = equations.equation_of_state
+    V, v1, T = thermo
+    rho = inv(V)
+    rho_v1 = rho * v1
+    e_internal = energy_internal_specific(V, T, eos)
+    rho_e_total = rho * e_internal + 0.5f0 * rho_v1 * v1
+    return SVector(rho, rho_v1, rho_e_total)
 end
 
 # Convert conservative variables to entropy
