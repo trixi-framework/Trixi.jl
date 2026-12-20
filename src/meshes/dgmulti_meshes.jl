@@ -114,9 +114,11 @@ end
 function get_approximation_type_from_string(input::String)
     # `SummationByPartsDiagE` nodes are stored as, e.g.,
     #   "SBP{SummationByPartsDiagE{LobattoFaceNodes}}(quadrature_degree=5)".
+    #
     # Trixi.jl v0.18.14 and earlier had no specialized string for these nodes and stored the
     # printed Julia type instead, e.g.,
     #   "SBP{StartUpDG.SummationByPartsDiagE{StartUpDG.LobattoFaceNodes}}".
+    #
     # To still be able to load such files (backward compatible), the regex below treats two parts as optional:
     #   - The prefix `StartUpDG.`, which Julia prints for names not available in `Main`.
     #   - The quadrature degree, which is a field value and thus not part of the printed type.
