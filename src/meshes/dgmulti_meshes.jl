@@ -85,8 +85,10 @@ function get_approximation_type_string(::SBP{StartUpDG.Kubatko{StartUpDG.Legendr
     return "SBP{Kubatko{LegendreFaceNodes}}"
 end
 get_approximation_type_string(::SBP{StartUpDG.Hicken}) = "SBP{Hicken}"
-# The number of nodes of `SummationByPartsDiagE` depends on the quadrature degree, which is
-# thus stored, too. It is always set for the approximation type of a `RefElemData`.
+# The number of nodes of `SummationByPartsDiagE` depends on the quadrature degree,
+# which is thus stored for this approximation type.
+# The quadrature degree is optional and can be `nothing`.
+# It is always set for the approximation type of a `RefElemData`.
 function get_approximation_type_string(approximation_type::SBP{<:StartUpDG.SummationByPartsDiagE{FaceNodeType}}) where {FaceNodeType}
     (; quadrature_degree) = approximation_type.data
     str = "SBP{SummationByPartsDiagE{$(nameof(FaceNodeType))}}"
@@ -101,10 +103,11 @@ end
 
 # "Inverse" of `get_approximation_type_string`. `TensorProductWedge` is not supported here
 # since it is reconstructed from the polynomial degrees of its factors when loading a mesh.
-# Note that constructing a `RefElemData` from the returned approximation type requires loading
-# SummationByParts.jl for `SummationByPartsDiagE` nodes (the default of `SBP()` on `Tet()`), but
-# not for the other SBP nodes (`TensorProductLobatto`, `Kubatko`, `Hicken`), which are provided
-# by StartUpDG.jl itself.
+# Note that constructing a `RefElemData` from the returned approximation type for
+#  `SummationByPartsDiagE` nodes (the default of `SBP()` on `Tet()`) requires loading
+# SummationByParts.jl.
+# This is not the case for the other SBP nodes (`TensorProductLobatto`, `Kubatko`, `Hicken`),
+# which are provided by StartUpDG.jl itself.
 function get_approximation_type_from_string(input::String)
     # `SummationByPartsDiagE` nodes are stored as, e.g.,
     #   "SBP{SummationByPartsDiagE{LobattoFaceNodes}}(quadrature_degree)".
