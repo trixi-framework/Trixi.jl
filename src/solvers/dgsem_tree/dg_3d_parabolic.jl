@@ -496,7 +496,6 @@ function calc_boundary_flux_by_direction_gradient!(surface_flux_values::Abstract
                     u_inner = u_rr
                 end
 
-                #ts.
                 # This assumes the gradient numerical flux at the boundary is the gradient variable,
                 # which is consistent with BR1, LDG.
                 flux_inner = u_inner
