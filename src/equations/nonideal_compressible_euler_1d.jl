@@ -35,7 +35,7 @@ by some user-specified equation of state (EOS)
 p = p(V, T)
 ```
 
-Similarly, the internal energy is specified by `e_internal = energy_internal_specific(V, T, eos)`, see
+Similarly, the specific internal energy is specified by `e_internal = energy_internal_specific(V, T, eos)`, see
 [`energy_internal_specific(V, T, eos::IdealGas)`](@ref), [`energy_internal_specific(V, T, eos::VanDerWaals)`](@ref).
 
 Note that all thermodynamic quantities are per unit mass, e.g., the specific volume ``V = 1/\rho``,
@@ -152,8 +152,8 @@ end
     flux_central_terashima_etal(u_ll, u_rr, orientation::Int,
                                 equations::NonIdealCompressibleEulerEquations1D)
 
-A version of the central flux which uses the pressure equilibrium preserving with conservation
-(APEC) internal energy correction of
+A version of the central flux which uses the approximately pressure equilibrium
+preserving with conservation (APEC) internal energy correction of
 "Approximately pressure-equilibrium-preserving scheme for fully conservative
 simulations of compressible multi-species and real-fluid interfacial flows"
 by Terashima, Ly, Ihme (2025). <https://doi.org/10.1016/j.jcp.2024.113701>
@@ -305,7 +305,7 @@ varnames(::typeof(cons2thermo), ::NonIdealCompressibleEulerEquations1D) = ("V",
                                                                            "T")
 
 """
-    thermo2cons(thermo, equations::AbstractNonIdealCompressibleEulerEquations)
+    thermo2cons(thermo, equations::NonIdealCompressibleEulerEquations1D)
 
 Convert "thermodynamic" variables (specific volume, velocity, and temperature) to
 conserved variables (density, momentum, and total energy).

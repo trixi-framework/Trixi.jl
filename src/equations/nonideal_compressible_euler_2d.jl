@@ -26,13 +26,13 @@ The compressible Euler equations
 \end{pmatrix}
 =
 \begin{pmatrix}
-    0 \\ 0 \\ 0
+    0 \\ 0 \\ 0 \\ 0
 \end{pmatrix}
 ```
 for a gas with pressure ``p`` specified by an equation of state (see [`AbstractEquationOfState`](@ref))
 in two space dimensions.
 
-Here, ``\rho`` is the density, ``v_1`` the x-velocity, ``v_2`` is the y-velocity, ``e_{\text{total}}``
+Here, ``\rho`` is the density, ``v_1`` the x-velocity, ``v_2`` the y-velocity, ``e_{\text{total}}``
 the specific total energy, and the pressure ``p`` is given in terms of specific volume ``V = 1/\rho``
 and temperature ``T`` by some user-specified equation of state (EOS) (see [`pressure(V, T, eos::IdealGas)`](@ref),
 [`pressure(V, T, eos::VanDerWaals)`](@ref)) as
@@ -40,7 +40,7 @@ and temperature ``T`` by some user-specified equation of state (EOS) (see [`pres
 p = p(V, T)
 ```
 
-Similarly, the specific internal energy is specified by `e_{\text{internal}} = energy_internal_specific(V, T, eos)`, see
+Similarly, the specific internal energy is specified by `e_internal = energy_internal_specific(V, T, eos)`, see
 [`energy_internal_specific(V, T, eos::IdealGas)`](@ref), [`energy_internal_specific(V, T, eos::VanDerWaals)`](@ref).
 
 Note that all thermodynamic quantities are per unit mass, e.g., the specific volume ``V = 1/\rho``,
@@ -166,7 +166,7 @@ end
 
 """
     boundary_condition_slip_wall(u_inner, normal_direction, direction, x, t,
-                                 surface_flux_function, equations::CompressibleEulerEquations2D)
+                                 surface_flux_function, equations::NonIdealCompressibleEulerEquations2D)
 
 Should be used together with [`StructuredMesh`](@ref).
 """
@@ -191,9 +191,9 @@ end
 
 """
     flux_terashima_etal(u_ll, u_rr, orientation_or_normal_direction,
-                        equations::NonIdealCompressibleEulerEquations1D)
+                        equations::NonIdealCompressibleEulerEquations2D)
 
-Approximately pressure equilibrium conserving (APEC) flux.
+Approximately pressure equilibrium preserving with conservation (APEC) flux.
 
 - H. Terashima, N. Ly, M. Ihme (2025)
   Approximately pressure-equilibrium-preserving scheme for fully conservative simulations of
@@ -296,8 +296,8 @@ end
     flux_central_terashima_etal(u_ll, u_rr, orientation_or_normal_direction,
                                 equations::NonIdealCompressibleEulerEquations2D)
 
-A version of the central flux which uses the approximately pressure equilibrium conserving
-(APEC) internal energy correction.
+A version of the central flux which uses the approximately pressure equilibrium
+preserving with conservation (APEC) internal energy correction.
 
 - H. Terashima, N. Ly, M. Ihme (2025)
   Approximately pressure-equilibrium-preserving scheme for fully conservative simulations of
@@ -514,6 +514,13 @@ end
     return (abs(v1) + c, abs(v2) + c)
 end
 
+"""
+    cons2thermo(u, equations::NonIdealCompressibleEulerEquations2D)
+
+Convert conservative variables to specific volume, velocities, and temperature
+variables `V, v1, v2, T`. These are referred to as "thermodynamic" variables since
+equation of state routines are assumed to be evaluated in terms of `V` and `T`.
+"""
 @inline function cons2thermo(u, equations::NonIdealCompressibleEulerEquations2D)
     eos = equations.equation_of_state
     rho, rho_v1, rho_v2, rho_e_total = u
@@ -532,7 +539,12 @@ varnames(::typeof(cons2thermo), ::NonIdealCompressibleEulerEquations2D) = ("V",
                                                                            "v2",
                                                                            "T")
 
-# Convert thermodynamic variables `V, v1, v2, T` to conservative variables
+"""
+    thermo2cons(thermo, equations::NonIdealCompressibleEulerEquations2D)
+
+Convert "thermodynamic" variables (specific volume, velocities, and temperature) to
+conserved variables (density, momenta, and total energy).
+"""
 @inline function thermo2cons(thermo, equations::NonIdealCompressibleEulerEquations2D)
     eos = equations.equation_of_state
     V, v1, v2, T = thermo
