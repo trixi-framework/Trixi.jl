@@ -75,20 +75,34 @@ end
 # only in the quadrature, which is why they are all represented by `Polynomial()`.
 get_approximation_type_string(::Polynomial) = "Polynomial"
 get_approximation_type_string(::Polynomial{<:Gauss}) = "GaussSBP"
+
 function get_approximation_type_string(::SBP{StartUpDG.TensorProductLobatto})
     return "SBP{TensorProductLobatto}"
 end
+
 function get_approximation_type_string(::SBP{StartUpDG.Kubatko{StartUpDG.LobattoFaceNodes}})
     return "SBP{Kubatko{LobattoFaceNodes}}"
 end
+
 function get_approximation_type_string(::SBP{StartUpDG.Kubatko{StartUpDG.LegendreFaceNodes}})
     return "SBP{Kubatko{LegendreFaceNodes}}"
 end
-get_approximation_type_string(::SBP{StartUpDG.Hicken}) = "SBP{Hicken}"
-# The number of nodes of `SummationByPartsDiagE` depends on the quadrature degree,
-# which is thus stored for this approximation type.
-# The quadrature degree is optional and can be `nothing`.
-# It is always set for the approximation type of a `RefElemData`.
+
+function get_approximation_type_string(::SBP{StartUpDG.Hicken})
+    return "SBP{Hicken}"
+end
+
+# For `SummationByPartsDiagE`, the solution nodes are the nodes of a volume quadrature rule.
+# The `quadrature_degree` can be chosen independently of the polynomial degree `polydeg` of the solver,
+# as long as it is at least `2 * polydeg - 1`, which is the default and required for the SBP property.
+# A higher quadrature degree in general requires more nodes, e.g., for `Tet()` and `polydeg = 3`
+# there are 44 nodes for degree 5 (default), but 51 nodes for degree 6.
+# Thus, `polydeg` and the face node type do not suffice to reconstruct optional higher degree quadrature nodes,
+# and we need to store the quadrature degree, too.
+# If the user does not specify the quadrature degree, it is `nothing` at first, but StartUpDG.jl
+# replaces this by the default value when constructing the `RefElemData`.
+# Hence, the quadrature degree is always known for the approximation type of a `RefElemData`,
+# i.e., when saving a solution.
 function get_approximation_type_string(approximation_type::SBP{<:StartUpDG.SummationByPartsDiagE{FaceNodeType}}) where {FaceNodeType}
     (; quadrature_degree) = approximation_type.data
     str = "SBP{SummationByPartsDiagE{$(nameof(FaceNodeType))}}"
@@ -101,25 +115,21 @@ function get_approximation_type_string(approximation_type)
     return string(typeof(approximation_type))
 end
 
-# "Inverse" of `get_approximation_type_string`. `TensorProductWedge` is not supported here
-# since it is reconstructed from the polynomial degrees of its factors when loading a mesh.
+# "Inverse" of `get_approximation_type_string`.
+#
 # Note that constructing a `RefElemData` from the returned approximation type for
-#  `SummationByPartsDiagE` nodes (the default of `SBP()` on `Tet()`) requires loading
-# SummationByParts.jl.
-# This is not the case for the other SBP nodes (`TensorProductLobatto`, `Kubatko`, `Hicken`),
-# which are provided by StartUpDG.jl itself.
+# `SummationByPartsDiagE` nodes (the default of `SBP()` on `Tet()`) requires loading SummationByParts.jl.
+# This is not the case for the other SBP nodes (`TensorProductLobatto`, `Kubatko`, `Hicken`).
 function get_approximation_type_from_string(input::String)
     # `SummationByPartsDiagE` nodes are stored as, e.g.,
-    #   "SBP{SummationByPartsDiagE{LobattoFaceNodes}}(quadrature_degree)".
+    #   "SBP{SummationByPartsDiagE{LobattoFaceNodes}}(quadrature_degree=5)".
     # Trixi.jl v0.18.14 and earlier had no specialized string for these nodes and stored the
     # printed Julia type instead, e.g.,
     #   "SBP{StartUpDG.SummationByPartsDiagE{StartUpDG.LobattoFaceNodes}}".
-    # To still be able to load such files, the regex below treats two parts as optional:
-    # - The prefix `StartUpDG.`, which Julia prints for names not available in `Main`.
-    # - The quadrature degree, which is a field value and thus not part of the printed type.
-    #   If it is missing, we pass `nothing`, for which StartUpDG.jl uses its default
-    #   `2 * polydeg - 1`. This is correct unless the simulation used a custom degree, which
-    #   cannot be recovered from these old files.
+    # To still be able to load such files (backward compatible), the regex below treats two parts as optional:
+    #   - The prefix `StartUpDG.`, which Julia prints for names not available in `Main`.
+    #   - The quadrature degree, which is a field value and thus not part of the printed type.
+    #     If it is missing, we pass `nothing`, for which StartUpDG.jl uses its default `2 * polydeg - 1`.
     match_diagE = match(r"^SBP\{(?:StartUpDG\.)?SummationByPartsDiagE\{(?:StartUpDG\.)?(Lobatto|Legendre)FaceNodes\}\}(?:\(quadrature_degree=(\d+)\))?$",
                         input)
     if match_diagE !== nothing
@@ -130,6 +140,8 @@ function get_approximation_type_from_string(input::String)
         return SBP(StartUpDG.SummationByPartsDiagE{face_node_type}(; quadrature_degree))
     end
 
+    # `TensorProductWedge` is not supported here since it is reconstructed from
+    # the polynomial degrees of its factors when loading a mesh.
     if input == "Polynomial"
         return Polynomial()
     elseif input == "GaussSBP"
