@@ -297,7 +297,7 @@ end
                                 equations::NonIdealCompressibleEulerEquations2D)
 
 A version of the central flux which uses the approximately pressure equilibrium
-preserving with conservation (APEC) internal energy correction.
+conserving (APEC) internal energy correction.
 
 - H. Terashima, N. Ly, M. Ihme (2025)
   Approximately pressure-equilibrium-preserving scheme for fully conservative simulations of

@@ -153,7 +153,7 @@ end
                                 equations::NonIdealCompressibleEulerEquations1D)
 
 A version of the central flux which uses the approximately pressure equilibrium
-preserving with conservation (APEC) internal energy correction of
+conserving (APEC) internal energy correction of
 "Approximately pressure-equilibrium-preserving scheme for fully conservative
 simulations of compressible multi-species and real-fluid interfacial flows"
 by Terashima, Ly, Ihme (2025). <https://doi.org/10.1016/j.jcp.2024.113701>
