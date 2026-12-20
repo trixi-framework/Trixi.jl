@@ -282,7 +282,7 @@ end
 end
 
 """
-    cons2thermo(u, equations::AbstractNonIdealCompressibleEulerEquations)
+    cons2thermo(u, equations::NonIdealCompressibleEulerEquations1D)
 
 Convert conservative variables to specific volume, velocity, and temperature
 variables `V, v1, T`. These are referred to as "thermodynamic" variables since
