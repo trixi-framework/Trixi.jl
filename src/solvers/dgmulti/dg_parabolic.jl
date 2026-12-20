@@ -365,10 +365,6 @@ end
 function calc_parabolic_fluxes!(flux_parabolic_values, u, gradients, mesh::DGMultiMesh,
                                 equations::AbstractEquationsParabolic,
                                 dg::DGMulti, cache, cache_parabolic)
-    for dim in eachdim(mesh)
-        set_zero!(flux_parabolic_values[dim], dg)
-    end
-
     (; local_u_values_threaded) = cache_parabolic
 
     @threaded for e in eachelement(mesh, dg)
@@ -582,7 +578,8 @@ function rhs_parabolic!(backend::Nothing, du, u, t, mesh::DGMultiMesh,
                         boundary_conditions, source_terms_parabolic::Source,
                         dg::DGMulti, parabolic_scheme, cache,
                         cache_parabolic) where {Source}
-    set_zero!(du, dg)
+    # We do not need to reset `du` here since `du` is first used in `calc_divergence!`,
+    # which resets it before accumulating the volume and surface contributions.
 
     @trixi_timeit timer() "transform variables" begin
         (; u_transformed, gradients, flux_parabolic_values) = cache_parabolic
