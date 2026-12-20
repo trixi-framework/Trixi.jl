@@ -787,6 +787,7 @@ function calc_single_boundary_flux!(cache, t, boundary_condition::BC, boundary_k
     # https://github.com/JuliaLang/julia/issues/36313#issuecomment-782336300.
     reshape_by_face(u) = Base.ReshapedArray(u, (num_pts_per_face, num_faces_total), ())
 
+    # Do not unpack first: reassigned variables can be boxed in `@threaded` (slow)
     u_face_values = reshape_by_face(cache.solution_container.u_face_values)
     flux_face_values = reshape_by_face(cache.solution_container.flux_face_values)
     Jf = reshape_by_face(md.Jf)
@@ -832,6 +833,7 @@ function calc_single_boundary_flux!(cache, t, boundary_condition::BC, boundary_k
     # https://github.com/JuliaLang/julia/issues/36313#issuecomment-782336300.
     reshape_by_face(u) = Base.ReshapedArray(u, (num_pts_per_face, num_faces_total), ())
 
+    # Do not unpack first: reassigned variables can be boxed in `@threaded` (slow)
     u_face_values = reshape_by_face(cache.solution_container.u_face_values)
     flux_face_values = reshape_by_face(cache.solution_container.flux_face_values)
     Jf = reshape_by_face(md.Jf)
