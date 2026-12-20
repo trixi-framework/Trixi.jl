@@ -67,6 +67,8 @@ for human readability.
   ([#3516]).
 
 #### Changed
+- The computation of the time step for `DGMulti` solvers in the `StepsizeCallback` is
+  multithreaded now ([#3546]).
 - A periodic `UnstructuredMesh2D` now stores each periodic connection as a single
   interface instead of two. Previously, two interfaces wrote the surface fluxes of the
   same element sides, which made multithreaded runs nondeterministic at round-off level ([#3541]).
