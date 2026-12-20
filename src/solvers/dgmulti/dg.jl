@@ -21,7 +21,8 @@ end
 
 # `mul!` is always serial for sparse matrices. These functors allow to dispatch on sparse
 # matrices in `apply_to_each_field`, which uses multithreading if `out` and `x` store all
-# elements.
+# elements. In contrast to closures applied to each field separately, this requires only
+# a single threaded loop updating all variables at once, which is faster.
 struct MulBySparseMatrix{MatrixType}
     A::MatrixType
 end
