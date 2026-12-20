@@ -67,14 +67,14 @@ for human readability.
   ([#3516]).
 
 #### Changed
-- Improved the multithreaded performance of `DGMulti` solvers: operators applied to a
-  single element no longer request threads within threaded loops, and the application of
-  sparse operators to all elements, the computation of boundary fluxes, the conversion of
-  the face values from entropy to conservative variables for `GaussSBP`, and the
-  computation of the time step in the `StepsizeCallback` are multithreaded now.
 - A periodic `UnstructuredMesh2D` now stores each periodic connection as a single
   interface instead of two. Previously, two interfaces wrote the surface fluxes of the
   same element sides, which made multithreaded runs nondeterministic at round-off level ([#3541]).
+- Improved the multithreaded performance of `DGMulti` solvers: operators applied to a
+  single element no longer request threads within threaded loops, and the application of
+  sparse operators to all elements, the computation of boundary fluxes, and the conversion
+  of the face values from entropy to conservative variables for `GaussSBP` are
+  multithreaded now.
 - The time derivative `du` and the gradients of parabolic terms are no longer reset to
   zero in a separate loop over all elements (except for `DGMulti` solvers). Instead,
   the volume terms reset them element by element, which avoids an additional pass over

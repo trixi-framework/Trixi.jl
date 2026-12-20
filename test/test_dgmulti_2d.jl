@@ -1140,50 +1140,6 @@ end
     end
 end
 
-@testitem "DGMulti2D: max_dt" setup=[Setup, DGMulti2D] tags=[:unstructured_dgmulti] begin
-    # Compare the reductions over all elements to the minimum over single elements
-    using Trixi: StartUpDG, max_dt, max_abs_speeds, max_diffusivity, have_constant_speed,
-                 have_constant_diffusivity
-
-    dg = DGMulti(polydeg = 3, element_type = Tri(), approximation_type = Polynomial(),
-                 surface_integral = SurfaceIntegralWeakForm(flux_lax_friedrichs),
-                 volume_integral = VolumeIntegralWeakForm())
-    # Elements with different sizes such that the first element does not attain the minimum
-    (vertices_x, vertices_y), EToV = StartUpDG.uniform_mesh(Tri(), 4)
-    mesh = DGMultiMesh(dg, (vertices_x .- 0.1 .* vertices_x .^ 2, vertices_y), EToV)
-    h(e) = StartUpDG.estimate_h(e, dg.basis, mesh.md)
-    @test !isapprox(minimum(h, 1:(mesh.md.num_elements)), h(1), rtol = 1.0e-2)
-    dt_reference(speeds) = 2 / 4 *
-                           minimum(e -> h(e) / sum(speeds(e)), 1:(mesh.md.num_elements))
-
-    # variable speeds and diffusivity
-    equations = CompressibleEulerEquations2D(1.4)
-    equations_parabolic = CompressibleNavierStokesDiffusion2D(equations, mu = 0.5,
-                                                              Prandtl = 0.72)
-    semi = SemidiscretizationHyperbolic(mesh, equations,
-                                        initial_condition_convergence_test, dg;
-                                        boundary_conditions = (;
-                                                               entire_boundary = BoundaryConditionDirichlet(initial_condition_convergence_test)))
-    u = Trixi.wrap_array(compute_coefficients(0.0, semi), semi)
-    node_maximum(f, e) = reduce((a, b) -> max.(a, b), f.(view(u, :, e)))
-    speeds(e) = node_maximum(u_node -> max_abs_speeds(u_node, equations), e)
-    diffusivity(e) = node_maximum(u_node -> max_diffusivity(u_node, equations_parabolic), e)
-    @test max_dt(u, 0.0, mesh, have_constant_speed(equations), equations, dg,
-                 semi.cache) ≈ dt_reference(speeds)
-    @test max_dt(u, 0.0, mesh, have_constant_diffusivity(equations_parabolic), equations,
-                 equations_parabolic, dg, semi.cache) ≈
-          dt_reference(e -> max.(speeds(e), diffusivity(e) / h(e)))
-
-    # constant speeds and diffusivity
-    equations = LinearScalarAdvectionEquation2D(1.5, 1.0)
-    equations_parabolic = LaplaceDiffusion2D(0.5, equations)
-    @test max_dt(u, 0.0, mesh, have_constant_speed(equations), equations, dg,
-                 semi.cache) ≈ dt_reference(e -> max_abs_speeds(equations))
-    @test max_dt(u, 0.0, mesh, have_constant_diffusivity(equations_parabolic), equations,
-                 equations_parabolic, dg, semi.cache) ≈
-          dt_reference(e -> max.(max_abs_speeds(equations), 0.5 / h(e)))
-end
-
 @testitem "DGMulti2D: elixir_mhd_reflective_wall.jl (Quad)" setup=[Setup, DGMulti2D] tags=[:unstructured_dgmulti] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_mhd_reflective_wall.jl"),
                         cells_per_dimension=4,
