@@ -95,8 +95,6 @@ end
 # For `SummationByPartsDiagE`, the solution nodes are the nodes of a volume quadrature rule.
 # The `quadrature_degree` can be chosen independently of the polynomial degree `polydeg` of the solver,
 # as long as it is at least `2 * polydeg - 1`, which is the default and required for the SBP property.
-# A higher quadrature degree in general requires more nodes, e.g., for `Tet()` and `polydeg = 3`
-# there are 44 nodes for degree 5 (default), but 51 nodes for degree 6.
 # Thus, `polydeg` and the face node type do not suffice to reconstruct optional higher degree quadrature nodes,
 # and we need to store the quadrature degree, too.
 # If the user does not specify the quadrature degree, it is `nothing` at first, but StartUpDG.jl
