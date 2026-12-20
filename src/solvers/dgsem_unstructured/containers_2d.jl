@@ -254,55 +254,89 @@ function init_interfaces!(interfaces, edge_information, boundary_names, n_elemen
     n_surfaces = size(edge_information, 2)
     # for now this set a fully periodic domain
     #   TODO: possibly adjust to be able to set periodic in only the x or y direction
+    n_interfaces_required = count(1:n_surfaces) do j
+        boundary_name = boundary_names[edge_information[5, j], edge_information[3, j]]
+        return edge_information[4, j] > 0 || boundary_name in (:Top, :Right)
+    end
+    if n_interfaces_required != ninterfaces(interfaces)
+        throw(ArgumentError("a periodic `UnstructuredMesh2D` requires as many :Top as " *
+                            ":Bottom and as many :Right as :Left boundary surfaces"))
+    end
+
+    intr_count = 1
     for j in 1:n_surfaces
         if edge_information[4, j] > 0
             # get the primary/secondary element information and coupling for an interior interface
-            interfaces.element_ids[1, j] = edge_information[3, j]      # primary element id
-            interfaces.element_ids[2, j] = edge_information[4, j]      # secondary element id
-            interfaces.element_side_ids[1, j] = edge_information[5, j]      # primary side id
-            interfaces.element_side_ids[2, j] = abs(edge_information[6, j]) # secondary side id
+            interfaces.element_ids[1, intr_count] = edge_information[3, j]      # primary element id
+            interfaces.element_ids[2, intr_count] = edge_information[4, j]      # secondary element id
+            interfaces.element_side_ids[1, intr_count] = edge_information[5, j]      # primary side id
+            interfaces.element_side_ids[2, intr_count] = abs(edge_information[6, j]) # secondary side id
             # default the start and increment indexing
-            interfaces.start_index[j] = 1
-            interfaces.index_increment[j] = 1
+            interfaces.start_index[intr_count] = 1
+            interfaces.index_increment[intr_count] = 1
             if edge_information[6, j] < 0
                 # coordinate system in the secondary element is "flipped" compared to the primary element.
                 # Adjust the start and increment indexes such that the secondary element coordinate system
                 # can match the primary neighbour when surface coupling is computed
-                interfaces.start_index[j] = n_nodes
-                interfaces.index_increment[j] = -1
+                interfaces.start_index[intr_count] = n_nodes
+                interfaces.index_increment[intr_count] = -1
             end
+            intr_count += 1
         else
             # way to set periodic BCs where we are assuming to have a structured mesh with internal curves
             primary_side = edge_information[5, j]
             primary_element = edge_information[3, j]
             # Note: This is a way to get the neighbour element number and local side from a square
-            #       structured mesh where the element local surface numbering is right-handed
-            if boundary_names[primary_side, primary_element] === :Bottom
-                secondary_element = primary_element +
-                                    (n_elements - convert(Int, sqrt(n_elements)))
-                secondary_side = 3
-            elseif boundary_names[primary_side, primary_element] === :Top
+            #       structured mesh where the element local surface numbering is right-handed.
+            # Each periodic connection pairs a :Top with a :Bottom or a :Right with a :Left
+            # surface. Only the :Top and :Right surfaces create an interface; the matching
+            # :Bottom and :Left surfaces are the secondary sides of these interfaces.
+            # Creating an interface for both surfaces of a pair would let two interfaces
+            # write the surface fluxes of the same element sides, which is a race
+            # condition with multiple threads.
+            boundary_name = boundary_names[primary_side, primary_element]
+            if boundary_name === :Top
                 secondary_element = primary_element -
                                     (n_elements - convert(Int, sqrt(n_elements)))
                 secondary_side = 1
-            elseif boundary_names[primary_side, primary_element] === :Left
-                secondary_element = primary_element +
-                                    (convert(Int, sqrt(n_elements)) - 1)
-                secondary_side = 2
-            elseif boundary_names[primary_side, primary_element] === :Right
+            elseif boundary_name === :Right
                 secondary_element = primary_element -
                                     (convert(Int, sqrt(n_elements)) - 1)
                 secondary_side = 4
+            elseif boundary_name === :Bottom || boundary_name === :Left
+                continue
+            else
+                throw(ArgumentError("a periodic `UnstructuredMesh2D` requires the " *
+                                    "boundary names :Bottom, :Top, :Left, and :Right, " *
+                                    "but got :$boundary_name"))
             end
-            interfaces.element_ids[1, j] = primary_element
-            interfaces.element_ids[2, j] = secondary_element
-            interfaces.element_side_ids[1, j] = primary_side
-            interfaces.element_side_ids[2, j] = secondary_side
+            interfaces.element_ids[1, intr_count] = primary_element
+            interfaces.element_ids[2, intr_count] = secondary_element
+            interfaces.element_side_ids[1, intr_count] = primary_side
+            interfaces.element_side_ids[2, intr_count] = secondary_side
             # set the start and increment indexing
             #  Note! We assume that the periodic mesh has no flipped element coordinate systems
-            interfaces.start_index[j] = 1
-            interfaces.index_increment[j] = 1
+            interfaces.start_index[intr_count] = 1
+            interfaces.index_increment[intr_count] = 1
+            intr_count += 1
         end
+    end
+
+    # Every element side must belong to exactly one interface. Otherwise, the periodic
+    # boundary surfaces do not form matching pairs.
+    n_interfaces_per_side = zeros(Int, 4, n_elements)
+    for interface in 1:ninterfaces(interfaces), k in 1:2
+        side = interfaces.element_side_ids[k, interface]
+        element = interfaces.element_ids[k, interface]
+        if checkbounds(Bool, n_interfaces_per_side, side, element)
+            n_interfaces_per_side[side, element] += 1
+        end
+    end
+    if !all(isone, n_interfaces_per_side)
+        throw(ArgumentError("a periodic `UnstructuredMesh2D` requires that each :Top " *
+                            "surface matches exactly one :Bottom surface and each " *
+                            ":Right surface matches exactly one :Left surface of a " *
+                            "square structured mesh"))
     end
 
     return nothing

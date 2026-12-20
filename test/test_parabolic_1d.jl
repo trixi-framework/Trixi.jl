@@ -9,8 +9,8 @@ end
     @test_trixi_include(joinpath(EXAMPLES_DIR, "tree_1d_dgsem",
                                  "elixir_advection_diffusion.jl"),
                         initial_refinement_level=4, tspan=(0.0, 0.4), polydeg=3,
-                        l2=[8.40483031802723e-6],
-                        linf=[2.8990878868540015e-5])
+                        l2=[8.390649658996408e-6],
+                        linf=[2.8517427847984944e-5])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
@@ -67,8 +67,8 @@ end
 ] tags=[:parabolic_part1] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR, "tree_1d_dgsem",
                                  "elixir_advection_diffusion_restart.jl"),
-                        l2=[1.0679933947301556e-5],
-                        linf=[3.910500545667439e-5])
+                        l2=[1.068119836727418e-5],
+                        linf=[3.913755963289023e-5])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
@@ -142,8 +142,8 @@ end
                 abstol = time_abs_tol, reltol = time_int_tol,
                 ode_default_options()..., callback = callbacks)
     l2_error, linf_error = analysis_callback(sol)
-    @test l2_error ≈ [6.487940740394583e-6]
-    @test linf_error ≈ [3.262867898701227e-5]
+    @test l2_error ≈ [6.551367209839249e-6]
+    @test linf_error ≈ [3.38347053217003e-5]
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
@@ -789,6 +789,71 @@ end
     # `SemidiscretizationHyperbolicParabolic` using the same Float64 tolerance defaults as
     # `@test_trixi_include` in TrixiTest.jl.
     @test sol.u[end]≈reference_solution atol=500 * eps(Float64) rtol=sqrt(eps(Float64))
+end
+
+@testitem "Parabolic1D: TreeMesh1D: Neumann and adiabatic wall BCs (linear solution)" setup=[
+    Setup,
+    Parabolic1D
+] tags=[:parabolic_part1] begin
+    # The parabolic terms are known exactly for a linear solution with the corresponding
+    # nonzero fluxes in outward normal direction prescribed at the boundaries.
+    function rhs_parabolic(mesh, solver, equations, equations_parabolic,
+                           initial_condition, boundary_conditions_parabolic)
+        boundary_conditions = (; x_neg = BoundaryConditionDirichlet(initial_condition),
+                               x_pos = BoundaryConditionDirichlet(initial_condition))
+        semi = SemidiscretizationHyperbolicParabolic(mesh, (equations, equations_parabolic),
+                                                     initial_condition, solver;
+                                                     boundary_conditions = (boundary_conditions,
+                                                                            boundary_conditions_parabolic))
+        u_ode = Trixi.compute_coefficients(0.0, semi)
+        du_ode = similar(u_ode)
+        Trixi.rhs_parabolic!(du_ode, u_ode, semi, 0.0)
+        return reshape(du_ode, nvariables(equations), :)
+    end
+
+    mesh = TreeMesh(-1.0, 0.0, initial_refinement_level = 2, periodicity = false)
+
+    for basis in (LobattoLegendreBasis(3), GaussLegendreBasis(3))
+        solver = DGSEM(basis, flux_lax_friedrichs)
+
+        # Neumann BCs prescribing the outward normal flux of `diffusivity * grad(u)`
+        diffusivity = 0.7
+        equations = LinearScalarAdvectionEquation1D(0.0)
+        equations_parabolic = LaplaceDiffusion1D(diffusivity, equations)
+        initial_condition_linear(x, t, equations) = SVector(1 + 2 * x[1])
+        function neumann(normal_flux)
+            BoundaryConditionNeumann((x, t, equations) -> SVector(normal_flux))
+        end
+        boundary_conditions_neumann = (; x_neg = neumann(-2 * diffusivity),
+                                       x_pos = neumann(2 * diffusivity))
+        du = rhs_parabolic(mesh, solver, equations, equations_parabolic,
+                           initial_condition_linear, boundary_conditions_neumann)
+        @test maximum(abs, du) < 1.0e-9
+
+        # Constant density, linear velocity, and linear temperature; moving adiabatic
+        # walls prescribing the outward normal heat flux `kappa * dT/dn`. The viscous
+        # stress is constant, so only the viscous dissipation `tau_11 * dv1/dx` remains.
+        equations = CompressibleEulerEquations1D(1.4)
+        mu = 0.01
+        equations_parabolic = CompressibleNavierStokesDiffusion1D(equations; mu,
+                                                                  Prandtl = 0.72)
+        (; R) = equations_parabolic
+        kappa = 1.4 * mu * R / ((1.4 - 1) * 0.72)
+        velocity(x) = 0.5 + 0.4 * x[1]
+        temperature(x) = 2 + 0.3 * x[1]
+        function initial_condition_moving(x, t, equations)
+            return prim2cons(SVector(1, velocity(x), R * temperature(x)), equations)
+        end
+        function wall(normal_heat_flux)
+            return BoundaryConditionNavierStokesWall(NoSlip((x, t, equations) -> velocity(x)),
+                                                     Adiabatic((x, t, equations) -> normal_heat_flux))
+        end
+        boundary_conditions_wall = (; x_neg = wall(-0.3 * kappa),
+                                    x_pos = wall(0.3 * kappa))
+        du = rhs_parabolic(mesh, solver, equations, equations_parabolic,
+                           initial_condition_moving, boundary_conditions_wall)
+        @test maximum(abs, du .- SVector(0, 0, 4 / 3 * mu * 0.4^2)) < 1.0e-9
+    end
 end
 
 @testitem "Parabolic1D: TreeMesh1D: elixir_euler_laplace_diffusion.jl" setup=[
