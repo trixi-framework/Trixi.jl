@@ -76,21 +76,12 @@ end
 get_approximation_type_string(::Polynomial) = "Polynomial"
 get_approximation_type_string(::Polynomial{<:Gauss}) = "GaussSBP"
 
-function get_approximation_type_string(::SBP{StartUpDG.TensorProductLobatto})
-    return "SBP{TensorProductLobatto}"
-end
+get_approximation_type_string(::SBP{StartUpDG.TensorProductLobatto}) = "SBP{TensorProductLobatto}"
 
-function get_approximation_type_string(::SBP{StartUpDG.Kubatko{StartUpDG.LobattoFaceNodes}})
-    return "SBP{Kubatko{LobattoFaceNodes}}"
-end
+get_approximation_type_string(::SBP{StartUpDG.Kubatko{StartUpDG.LobattoFaceNodes}}) = "SBP{Kubatko{LobattoFaceNodes}}"
+get_approximation_type_string(::SBP{StartUpDG.Kubatko{StartUpDG.LegendreFaceNodes}}) = "SBP{Kubatko{LegendreFaceNodes}}"
 
-function get_approximation_type_string(::SBP{StartUpDG.Kubatko{StartUpDG.LegendreFaceNodes}})
-    return "SBP{Kubatko{LegendreFaceNodes}}"
-end
-
-function get_approximation_type_string(::SBP{StartUpDG.Hicken})
-    return "SBP{Hicken}"
-end
+get_approximation_type_string(::SBP{StartUpDG.Hicken}) = "SBP{Hicken}"
 
 # For `SummationByPartsDiagE`, the solution nodes are the nodes of a volume quadrature rule.
 # The `quadrature_degree` can be chosen independently of the polynomial degree `polydeg` of the solver,
@@ -108,9 +99,7 @@ function get_approximation_type_string(approximation_type::SBP{<:StartUpDG.Summa
            str * "(quadrature_degree=$quadrature_degree)"
 end
 
-function get_approximation_type_string(::TensorProductWedge)
-    return "TensorProductWedge"
-end
+get_approximation_type_string(::TensorProductWedge) = "TensorProductWedge"
 
 # Fallback for approximation types which cannot be reconstructed from a string
 function get_approximation_type_string(approximation_type)
