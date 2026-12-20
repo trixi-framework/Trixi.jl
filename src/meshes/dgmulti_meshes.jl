@@ -107,7 +107,11 @@ function get_approximation_type_string(approximation_type::SBP{<:StartUpDG.Summa
     return quadrature_degree === nothing ? str :
            str * "(quadrature_degree=$quadrature_degree)"
 end
-get_approximation_type_string(::TensorProductWedge) = "TensorProductWedge"
+
+function get_approximation_type_string(::TensorProductWedge)
+    return "TensorProductWedge"
+end
+
 # Fallback for approximation types which cannot be reconstructed from a string
 function get_approximation_type_string(approximation_type)
     return string(typeof(approximation_type))
