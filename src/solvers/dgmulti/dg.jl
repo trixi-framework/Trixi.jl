@@ -341,13 +341,10 @@ function max_dt(u, t, mesh::DGMultiMesh,
     @unpack md = mesh
     rd = dg.basis
 
-    # Closures capturing `t` are not supported inside of `@batch`
-    min_speeds = ntuple(_ -> nextfloat(zero(t)), Val(NDIMS))
-
     dt_min = floatmax(typeof(t))
     @batch reduction=(min, dt_min) for e in eachelement(mesh, dg, cache)
         h_e = StartUpDG.estimate_h(e, rd, md)
-        max_speeds = min_speeds
+        max_speeds = ntuple(Returns(nextfloat(zero(t))), Val(NDIMS))
         for i in Base.OneTo(rd.Np) # loop over nodes
             lambda_i = max_abs_speeds(u[i, e], equations)
 
@@ -400,13 +397,10 @@ function max_dt(u, t, mesh::DGMultiMesh,
     @unpack md = mesh
     rd = dg.basis
 
-    # Closures capturing `t` are not supported inside of `@batch`
-    min_speeds = ntuple(_ -> nextfloat(zero(t)), Val(NDIMS))
-
     dt_min = floatmax(typeof(t))
     @batch reduction=(min, dt_min) for e in eachelement(mesh, dg, cache)
         h_e = StartUpDG.estimate_h(e, rd, md)
-        max_speeds = min_speeds
+        max_speeds = ntuple(Returns(nextfloat(zero(t))), Val(NDIMS))
         for i in Base.OneTo(rd.Np) # loop over nodes
             lambda_i = max_abs_speeds(u[i, e], equations)
             max_speeds = max.(max_speeds, lambda_i)
