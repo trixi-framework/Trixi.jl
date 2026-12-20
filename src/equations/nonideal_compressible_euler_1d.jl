@@ -24,7 +24,8 @@ The compressible Euler equations
     0 \\ 0 \\ 0
 \end{pmatrix}
 ```
-for a gas with pressure ``p`` specified by some equation of state in one space dimension.
+for a gas with pressure ``p`` specified by an equation of state (see [`AbstractEquationOfState`](@ref))
+in one space dimension.
 
 Here, ``\rho`` is the density, ``v_1`` the velocity, ``e_{\text{total}}`` the specific total energy,
 and the pressure ``p`` is given in terms of specific volume ``V = 1/\rho`` and temperature ``T``
@@ -37,8 +38,11 @@ p = p(V, T)
 Similarly, the internal energy is specified by `e_internal = energy_internal_specific(V, T, eos)`, see
 [`energy_internal_specific(V, T, eos::IdealGas)`](@ref), [`energy_internal_specific(V, T, eos::VanDerWaals)`](@ref).
 
-Note that this implementation also assumes a mass basis, so molar weight is not taken into account when calculating
-specific volume.
+Note that all thermodynamic quantities are per unit mass, e.g., the specific volume ``V = 1/\rho``,
+so the equation of state must be formulated per unit mass.
+For equations of state based on molar data, such as [`ThermallyPerfectGas9PolyFit`](@ref),
+the molar mass ``M`` enters through the specific gas constant
+``R_\text{specific} = R_\text{universal} / M``.
 """
 struct NonIdealCompressibleEulerEquations1D{EoS <: AbstractEquationOfState} <:
        AbstractNonIdealCompressibleEulerEquations{1, 3}
@@ -94,6 +98,22 @@ end
 varnames(::typeof(cons2thermo), ::NonIdealCompressibleEulerEquations1D) = ("V",
                                                                            "v1",
                                                                            "T")
+
+"""
+    thermo2cons(thermo, equations::AbstractNonIdealCompressibleEulerEquations)
+
+Convert "thermodynamic" variables (specific volume, velocity, and temperature) to
+conserved variables (density, momentum, and total energy).
+"""
+@inline function thermo2cons(thermo, equations::NonIdealCompressibleEulerEquations1D)
+    eos = equations.equation_of_state
+    V, v1, T = thermo
+    rho = inv(V)
+    rho_v1 = rho * v1
+    e_internal = energy_internal_specific(V, T, eos)
+    rho_e_total = rho * e_internal + 0.5f0 * rho_v1 * v1
+    return SVector(rho, rho_v1, rho_e_total)
+end
 
 # Calculate 1D flux for a single point
 @inline function flux(u, orientation::Integer,
@@ -306,23 +326,6 @@ end
     eos = equations.equation_of_state
     gibbs = gibbs_free_energy(V, T, eos)
     return inv(T) * SVector(gibbs - 0.5f0 * v1^2, v1, -1)
-end
-
-# Convert thermodynamic variables `V, v1, T` to conservative variables
-"""
-    thermo2cons(thermo, equations::AbstractNonIdealCompressibleEulerEquations)
-
-Convert "thermodynamic" variables (specific volume, velocity, and temperature) to
-conserved variables (density, momentum, and total energy).
-"""
-@inline function thermo2cons(thermo, equations::NonIdealCompressibleEulerEquations1D)
-    eos = equations.equation_of_state
-    V, v1, T = thermo
-    rho = inv(V)
-    rho_v1 = rho * v1
-    e_internal = energy_internal_specific(V, T, eos)
-    rho_e_total = rho * e_internal + 0.5f0 * rho_v1 * v1
-    return SVector(rho, rho_v1, rho_e_total)
 end
 
 @inline function velocity(u, orientation_or_normal,
