@@ -1117,29 +1117,6 @@ end
     end
 end
 
-@testitem "DGMulti2D: entropy2cons! for views" setup=[Setup, DGMulti2D] tags=[:unstructured_dgmulti] begin
-    # `GaussSBP` solvers pass views of the face nodes, `Polynomial` solvers pass matrices
-    using Trixi: StructArray
-
-    for equations in (CompressibleEulerEquations2D(1.4), CompressibleEulerEquations3D(1.4))
-        n_vars = nvariables(equations)
-        allocate() = StructArray{SVector{n_vars, Float64}}(ntuple(_ -> zeros(7, 5), n_vars))
-        u, w, u_new = allocate(), allocate(), allocate()
-        for i in eachindex(u)
-            velocities = ntuple(d -> 0.1 * d * sinpi(0.1 * i), ndims(equations))
-            prim = SVector(1 + 0.1 * cospi(0.2 * i), velocities...,
-                           1 + 0.2 * sinpi(0.3 * i))
-            u[i] = prim2cons(prim, equations)
-            w[i] = cons2entropy(u[i], equations)
-        end
-        Trixi.entropy2cons!(view(u_new, 4:7, :), view(w, 4:7, :), equations)
-        @test view(u_new, 4:7, :) ≈ view(u, 4:7, :)
-        @test all(iszero, view(u_new, 1:3, :)) # nodes outside of the view are unchanged
-        Trixi.entropy2cons!(u_new, w, equations)
-        @test u_new ≈ u
-    end
-end
-
 @testitem "DGMulti2D: elixir_mhd_reflective_wall.jl (Quad)" setup=[Setup, DGMulti2D] tags=[:unstructured_dgmulti] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_mhd_reflective_wall.jl"),
                         cells_per_dimension=4,

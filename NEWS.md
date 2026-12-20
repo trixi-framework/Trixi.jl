@@ -72,8 +72,7 @@ for human readability.
   same element sides, which made multithreaded runs nondeterministic at round-off level ([#3541]).
 - Improved the multithreaded performance of `DGMulti` solvers: operators applied to a
   single element no longer request threads within threaded loops, and the application of
-  sparse operators to all elements, the computation of boundary fluxes, and the conversion
-  of the face values from entropy to conservative variables for `GaussSBP` are
+  sparse operators to all elements and the computation of boundary fluxes are
   multithreaded now.
 - The time derivative `du` and the gradients of parabolic terms are no longer reset to
   zero in a separate loop over all elements (except for `DGMulti` solvers). Instead,
