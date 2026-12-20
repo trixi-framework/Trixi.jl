@@ -45,7 +45,7 @@ and temperature ``T`` by some user-specified equation of state (EOS) (see [`pres
 p = p(V, T)
 ```
 
-Similarly, the specific internal energy is specified by `e_{\text{internal}} = energy_internal_specific(V, T, eos)`, see
+Similarly, the specific internal energy is specified by `e_internal = energy_internal_specific(V, T, eos)`, see
 [`energy_internal_specific(V, T, eos::IdealGas)`](@ref), [`energy_internal_specific(V, T, eos::VanDerWaals)`](@ref).
 
 Note that all thermodynamic quantities are per unit mass, e.g., the specific volume ``V = 1/\rho``,
@@ -185,7 +185,7 @@ end
     flux_terashima_etal(u_ll, u_rr, orientation_or_normal_direction,
                         equations::NonIdealCompressibleEulerEquations3D)
 
-Approximately pressure equilibrium conserving (APEC) flux.
+Approximately pressure equilibrium preserving with conservation (APEC) flux.
 
 - H. Terashima, N. Ly, M. Ihme (2025)
   Approximately pressure-equilibrium-preserving scheme for fully conservative simulations of
@@ -413,6 +413,13 @@ end
     return (abs(v1) + c, abs(v2) + c, abs(v3) + c)
 end
 
+"""
+    cons2thermo(u, equations::NonIdealCompressibleEulerEquations3D)
+
+Convert conservative variables to specific volume, velocities, and temperature
+variables `V, v1, v2, v3, T`. These are referred to as "thermodynamic" variables since
+equation of state routines are assumed to be evaluated in terms of `V` and `T`.
+"""
 @inline function cons2thermo(u, equations::NonIdealCompressibleEulerEquations3D)
     eos = equations.equation_of_state
     rho, rho_v1, rho_v2, rho_v3, rho_e_total = u
@@ -431,7 +438,12 @@ function varnames(::typeof(cons2thermo), ::NonIdealCompressibleEulerEquations3D)
     return ("V", "v1", "v2", "v3", "T")
 end
 
-# Convert thermodynamic variables `V, v1, v2, v3, T` to conservative variables
+"""
+    thermo2cons(thermo, equations::NonIdealCompressibleEulerEquations3D)
+
+Convert "thermodynamic" variables (specific volume, velocities, and temperature) to
+conserved variables (density, momenta, and total energy).
+"""
 @inline function thermo2cons(thermo, equations::NonIdealCompressibleEulerEquations3D)
     eos = equations.equation_of_state
     V, v1, v2, v3, T = thermo
