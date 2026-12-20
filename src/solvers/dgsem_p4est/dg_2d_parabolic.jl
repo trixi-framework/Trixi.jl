@@ -1183,7 +1183,7 @@ function calc_boundary_flux!(cache, u_transformed, t,
                 # is the transformed solution. In the `Divergence` stage, this is the
                 # parabolic flux dotted with the outward normal direction, see
                 # `prolong2boundaries!`.
-                # TODO: revisit if we want more general boundary treatments.
+                #ts.
                 # This interior trace is used directly as the inner value of the
                 # boundary numerical flux, which is consistent with BR1 and LDG.
                 # In the `Gradient` stage, it thus equals `u_inner` below.
