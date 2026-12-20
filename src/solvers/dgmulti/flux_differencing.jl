@@ -278,8 +278,8 @@ function calc_volume_integral!(du, u, mesh::DGMultiMesh,
     # No interpolation performed for general volume integral.
     # Instead, an element-wise entropy projection (`entropy_projection!`) is performed before, see
     # `rhs_hyperbolic!` for `DGMultiFluxDiff`, which populates `entropy_projected_u_values`
-    @threaded for element in eachelement(mesh, dg, cache)
-        volume_integral_kernel!(du, u, element, mesh,
+    @threaded for e in eachelement(mesh, dg, cache)
+        volume_integral_kernel!(du, u, e, mesh,
                                 have_nonconservative_terms, equations,
                                 volume_integral, dg, cache, alpha)
     end

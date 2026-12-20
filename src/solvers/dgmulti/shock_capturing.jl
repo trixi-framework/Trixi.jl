@@ -150,13 +150,13 @@ function (indicator_hg::IndicatorHennemannGassner)(u, mesh::DGMultiMesh,
     threshold = 0.5f0 * 10^(-1.8 * (N + 1)^0.25)
     parameter_s = log((1 - 0.0001) / 0.0001)
 
-    @threaded for element in eachelement(mesh, dg)
+    @threaded for e in eachelement(mesh, dg)
         indicator = indicator_threaded[Threads.threadid()]
         modal = modal_threaded[Threads.threadid()]
 
         # Calculate indicator variable at SBPnodes.
         for i in eachnode(dg)
-            indicator[i] = variable(u[i, element], equations)
+            indicator[i] = variable(u[i, e], equations)
         end
 
         # multiply by invVDM
@@ -209,7 +209,7 @@ function (indicator_hg::IndicatorHennemannGassner)(u, mesh::DGMultiMesh,
         end
 
         # Clip the maximum amount of FV allowed
-        alpha[element] = min(alpha_max, alpha_element)
+        alpha[e] = min(alpha_max, alpha_element)
     end
 
     # smooth element indices after they're all computed
@@ -238,14 +238,14 @@ function (indicator_hg::IndicatorHennemannGassner)(u, mesh::DGMultiMesh,
     threshold = 0.5f0 * 10^(-1.8 * (dg.basis.N + 1)^0.25)
     parameter_s = log((1 - 0.0001) / 0.0001)
 
-    @threaded for element in eachelement(mesh, dg)
+    @threaded for e in eachelement(mesh, dg)
         indicator = indicator_threaded[Threads.threadid()]
         modal_ = modal_threaded[Threads.threadid()]
 
         # Calculate indicator variable at interpolation (Lobatto) nodes.
         # TODO: calculate indicator variables at Gauss nodes or using `cache.entropy_projected_u_values`
         for i in eachnode(dg)
-            indicator[i] = variable(u[i, element], equations)
+            indicator[i] = variable(u[i, e], equations)
         end
 
         # multiply by invVDM::SimpleKronecker
@@ -300,7 +300,7 @@ function (indicator_hg::IndicatorHennemannGassner)(u, mesh::DGMultiMesh,
         end
 
         # Clip the maximum amount of FV allowed
-        alpha[element] = min(alpha_max, alpha_element)
+        alpha[e] = min(alpha_max, alpha_element)
     end
 
     # smooth element indices after they're all computed
@@ -318,11 +318,11 @@ function apply_smoothing!(mesh::DGMultiMesh, alpha, alpha_tmp, dg::DGMulti, cach
     alpha_tmp .= alpha
 
     # smooth alpha with its neighboring value
-    @threaded for element in eachelement(mesh, dg)
+    @threaded for e in eachelement(mesh, dg)
         for face in Base.OneTo(StartUpDG.num_faces(dg.basis.element_type))
-            neighboring_element = cache.element_to_element_connectivity[face, element]
+            neighboring_element = cache.element_to_element_connectivity[face, e]
             alpha_neighbor = alpha_tmp[neighboring_element]
-            alpha[element] = max(alpha[element], 0.5f0 * alpha_neighbor)
+            alpha[e] = max(alpha[e], 0.5f0 * alpha_neighbor)
         end
     end
 
@@ -345,25 +345,25 @@ function calc_volume_integral!(du, u, mesh::DGMultiMesh,
     RealT = eltype(alpha)
     atol = max(100 * eps(RealT), eps(RealT)^convert(RealT, 0.75f0))
 
-    @threaded for element in eachelement(mesh, dg)
-        alpha_element = alpha[element]
+    @threaded for e in eachelement(mesh, dg)
+        alpha_element = alpha[e]
         # Clip blending factor for values close to zero (-> pure DG)
         dg_only = isapprox(alpha_element, 0, atol = atol)
 
         if dg_only
-            volume_integral_kernel!(du, u, element, mesh,
+            volume_integral_kernel!(du, u, e, mesh,
                                     have_nonconservative_terms, equations,
                                     volume_integral_default,
                                     dg, cache)
         else
             # Calculate DG volume integral contribution
-            volume_integral_kernel!(du, u, element, mesh,
+            volume_integral_kernel!(du, u, e, mesh,
                                     have_nonconservative_terms, equations,
                                     volume_integral_blend_high_order,
                                     dg, cache, 1 - alpha_element)
 
             # Calculate "FV" low order volume integral contribution
-            volume_integral_kernel!(du, u, element, mesh,
+            volume_integral_kernel!(du, u, e, mesh,
                                     have_nonconservative_terms, equations,
                                     volume_integral_blend_low_order,
                                     dg, cache, alpha_element)

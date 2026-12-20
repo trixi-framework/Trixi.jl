@@ -621,8 +621,8 @@ function calc_volume_integral!(du, u, mesh::DGMultiMesh,
     # interpolate to quadrature points
     apply_to_each_field(mul_by!(rd.Vq), u_values, u)
 
-    @threaded for element in eachelement(mesh, dg, cache)
-        volume_integral_kernel!(du, u, element, mesh,
+    @threaded for e in eachelement(mesh, dg, cache)
+        volume_integral_kernel!(du, u, e, mesh,
                                 have_nonconservative_terms, equations,
                                 volume_integral, dg, cache)
     end
