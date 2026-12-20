@@ -9,7 +9,7 @@ using LinearAlgebra: norm
 sphere_radius() = 1.0
 
 # Hypersonic flow of air past a sphere at Mach 6.8 and 40 km altitude.
-# This is the 3D counterpart of `p4est_2d_dgsem/elixir_euler_therm_perf_cylinder_bowshock_mach6_8.jl`.
+# This is the 3D counterpart of `p4est_2d_dgsem/elixir_euler_therm_perf_cylinder_bowshock_mach6.jl`.
 # Behind the bow shock, the temperature rises to about 2000 K, so the temperature
 # dependence of the heat capacities of air (and thus of `gamma`) becomes important.
 # Note the "3d (pressure) relief", i.e., the fact that the flow can

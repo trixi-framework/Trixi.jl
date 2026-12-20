@@ -373,12 +373,12 @@ end
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
 end
 
-@testitem "P4estMesh3D: elixir_euler_therm_perf_sphere_bowshock_mach6_8.jl" setup=[
+@testitem "P4estMesh3D: elixir_euler_therm_perf_sphere_bowshock.jl" setup=[
     Setup,
     P4estMesh3D
 ] tags=[:p4est_part2] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR,
-                                 "elixir_euler_therm_perf_sphere_bowshock_mach6_8.jl"),
+                                 "elixir_euler_therm_perf_sphere_bowshock.jl"),
                         l2=[
                             0.0037195920420747923,
                             6.290255203660844,
