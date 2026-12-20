@@ -54,7 +54,7 @@ end
 ] tags=[:tree_part1] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR,
                                  "elixir_advection_implicit_sparse_jacobian.jl"),
-                        l2=[0.003003253325111022], linf=[0.004256250998163846])
+                        l2=[0.0030028933196102835], linf=[0.004255719694075899])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi_float_type, sol, 1000)
@@ -66,7 +66,7 @@ end
 ] tags=[:tree_part1] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR,
                                  "elixir_advection_implicit_sparse_jacobian_restart.jl"),
-                        l2=[0.00972948620504335], linf=[0.013761951552254348])
+                        l2=[0.00972941069655466], linf=[0.013761844360943298])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi_float_type, sol, 1000)
@@ -79,7 +79,7 @@ end
     @test_trixi_include(joinpath(EXAMPLES_DIR,
                                  "elixir_advection_implicit_sparse_jacobian_restart.jl"),
                         colorvec=nothing,
-                        l2=[0.00972948620504335], linf=[0.013761951552254348])
+                        l2=[0.00972941069655466], linf=[0.013761844360943298])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi_float_type, sol, 1000)

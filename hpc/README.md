@@ -46,6 +46,7 @@ The job publishes the environment files as an artifact.
 The shared depot at a fixed location holds the packages, artifacts and caches of the dependencies.
 
 Julia only reuses a cache that was compiled from the same source path, and it keeps only ten caches per package.
+Cache file names depend on the project path, so the prepare job resolves the environment inside the pipeline depot, which keeps newer dependency versions from overwriting the caches of a running pipeline.
 Each pipeline therefore develops a copy of Trixi in its own depot under `pipelines/<pipeline id>` and compiles Trixi and its extensions there, which takes about 50 MB per Julia version.
 The prepare job makes this depot read only and removes the depots that are older than eight days, longer than the timeout of the compute jobs.
 
@@ -90,7 +91,7 @@ Benchmarks run with `--check-bounds=auto` instead of the `yes` of the checks.
 |---|---|---|
 | Threads | [euler_source_terms.jl](../benchmark/scaling/euler_source_terms.jl) with about 2.1 million degrees of freedom on 1, 8, 24, 48, 96 and 192 threads. | A whole node. |
 | MPI | The same case on 8, 24, 48, 96 and 192 ranks of one node and 384 ranks on two nodes. | Whole nodes. |
-| GPU | [taylor_green_vortex_cuda.jl](../benchmark/scaling/taylor_green_vortex_cuda.jl) on one and two H100 GPUs. | Two GPUs with 24 cores each. |
+| GPU | [taylor_green_vortex_cuda.jl](../benchmark/scaling/taylor_green_vortex_cuda.jl) on one and two H100 GPUs. | 24 cores and 90 GB per GPU. |
 
 Because the benchmarks are memory bound, the smallest parallel point is one CCD of eight cores with one L3 cache domain.
 The single thread measures the serial performance without saturated memory bandwidth, a single rank would repeat it.
