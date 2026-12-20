@@ -1071,6 +1071,119 @@ end
     end
 end
 
+@testitem "DGMulti2D: apply operators to all elements and to single elements" setup=[
+    Setup,
+    DGMulti2D
+] tags=[:unstructured_dgmulti] begin
+    # Operators are applied to all elements at once (multithreaded) or to a single element
+    # from within a threaded loop (serial). Both versions need to give the same results.
+    using LinearAlgebra: I
+    using SparseArrays: sparse
+    using Trixi: StructArray
+
+    allocate(n, m) = StructArray{SVector{2, Float64}}(ntuple(v -> [sinpi(0.1 * v * i +
+                                                                         0.3 * e)
+                                                                   for i in 1:n, e in 1:m],
+                                                             2))
+    n_elements = 5
+    A = [inv(i + j) for i in 1:4, j in 1:4]
+    A_sparse = sparse([0.0 1.0 0.0 0.0; 2.0 0.0 0.0 0.0; 0.0 0.0 0.0 3.0; 0.0 0.0 4.0 0.0])
+    x = allocate(4, n_elements)
+    for operator in (A, A_sparse, A_sparse', I)
+        dense = operator === I ? Matrix(I, 4, 4) : Matrix(operator)
+        reference = dense * x
+
+        out_all, out_single = allocate(4, n_elements), allocate(4, n_elements)
+        Trixi.apply_to_each_field(Trixi.mul_by!(operator), out_all, x)
+        for e in 1:n_elements
+            Trixi.apply_to_each_field(Trixi.mul_by!(operator),
+                                      view(out_single, :, e), view(x, :, e))
+        end
+        @test out_all ≈ reference
+        @test out_single ≈ reference
+    end
+
+    for operator in (A, A_sparse, I)
+        dense = operator === I ? Matrix(I, 4, 4) : Matrix(operator)
+        out_all, out_single = allocate(4, n_elements), allocate(4, n_elements)
+        reference = out_all + dense * x
+        Trixi.apply_to_each_field(Trixi.mul_by_accum!(operator), out_all, x)
+        for e in 1:n_elements
+            Trixi.apply_to_each_field(Trixi.mul_by_accum!(operator),
+                                      view(out_single, :, e), view(x, :, e))
+        end
+        @test out_all ≈ reference
+        @test out_single ≈ reference
+    end
+end
+
+@testitem "DGMulti2D: entropy2cons! for views" setup=[Setup, DGMulti2D] tags=[:unstructured_dgmulti] begin
+    # `GaussSBP` solvers pass views of the face nodes, `Polynomial` solvers pass matrices
+    using Trixi: StructArray
+
+    for equations in (CompressibleEulerEquations2D(1.4), CompressibleEulerEquations3D(1.4))
+        n_vars = nvariables(equations)
+        allocate() = StructArray{SVector{n_vars, Float64}}(ntuple(_ -> zeros(7, 5), n_vars))
+        u, w, u_new = allocate(), allocate(), allocate()
+        for i in eachindex(u)
+            velocities = ntuple(d -> 0.1 * d * sinpi(0.1 * i), ndims(equations))
+            prim = SVector(1 + 0.1 * cospi(0.2 * i), velocities...,
+                           1 + 0.2 * sinpi(0.3 * i))
+            u[i] = prim2cons(prim, equations)
+            w[i] = cons2entropy(u[i], equations)
+        end
+        Trixi.entropy2cons!(view(u_new, 4:7, :), view(w, 4:7, :), equations)
+        @test view(u_new, 4:7, :) ≈ view(u, 4:7, :)
+        @test all(iszero, view(u_new, 1:3, :)) # nodes outside of the view are unchanged
+        Trixi.entropy2cons!(u_new, w, equations)
+        @test u_new ≈ u
+    end
+end
+
+@testitem "DGMulti2D: max_dt" setup=[Setup, DGMulti2D] tags=[:unstructured_dgmulti] begin
+    # Compare the reductions over all elements to the minimum over single elements
+    using Trixi: StartUpDG, max_dt, max_abs_speeds, max_diffusivity, have_constant_speed,
+                 have_constant_diffusivity
+
+    dg = DGMulti(polydeg = 3, element_type = Tri(), approximation_type = Polynomial(),
+                 surface_integral = SurfaceIntegralWeakForm(flux_lax_friedrichs),
+                 volume_integral = VolumeIntegralWeakForm())
+    # Elements with different sizes such that the first element does not attain the minimum
+    (vertices_x, vertices_y), EToV = StartUpDG.uniform_mesh(Tri(), 4)
+    mesh = DGMultiMesh(dg, (vertices_x .- 0.1 .* vertices_x .^ 2, vertices_y), EToV)
+    h(e) = StartUpDG.estimate_h(e, dg.basis, mesh.md)
+    @test !isapprox(minimum(h, 1:(mesh.md.num_elements)), h(1), rtol = 1.0e-2)
+    dt_reference(speeds) = 2 / 4 *
+                           minimum(e -> h(e) / sum(speeds(e)), 1:(mesh.md.num_elements))
+
+    # variable speeds and diffusivity
+    equations = CompressibleEulerEquations2D(1.4)
+    equations_parabolic = CompressibleNavierStokesDiffusion2D(equations, mu = 0.5,
+                                                              Prandtl = 0.72)
+    semi = SemidiscretizationHyperbolic(mesh, equations,
+                                        initial_condition_convergence_test, dg;
+                                        boundary_conditions = (;
+                                                               entire_boundary = BoundaryConditionDirichlet(initial_condition_convergence_test)))
+    u = Trixi.wrap_array(compute_coefficients(0.0, semi), semi)
+    node_maximum(f, e) = reduce((a, b) -> max.(a, b), f.(view(u, :, e)))
+    speeds(e) = node_maximum(u_node -> max_abs_speeds(u_node, equations), e)
+    diffusivity(e) = node_maximum(u_node -> max_diffusivity(u_node, equations_parabolic), e)
+    @test max_dt(u, 0.0, mesh, have_constant_speed(equations), equations, dg,
+                 semi.cache) ≈ dt_reference(speeds)
+    @test max_dt(u, 0.0, mesh, have_constant_diffusivity(equations_parabolic), equations,
+                 equations_parabolic, dg, semi.cache) ≈
+          dt_reference(e -> max.(speeds(e), diffusivity(e) / h(e)))
+
+    # constant speeds and diffusivity
+    equations = LinearScalarAdvectionEquation2D(1.5, 1.0)
+    equations_parabolic = LaplaceDiffusion2D(0.5, equations)
+    @test max_dt(u, 0.0, mesh, have_constant_speed(equations), equations, dg,
+                 semi.cache) ≈ dt_reference(e -> max_abs_speeds(equations))
+    @test max_dt(u, 0.0, mesh, have_constant_diffusivity(equations_parabolic), equations,
+                 equations_parabolic, dg, semi.cache) ≈
+          dt_reference(e -> max.(max_abs_speeds(equations), 0.5 / h(e)))
+end
+
 @testitem "DGMulti2D: elixir_mhd_reflective_wall.jl (Quad)" setup=[Setup, DGMulti2D] tags=[:unstructured_dgmulti] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_mhd_reflective_wall.jl"),
                         cells_per_dimension=4,

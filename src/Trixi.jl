@@ -85,7 +85,7 @@ end
 
 using StaticArrayInterface: static_length # used by LoopVectorization
 using MuladdMacro: @muladd
-using Octavian: Octavian, matmul!
+using Octavian: Octavian, matmul!, matmul_serial!
 using Polyester: Polyester, @batch # You know, the cheapest threads you can find...
 using OffsetArrays: OffsetArray, OffsetVector
 using P4est

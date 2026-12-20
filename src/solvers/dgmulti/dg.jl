@@ -5,19 +5,44 @@
 @muladd begin
 #! format: noindent
 
+# The operators below are applied in two different settings.
+# - `out` and `x` are matrices storing all elements, one element per column.
+#   These calls use multithreading.
+# - `out` and `x` are vectors storing a single element. These calls are made from within
+#   `@threaded` loops over all elements. Thus, they need to be serial. Otherwise, each call
+#   requests threads although all of them are already in use, which scales poorly.
+@inline function mul_elements!(out, A, x, alpha_beta::Vararg{Any, N}) where {N}
+    return matmul!(out, A, x, alpha_beta...)
+end
+@inline function mul_elements!(out::AbstractVector, A, x::AbstractVector,
+                               alpha_beta::Vararg{Any, N}) where {N}
+    return matmul_serial!(out, A, x, alpha_beta...)
+end
+
+# `mul!` is always serial for sparse matrices. These functors allow to dispatch on sparse
+# matrices in `apply_to_each_field`, which uses multithreading if `out` and `x` store all
+# elements.
+struct MulBySparseMatrix{MatrixType}
+    A::MatrixType
+end
+struct MulByAccumSparseMatrix{MatrixType, AlphaType}
+    A::MatrixType
+    alpha::AlphaType
+end
+@inline (f::MulBySparseMatrix)(out, x) = mul!(out, f.A, x)
+@inline (f::MulByAccumSparseMatrix)(out, x) = mul!(out, f.A, x, f.alpha, One())
+
 # out <- A*x
-mul_by!(A) = @inline (out, x) -> matmul!(out, A, x)
+mul_by!(A) = @inline (out, x) -> mul_elements!(out, A, x)
 mul_by!(A::T) where {T <: SimpleKronecker} = @inline (out, x) -> mul!(out, A, x)
-mul_by!(A::AbstractSparseMatrix) = @inline (out, x) -> mul!(out, A, x)
+mul_by!(A::AbstractSparseMatrix) = MulBySparseMatrix(A)
 function mul_by!(A::LinearAlgebra.AdjOrTrans{T, S}) where {T, S <: AbstractSparseMatrix}
-    @inline (out, x) -> mul!(out, A, x)
+    return MulBySparseMatrix(A)
 end
 
 #  out <- out + α * A * x
-mul_by_accum!(A, α) = @inline (out, x) -> matmul!(out, A, x, α, One())
-function mul_by_accum!(A::AbstractSparseMatrix, α)
-    @inline (out, x) -> mul!(out, A, x, α, One())
-end
+mul_by_accum!(A, α) = @inline (out, x) -> mul_elements!(out, A, x, α, One())
+mul_by_accum!(A::AbstractSparseMatrix, α) = MulByAccumSparseMatrix(A, α)
 
 # out <- out + A * x
 mul_by_accum!(A) = mul_by_accum!(A, One())
@@ -33,13 +58,81 @@ mul_by_accum!(A::UniformScaling) = MulByAccumUniformScaling()
     return StructArrays.foreachfield(f, args...)
 end
 
+# Specialize for sparse matrices applied to all elements. Works for either
+# StructArray{SVector} or Matrix{SVector} solution storage formats.
+@inline function apply_to_each_field(f::MulBySparseMatrix, out::AbstractMatrix,
+                                     x::AbstractMatrix)
+    (; A) = f
+    @threaded for element in axes(out, 2)
+        for i in axes(out, 1)
+            out[i, element] = zero(eltype(out))
+        end
+        mul_accum_sparse!(out, A, x, One(), element)
+    end
+    return out
+end
+@inline function apply_to_each_field(f::MulByAccumSparseMatrix, out::AbstractMatrix,
+                                     x::AbstractMatrix)
+    (; A, alpha) = f
+    @threaded for element in axes(out, 2)
+        mul_accum_sparse!(out, A, x, alpha, element)
+    end
+    return out
+end
+
+# out[:, element] <- out[:, element] + α * A * x[:, element]
+# We do not use `mul!` since it allocates when it is called with views of a single element.
+@inline function mul_accum_sparse!(out, A::AbstractSparseMatrix, x, α, element)
+    rows, vals = rowvals(A), nonzeros(A)
+    for j in axes(A, 2)
+        alpha_x_j = α * x[j, element]
+        @inbounds for id in nzrange(A, j)
+            i = rows[id]
+            out[i, element] = out[i, element] + vals[id] * alpha_x_j
+        end
+    end
+    return nothing
+end
+@inline function mul_accum_sparse!(out, A::LinearAlgebra.AdjOrTrans, x, α, element)
+    # The columns of the (real) sparse matrix `A_base` are the rows of `A`
+    A_base = parent(A)
+    cols, vals = rowvals(A_base), nonzeros(A_base)
+    for i in axes(A, 1)
+        out_i = zero(eltype(out))
+        @inbounds for id in nzrange(A_base, i)
+            out_i = out_i + vals[id] * x[cols[id], element]
+        end
+        out[i, element] = out[i, element] + α * out_i
+    end
+    return nothing
+end
+
 # specialize for UniformScaling types: works for either StructArray{SVector} or Matrix{SVector}
-# solution storage formats.
+# solution storage formats. As above, the versions for a single element need to be serial.
 @inline apply_to_each_field(f::MulByUniformScaling, out, x, args...) = copy!(out, x)
+@inline function apply_to_each_field(f::MulByUniformScaling, out::AbstractMatrix,
+                                     x::AbstractMatrix, args...)
+    @threaded for element in axes(out, 2)
+        for i in axes(out, 1)
+            out[i, element] = x[i, element]
+        end
+    end
+    return out
+end
 @inline function apply_to_each_field(f::MulByAccumUniformScaling, out, x, args...)
-    @threaded for i in eachindex(x)
+    for i in eachindex(x)
         out[i] = out[i] + x[i]
     end
+    return out
+end
+@inline function apply_to_each_field(f::MulByAccumUniformScaling, out::AbstractMatrix,
+                                     x::AbstractMatrix, args...)
+    @threaded for element in axes(out, 2)
+        for i in axes(out, 1)
+            out[i, element] = out[i, element] + x[i, element]
+        end
+    end
+    return out
 end
 
 @inline nelements(dg::DGMulti, cache) = size(cache.solution_container.u_values)[end]
@@ -341,10 +434,13 @@ function max_dt(u, t, mesh::DGMultiMesh,
     @unpack md = mesh
     rd = dg.basis
 
+    # Closures capturing `t` are not supported inside of `@batch`
+    min_speeds = ntuple(_ -> nextfloat(zero(t)), Val(NDIMS))
+
     dt_min = floatmax(typeof(t))
-    for e in eachelement(mesh, dg, cache)
+    @batch reduction=(min, dt_min) for e in eachelement(mesh, dg, cache)
         h_e = StartUpDG.estimate_h(e, rd, md)
-        max_speeds = ntuple(_ -> nextfloat(zero(t)), NDIMS)
+        max_speeds = min_speeds
         for i in Base.OneTo(rd.Np) # loop over nodes
             lambda_i = max_abs_speeds(u[i, e], equations)
 
@@ -370,17 +466,17 @@ function max_dt(u, t, mesh::DGMultiMesh,
     @unpack md = mesh
     rd = dg.basis
 
-    # Compute max_speeds only once, since it's constant for all nodes/elements
-    max_speeds = max_abs_speeds(equations)
+    # Compute max_speeds_hyperbolic only once, since it's constant for all nodes/elements
+    max_speeds_hyperbolic = max_abs_speeds(equations)
 
     # estimate diffusive "wavespeed" as diffusivity / h
     # this corresponds to a CFL of h^2 * diffusivity
     diffusivity = max_diffusivity(equations_parabolic)
 
     dt_min = floatmax(typeof(t))
-    for e in eachelement(mesh, dg, cache)
+    @batch reduction=(min, dt_min) for e in eachelement(mesh, dg, cache)
         h_e = StartUpDG.estimate_h(e, rd, md)
-        max_speeds = max.(max_speeds, diffusivity / h_e)
+        max_speeds = max.(max_speeds_hyperbolic, diffusivity / h_e)
         dt_min = min(dt_min, h_e / sum(max_speeds))
     end
     # This mimics `max_dt` for `TreeMesh`, except that `nnodes(dg)` is replaced by
@@ -397,10 +493,13 @@ function max_dt(u, t, mesh::DGMultiMesh,
     @unpack md = mesh
     rd = dg.basis
 
+    # Closures capturing `t` are not supported inside of `@batch`
+    min_speeds = ntuple(_ -> nextfloat(zero(t)), Val(NDIMS))
+
     dt_min = floatmax(typeof(t))
-    for e in eachelement(mesh, dg, cache)
+    @batch reduction=(min, dt_min) for e in eachelement(mesh, dg, cache)
         h_e = StartUpDG.estimate_h(e, rd, md)
-        max_speeds = ntuple(_ -> nextfloat(zero(t)), NDIMS)
+        max_speeds = min_speeds
         for i in Base.OneTo(rd.Np) # loop over nodes
             lambda_i = max_abs_speeds(u[i, e], equations)
             max_speeds = max.(max_speeds, lambda_i)
@@ -424,7 +523,7 @@ function max_dt(u, t, mesh::DGMultiMesh,
     max_speeds = max_abs_speeds(equations)
 
     dt_min = floatmax(typeof(t))
-    for e in eachelement(mesh, dg, cache)
+    @batch reduction=(min, dt_min) for e in eachelement(mesh, dg, cache)
         h_e = StartUpDG.estimate_h(e, rd, md)
         dt_min = min(dt_min, h_e / sum(max_speeds))
     end
@@ -670,13 +769,14 @@ function calc_single_boundary_flux!(cache, t, ::BoundaryConditionPeriodic, bound
     return nothing
 end
 
-function calc_single_boundary_flux!(cache, t, boundary_condition, boundary_key, mesh,
+# The type parameter `BC` forces specialization on functions used as `boundary_condition`,
+# which are only passed on to the body of the `@threaded` loop
+function calc_single_boundary_flux!(cache, t, boundary_condition::BC, boundary_key,
+                                    mesh,
                                     have_nonconservative_terms::False, equations,
-                                    dg::DGMulti{NDIMS}) where {NDIMS}
+                                    dg::DGMulti{NDIMS}) where {BC, NDIMS}
     rd = dg.basis
     md = mesh.md
-    (; u_face_values, flux_face_values) = cache.solution_container
-    @unpack xyzf, nxyzJ, Jf = md
     @unpack surface_flux = dg.surface_integral
 
     # reshape face/normal arrays to have size = (num_points_on_face, num_faces_total).
@@ -692,13 +792,15 @@ function calc_single_boundary_flux!(cache, t, boundary_condition, boundary_key, 
     # https://github.com/JuliaLang/julia/issues/36313#issuecomment-782336300.
     reshape_by_face(u) = Base.ReshapedArray(u, (num_pts_per_face, num_faces_total), ())
 
-    u_face_values = reshape_by_face(u_face_values)
-    flux_face_values = reshape_by_face(flux_face_values)
-    Jf = reshape_by_face(Jf)
-    nxyzJ, xyzf = reshape_by_face.(nxyzJ), reshape_by_face.(xyzf) # broadcast over nxyzJ::NTuple{NDIMS,Matrix}
+    u_face_values = reshape_by_face(cache.solution_container.u_face_values)
+    flux_face_values = reshape_by_face(cache.solution_container.flux_face_values)
+    Jf = reshape_by_face(md.Jf)
+    nxyzJ, xyzf = reshape_by_face.(md.nxyzJ), reshape_by_face.(md.xyzf) # broadcast over nxyzJ::NTuple{NDIMS,Matrix}
 
     # loop through boundary faces, which correspond to columns of reshaped u_face_values, ...
-    for f in mesh.boundary_faces[boundary_key]
+    boundary_faces = mesh.boundary_faces[boundary_key]
+    @threaded for boundary_index in eachindex(boundary_faces)
+        f = boundary_faces[boundary_index]
         for i in Base.OneTo(num_pts_per_face)
             face_normal = SVector{NDIMS}(getindex.(nxyzJ, i, f)) / Jf[i, f]
             face_coordinates = SVector{NDIMS}(getindex.(xyzf, i, f))
@@ -716,9 +818,10 @@ function calc_single_boundary_flux!(cache, t, boundary_condition, boundary_key, 
     return nothing
 end
 
-function calc_single_boundary_flux!(cache, t, boundary_condition, boundary_key, mesh,
+function calc_single_boundary_flux!(cache, t, boundary_condition::BC, boundary_key,
+                                    mesh,
                                     have_nonconservative_terms::True, equations,
-                                    dg::DGMulti{NDIMS}) where {NDIMS}
+                                    dg::DGMulti{NDIMS}) where {BC, NDIMS}
     rd = dg.basis
     md = mesh.md
 
@@ -740,7 +843,9 @@ function calc_single_boundary_flux!(cache, t, boundary_condition, boundary_key, 
     nxyzJ, xyzf = reshape_by_face.(md.nxyzJ), reshape_by_face.(md.xyzf) # broadcast over nxyzJ::NTuple{NDIMS,Matrix}
 
     # loop through boundary faces, which correspond to columns of reshaped u_face_values, ...
-    for f in mesh.boundary_faces[boundary_key]
+    boundary_faces = mesh.boundary_faces[boundary_key]
+    @threaded for boundary_index in eachindex(boundary_faces)
+        f = boundary_faces[boundary_index]
         for i in Base.OneTo(num_pts_per_face)
             face_normal = SVector{NDIMS}(getindex.(nxyzJ, i, f)) / Jf[i, f]
             face_coordinates = SVector{NDIMS}(getindex.(xyzf, i, f))
