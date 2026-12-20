@@ -11,12 +11,12 @@
 # - `out` and `x` are vectors storing a single element. These calls are made from within
 #   `@threaded` loops over all elements. Thus, they need to be serial. Otherwise, each call
 #   requests threads although all of them are already in use, which scales poorly.
-@inline function mul_elements!(out, A, x, alpha_beta::Vararg{Any, N}) where {N}
-    return matmul!(out, A, x, alpha_beta...)
+@inline function mul_elements!(out, A, x, scalars::Vararg{Any, N}) where {N}
+    return matmul!(out, A, x, scalars...)
 end
 @inline function mul_elements!(out::AbstractVector, A, x::AbstractVector,
-                               alpha_beta::Vararg{Any, N}) where {N}
-    return matmul_serial!(out, A, x, alpha_beta...)
+                               scalars::Vararg{Any, N}) where {N}
+    return matmul_serial!(out, A, x, scalars...)
 end
 
 # `mul!` is always serial for sparse matrices. These functors allow to dispatch on sparse
@@ -26,12 +26,12 @@ end
 struct MulBySparseMatrix{MatrixType}
     A::MatrixType
 end
-struct MulByAccumSparseMatrix{MatrixType, AlphaType}
+struct MulByAccumSparseMatrix{MatrixType, ScalarType}
     A::MatrixType
-    alpha::AlphaType
+    scalar::ScalarType
 end
 @inline (f::MulBySparseMatrix)(out, x) = mul!(out, f.A, x)
-@inline (f::MulByAccumSparseMatrix)(out, x) = mul!(out, f.A, x, f.alpha, One())
+@inline (f::MulByAccumSparseMatrix)(out, x) = mul!(out, f.A, x, f.scalar, One())
 
 # out <- A*x
 mul_by!(A) = @inline (out, x) -> mul_elements!(out, A, x)
@@ -41,9 +41,9 @@ function mul_by!(A::LinearAlgebra.AdjOrTrans{T, S}) where {T, S <: AbstractSpars
     return MulBySparseMatrix(A)
 end
 
-#  out <- out + alpha * A * x
-mul_by_accum!(A, alpha) = @inline (out, x) -> mul_elements!(out, A, x, alpha, One())
-mul_by_accum!(A::AbstractSparseMatrix, alpha) = MulByAccumSparseMatrix(A, alpha)
+#  out <- out + scalar * A * x
+mul_by_accum!(A, scalar) = @inline (out, x) -> mul_elements!(out, A, x, scalar, One())
+mul_by_accum!(A::AbstractSparseMatrix, scalar) = MulByAccumSparseMatrix(A, scalar)
 
 # out <- out + A * x
 mul_by_accum!(A) = mul_by_accum!(A, One())
@@ -74,27 +74,27 @@ end
 end
 @inline function apply_to_each_field(f::MulByAccumSparseMatrix, out::AbstractMatrix,
                                      x::AbstractMatrix)
-    (; A, alpha) = f
+    (; A, scalar) = f
     @threaded for element in axes(out, 2)
-        mul_accum_sparse!(out, A, x, alpha, element)
+        mul_accum_sparse!(out, A, x, scalar, element)
     end
     return out
 end
 
-# out[:, element] <- out[:, element] + alpha * A * x[:, element]
+# out[:, element] <- out[:, element] + scalar * A * x[:, element]
 # We do not use `mul!` since it allocates when it is called with views of a single element.
-@inline function mul_accum_sparse!(out, A::AbstractSparseMatrix, x, alpha, element)
+@inline function mul_accum_sparse!(out, A::AbstractSparseMatrix, x, scalar, element)
     rows, vals = rowvals(A), nonzeros(A)
     for j in axes(A, 2)
-        alpha_x_j = alpha * x[j, element]
+        scalar_x_j = scalar * x[j, element]
         @inbounds for id in nzrange(A, j)
             i = rows[id]
-            out[i, element] = out[i, element] + vals[id] * alpha_x_j
+            out[i, element] = out[i, element] + vals[id] * scalar_x_j
         end
     end
     return nothing
 end
-@inline function mul_accum_sparse!(out, A::LinearAlgebra.AdjOrTrans, x, alpha, element)
+@inline function mul_accum_sparse!(out, A::LinearAlgebra.AdjOrTrans, x, scalar, element)
     # The columns of the (real) sparse matrix `A_base` are the rows of `A`
     A_base = parent(A)
     cols, vals = rowvals(A_base), nonzeros(A_base)
@@ -103,7 +103,7 @@ end
         @inbounds for id in nzrange(A_base, i)
             out_i = out_i + vals[id] * x[cols[id], element]
         end
-        out[i, element] = out[i, element] + alpha * out_i
+        out[i, element] = out[i, element] + scalar * out_i
     end
     return nothing
 end
