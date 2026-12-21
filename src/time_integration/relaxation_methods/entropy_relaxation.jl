@@ -64,6 +64,14 @@ end
     end
 end
 
+# Interpolation of the values of a single element of a `DGMulti` solver. The default
+# `matmul!` of Octavian.jl is multithreaded, which causes a large overhead for the small
+# matrices of a single element when called in a serial loop over the elements.
+@inline function interpolate_element!(out, A::AbstractMatrix, x)
+    apply_to_each_field((out_, x_) -> Octavian.matmul_serial!(out_, A, x_), out, x)
+end
+@inline interpolate_element!(out, A, x) = apply_to_each_field(mul_by!(A), out, x)
+
 # As in `integrate` and `analyze(::typeof(entropy_timederivative), ...)` for `DGMulti`,
 # the solution and the stage are interpolated to the volume quadrature points.
 @inline function integrate_w_dot_stage(stage, u_stage, mesh::DGMultiMesh,
@@ -80,7 +88,7 @@ end
         # Serial loop, as in `integrate`, so that a single buffer suffices
         stage_values = local_values_threaded[1]
         for element in eachelement(mesh, dg, cache)
-            apply_to_each_field(mul_by!(rd.Vq), stage_values, view(stage, :, element))
+            interpolate_element!(stage_values, rd.Vq, view(stage, :, element))
             for i in each_quad_node(mesh, dg, cache)
                 w_node = cons2entropy(u_values[i, element], equations)
                 integral += md.wJq[i, element] * dot(w_node, stage_values[i])
