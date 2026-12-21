@@ -1100,3 +1100,50 @@ end
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
 end
+
+@testitem "DGMulti2D: Trixi.jl's own time integrators" setup=[Setup, DGMulti2D] tags=[:unstructured_dgmulti] begin
+    # The solution of `DGMulti` solvers is a `VectorOfArray` of `SVector`s, which the own
+    # time integrators of Trixi.jl need to update via the underlying array
+    using OrdinaryDiffEqSSPRK: SSPRK33
+    trixi_include(@__MODULE__, joinpath(EXAMPLES_DIR, "elixir_euler_weakform.jl"),
+                  cells_per_dimension = (4, 4), tspan = (0.0, 0.1), sol = nothing)
+    dt = 1.0e-3
+    sol = Trixi.solve(ode, Trixi.SimpleSSPRK33(); dt, save_everystep = false)
+    sol_reference = solve(ode, SSPRK33(); dt, adaptive = false, save_everystep = false)
+    @test sol.t[end] ≈ last(tspan)
+    @test maximum(maximum(abs.(a - b))
+                  for (a, b) in zip(parent(sol.u[end]),
+                                    parent(sol_reference.u[end]))) < 1.0e-12
+end
+
+@testitem "DGMulti2D: elixir_euler_sedov_limiter_zhang_shu.jl (SimpleSSPRK33)" setup=[
+    Setup,
+    DGMulti2D
+] tags=[:unstructured_dgmulti] begin
+    # Use the positivity-preserving limiter as stage callback of `SimpleSSPRK33`
+    trixi_include(@__MODULE__,
+                  joinpath(EXAMPLES_DIR, "elixir_euler_sedov_limiter_zhang_shu.jl"),
+                  cells_per_dimension = (8, 8), tspan = (0.0, 0.1), sol = nothing)
+    sol = Trixi.solve(ode, Trixi.SimpleSSPRK33(stage_callbacks = (limiter!,));
+                      dt = 1, # overwritten by the `stepsize_callback`
+                      ode_default_options()...,
+                      callback = CallbackSet(analysis_callback, stepsize_callback))
+    @test sol.t[end] ≈ last(tspan)
+    errors = analysis_callback(sol)
+    @test isapprox(errors.l2,
+                   [
+                       0.022504948612632567,
+                       0.029976852899353455,
+                       0.02997685289935385,
+                       0.06774786082097964
+                   ], rtol = 1.0e-7)
+    @test isapprox(errors.linf,
+                   [
+                       0.33451186556161217,
+                       0.3778072944089182,
+                       0.3778072944089241,
+                       0.6549328675746431
+                   ], rtol = 1.0e-7)
+    u = Trixi.wrap_array(sol.u[end], semi)
+    @test minimum(u_node -> pressure(u_node, equations), u) >= 5.0e-6
+end

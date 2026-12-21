@@ -19,6 +19,14 @@ abstract type AbstractTimeIntegrator end
 # Abstract supertype for the time integration algorithms of Trixi.jl
 abstract type AbstractTimeIntegrationAlgorithm end
 
+# The solution of `DGMulti` solvers is a `VectorOfArray` whose entries are `SVector`s, which
+# cannot be modified entry by entry. Thus, Trixi.jl's own time integrators update the
+# underlying array of `SVector`s, which shares its memory with the `VectorOfArray`.
+# This avoids the broadcasting machinery of RecursiveArrayTools.jl, which is serial and slow
+# for these arrays.
+@inline array_for_updates(u) = u
+@inline array_for_updates(u::VectorOfArray) = parent(u)
+
 # get a cache where the RHS can be stored
 get_du(integrator::AbstractTimeIntegrator) = integrator.du
 

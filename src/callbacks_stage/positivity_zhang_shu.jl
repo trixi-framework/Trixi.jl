@@ -21,6 +21,9 @@ on the robustness.
 The limiter is available for [`DGSEM`](@ref) on all mesh types and for [`DGMulti`](@ref)
 solvers with `SBP()` approximation types, for which the solution nodes coincide with the
 volume quadrature nodes.
+
+The limiter can be used as `stage_limiter!` of time integration methods from
+OrdinaryDiffEq.jl and as one of the `stage_callbacks` of [`SimpleSSPRK33`](@ref).
 """
 struct PositivityPreservingLimiterZhangShu{N, Thresholds <: NTuple{N, <:Real},
                                            Variables <: NTuple{N, Any}}
@@ -43,6 +46,17 @@ function (limiter!::PositivityPreservingLimiterZhangShu)(u_ode, integrator,
 
     return nothing
 end
+
+# Version used as stage callback of Trixi.jl's own time integrators such as `SimpleSSPRK33`
+function (limiter!::PositivityPreservingLimiterZhangShu)(u_ode,
+                                                         integrator::AbstractTimeIntegrator,
+                                                         stage::Integer)
+    return limiter!(u_ode, integrator, integrator.p, integrator.t)
+end
+
+init_callback(limiter!::PositivityPreservingLimiterZhangShu, semi) = nothing
+
+finalize_callback(limiter!::PositivityPreservingLimiterZhangShu, semi) = nothing
 
 # Version used by the AMR callback
 function (limiter!::PositivityPreservingLimiterZhangShu)(u, mesh, equations, solver,
