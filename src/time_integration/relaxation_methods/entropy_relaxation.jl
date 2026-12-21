@@ -64,6 +64,34 @@ end
     end
 end
 
+# As in `integrate` and `analyze(::typeof(entropy_timederivative), ...)` for `DGMulti`,
+# the solution and the stage are interpolated to the volume quadrature points.
+@inline function integrate_w_dot_stage(stage, u_stage, mesh::DGMultiMesh,
+                                       equations, dg::DGMulti, cache)
+    @trixi_timeit timer() "Integrate w ⋅ k" begin
+        rd = dg.basis
+        md = mesh.md
+        (; u_values, local_values_threaded) = cache.solution_container
+
+        apply_to_each_field(mul_by!(rd.Vq), u_values, u_stage)
+
+        # Calculate ∫(∂S/∂u ⋅ k)dΩ = ∫(w ⋅ k)dΩ
+        integral = zero(promote_type(eltype(md.wJq), eltype(eltype(u_values))))
+        # Serial loop, as in `integrate`, so that a single buffer suffices
+        stage_values = local_values_threaded[1]
+        for element in eachelement(mesh, dg, cache)
+            apply_to_each_field(mul_by!(rd.Vq), stage_values, view(stage, :, element))
+            for i in each_quad_node(mesh, dg, cache)
+                w_node = cons2entropy(u_values[i, element], equations)
+                integral += md.wJq[i, element] * dot(w_node, stage_values[i])
+            end
+        end
+
+        # Normalize as in `integrate`
+        return integral / sum(md.wJq)
+    end
+end
+
 @inline function entropy_difference(gamma, S_old, dS, u_gamma_dir, mesh,
                                     equations, dg::DG, cache)
     return integrate(entropy, u_gamma_dir, mesh, equations, dg, cache) -
@@ -75,6 +103,17 @@ end
     @threaded for element in eachelement(dg, cache)
         @views @. u_tmp_wrap[.., element] = u_wrap[.., element] +
                                             gamma * dir_wrap[.., element]
+    end
+
+    return nothing
+end
+
+# The wrapped arrays of `DGMulti` solvers contain `SVector`s for all nodes of all elements.
+# `StructArray`s of `SVector`s do not support views via `..` (EllipsisNotation.jl).
+@inline function add_direction!(u_tmp_wrap, u_wrap, dir_wrap, gamma,
+                                dg::DGMulti, cache)
+    @threaded for i in eachindex(u_tmp_wrap)
+        u_tmp_wrap[i] = u_wrap[i] + gamma * dir_wrap[i]
     end
 
     return nothing
