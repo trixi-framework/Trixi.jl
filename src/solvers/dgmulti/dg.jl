@@ -344,7 +344,6 @@ function max_dt(u, t, mesh::DGMultiMesh,
     dt_min = floatmax(typeof(t))
     @batch reduction=(min, dt_min) for e in eachelement(mesh, dg, cache)
         h_e = StartUpDG.estimate_h(e, rd, md)
-        # `NDIMS` is not a compile-time constant inside of `@batch`, but `ndims(mesh)` is
         max_speeds = ntuple(Returns(nextfloat(zero(t))), Val(ndims(mesh)))
         for i in Base.OneTo(rd.Np) # loop over nodes
             lambda_i = max_abs_speeds(u[i, e], equations)
@@ -401,7 +400,6 @@ function max_dt(u, t, mesh::DGMultiMesh,
     dt_min = floatmax(typeof(t))
     @batch reduction=(min, dt_min) for e in eachelement(mesh, dg, cache)
         h_e = StartUpDG.estimate_h(e, rd, md)
-        # `NDIMS` is not a compile-time constant inside of `@batch`, but `ndims(mesh)` is
         max_speeds = ntuple(Returns(nextfloat(zero(t))), Val(ndims(mesh)))
         for i in Base.OneTo(rd.Np) # loop over nodes
             lambda_i = max_abs_speeds(u[i, e], equations)
