@@ -24,11 +24,6 @@ function rhs_hyperbolic!(backend::Nothing, du, u, t, mesh::P4estMesh{2}, equatio
                          cache) where {Source}
     (; dg) = solver
 
-    # Reset du
-    @trixi_timeit timer() "reset ∂u/∂t" begin
-        set_zero!(du, dg, cache)
-    end
-
     # Calculate volume integral
     @trixi_timeit timer() "volume integral" begin
         calc_volume_integral!(backend, du, u, mesh,
@@ -167,9 +162,6 @@ function rhs_parabolic!(backend::Nothing, du, u, t, mesh::P4estMesh{2},
     # The remainder computes the divergence of the parabolic fluxes. As in DGSEM, the
     # boundary container in `cache` stores the normal parabolic fluxes at the boundary.
 
-    # Reset du
-    @trixi_timeit timer() "reset ∂u/∂t" set_zero!(du, dg, cache)
-
     # Calculate the weak form volume integral of the parabolic fluxes. Summed over the
     # copies of a node in the assembly, this is the continuous Galerkin weak form,
     # which has no interior face terms.
@@ -237,11 +229,6 @@ function calc_gradient!(backend::Nothing, gradients, u_transformed, t,
                         cache)
     (; dg) = solver
 
-    # Reset gradients
-    @trixi_timeit timer() "reset gradients" begin
-        reset_gradients!(gradients, dg, cache)
-    end
-
     # Calculate the element-local strong form derivatives
     @trixi_timeit timer() "volume integral" begin
         calc_gradient_strong!(gradients, u_transformed, mesh, equations_parabolic,
@@ -297,6 +284,9 @@ function calc_gradient_strong!(gradients, u_transformed, mesh::P4estMesh{2},
 
     @threaded for element in eachelement(dg, cache)
         @inbounds begin
+            set_zero_element!(gradients_x, element)
+            set_zero_element!(gradients_y, element)
+
             # Derivatives with respect to the reference coordinates
             for j in eachnode(dg), i in eachnode(dg)
                 u_node = get_node_vars(u_transformed, equations_parabolic, dg,

@@ -106,6 +106,9 @@ end
 # Thus, for the `Divergence` boundary data under a Dirichlet boundary condition, we simply return
 # `flux_inner`, which is boundary data for ``\bm{\sigma}`` computed using the "inner" or interior solution.
 # This way, we supply boundary data for the divergence operation without imposing any additional conditions.
+#
+# Note that `flux_inner` is the parabolic flux in the direction of `normal`, which points out of the domain.
+# Boundary conditions that prescribe a flux for the `Divergence` operator must return it in this direction, too.
 
 @inline function (boundary_condition::BoundaryConditionConstantDirichlet)(flux_inner,
                                                                           u_inner,

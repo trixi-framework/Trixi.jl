@@ -193,8 +193,9 @@ Calling `SplittingGlobalLaxFriedrichs(λ)(u, orientation_or_normal_direction, eq
 returns a tuple of the fluxes "minus" (associated with waves going into the negative
 axis direction) and "plus" (associated with waves going into the positive axis
 direction). If only one of the fluxes is required, pass `Val{:minus}()` or
-`Val{:plus}()` as second argument. For a `normal_direction`, the coefficient `λ` is
-scaled by `norm(normal_direction)`.
+`Val{:plus}()` as second argument. As for the other flux splittings, the dissipation
+`λ u` is not scaled by `norm(normal_direction)`; [`FluxUpwind`](@ref) and
+[`VolumeIntegralUpwind`](@ref) take care of this scaling.
 
 [`FluxUpwind`](@ref) with this splitting is equivalent to
 `FluxPlusDissipation(flux_central, DissipationGlobalLaxFriedrichs(λ))`
@@ -230,16 +231,14 @@ end
                                                            normal_direction::AbstractVector,
                                                            equations)
     @unpack λ = splitting
-    return 0.5f0 * (flux(u, normal_direction, equations) +
-            λ * norm(normal_direction) * u)
+    return 0.5f0 * (flux(u, normal_direction, equations) + λ * u)
 end
 
 @inline function (splitting::SplittingGlobalLaxFriedrichs)(u, ::Val{:minus},
                                                            normal_direction::AbstractVector,
                                                            equations)
     @unpack λ = splitting
-    return 0.5f0 * (flux(u, normal_direction, equations) -
-            λ * norm(normal_direction) * u)
+    return 0.5f0 * (flux(u, normal_direction, equations) - λ * u)
 end
 
 function Base.show(io::IO, splitting::SplittingGlobalLaxFriedrichs)
@@ -650,7 +649,8 @@ function flux_nonconservative_fjordholm_etal end
     FluxUpwind(splitting)
 
 A numerical flux `f(u_left, u_right) = f⁺(u_left) + f⁻(u_right)` based on
-flux vector splitting.
+flux vector splitting. For a `normal_direction`, the `splitting` is evaluated with the
+unit normal vector and the result is multiplied by `norm(normal_direction)`.
 
 [`SurfaceIntegralUpwind(splitting)`](@ref SurfaceIntegralUpwind) is a shortcut for
 the [`SurfaceIntegralStrongForm`](@ref) with `FluxUpwind(splitting)`
@@ -671,9 +671,16 @@ end
                                        normal_direction::AbstractVector,
                                        equations::AbstractEquations{2})
     @unpack splitting = numflux
-    f_tilde_m = splitting(u_rr, Val{:minus}(), normal_direction, equations)
-    f_tilde_p = splitting(u_ll, Val{:plus}(), normal_direction, equations)
-    return f_tilde_m + f_tilde_p
+
+    # The dissipation of the splittings does not scale with the length of the
+    # `normal_direction` (see `VolumeIntegralUpwind` for the reason). Thus, we
+    # evaluate them with the unit normal vector and scale the result back.
+    norm_ = norm(normal_direction)
+    normal_vector = normal_direction / norm_
+
+    f_tilde_m = splitting(u_rr, Val{:minus}(), normal_vector, equations)
+    f_tilde_p = splitting(u_ll, Val{:plus}(), normal_vector, equations)
+    return (f_tilde_m + f_tilde_p) * norm_
 end
 
 Base.show(io::IO, f::FluxUpwind) = print(io, "FluxUpwind(", f.splitting, ")")
