@@ -104,6 +104,8 @@ For example, the following steps were used to benchmark the changes introduced i
    [PR #256](https://github.com/trixi-framework/Trixi.jl/pull/256).
    Nowadays, the relevant elixir is
    [`examples/tree_2d_dgsem/elixir_euler_sedov_blast_wave.jl`](https://github.com/trixi-framework/Trixi.jl/blob/main/examples/tree_2d_dgsem/elixir_euler_sedov_blast_wave.jl).
+   Similarly, `Trixi.rhs!` has been renamed to `Trixi.rhs_hyperbolic!` in
+   [PR #3166](https://github.com/trixi-framework/Trixi.jl/pull/3166).
 
 Follow these steps for both commits you want to compare. The relevant benchmark results you should typically be looking at
 are the median and mean values of the runtime and the memory/allocs estimate. In this example, the differences
