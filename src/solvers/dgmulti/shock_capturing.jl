@@ -238,6 +238,15 @@ function (indicator_hg::IndicatorHennemannGassner)(u, mesh::DGMultiMesh,
     threshold = 0.5f0 * 10^(-1.8 * (dg.basis.N + 1)^0.25)
     parameter_s = log((1 - 0.0001) / 0.0001)
 
+    # The sizes and index ranges of the modal coefficients are the same for all elements.
+    # They are computed outside of the threaded loop, since `NDIMS` is not a compile-time
+    # constant inside the closure of `@threaded`, resulting in type instabilities and
+    # allocations with more than one thread.
+    # `Returns(x)` is equivalent to `_ -> x`, with possibly fewer allocations.
+    modal_size = ntuple(Returns(dg.basis.N + 1), NDIMS)
+    clip_1_ranges = ntuple(Returns(Base.OneTo(dg.basis.N)), NDIMS)
+    clip_2_ranges = ntuple(Returns(Base.OneTo(dg.basis.N - 1)), NDIMS)
+
     @threaded for element in eachelement(mesh, dg)
         indicator = indicator_threaded[Threads.threadid()]
         modal_ = modal_threaded[Threads.threadid()]
@@ -251,24 +260,16 @@ function (indicator_hg::IndicatorHennemannGassner)(u, mesh::DGMultiMesh,
         # multiply by invVDM::SimpleKronecker
         LinearAlgebra.mul!(modal_, inverse_vandermonde, indicator)
 
-        # Create Returns functors to return the constructor args (e.g., Base.OneTo(dg.basis.N)) no matter what
-        # Returns(Base.OneTo(dg.basis.N)) equiv to _ -> Base.OneTo(dg.basis.N), with possibly fewer allocs
-        return_N_plus_one = Returns(dg.basis.N + 1)
-        return_to_N_minus_one = Returns(Base.OneTo(dg.basis.N - 1))
-        return_to_N = Returns(Base.OneTo(dg.basis.N))
-
         # As of Julia 1.9, Base.ReshapedArray does not produce allocations when setting values.
         # Thus, Base.ReshapedArray should be used if you are setting values in the array.
         # `reshape` is fine if you are only accessing values.
         # Here, we reshape modal coefficients to expose the tensor product structure.
 
-        modal = Base.ReshapedArray(modal_, ntuple(return_N_plus_one, NDIMS), ())
+        modal = Base.ReshapedArray(modal_, modal_size, ())
 
         # Calculate total energies for all modes, all modes minus the highest mode, and
         # all modes without the two highest modes
         total_energy = sum(abs2, modal)
-        clip_1_ranges = ntuple(return_to_N, NDIMS)
-        clip_2_ranges = ntuple(return_to_N_minus_one, NDIMS)
         # These splattings do not seem to allocate as of Julia 1.9.0?
         total_energy_clip1 = sum(abs2, view(modal, clip_1_ranges...))
         total_energy_clip2 = sum(abs2, view(modal, clip_2_ranges...))
