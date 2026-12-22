@@ -24,13 +24,8 @@ function calc_error_norms(func::Func, ::Nothing, u, t, analyzer,
     @unpack aux_local, aux_tmp1, aux_tmp2 = cache_analysis
     # `nothing` if the equations do not have auxiliary variables
     aux = get_aux_vars(cache)
-
     # Set up data structures
-    if aux === nothing
-        aux_types = ()
-    else
-        aux_types = (SVector{nauxvariables(equations), eltype(aux)},)
-    end
+    aux_types = aux_vars_type(aux, equations)
     l2_error = zero_return_type(func, SVector{nvariables(equations), eltype(u)},
                                 aux_types..., typeof(equations))
     linf_error = copy(l2_error)

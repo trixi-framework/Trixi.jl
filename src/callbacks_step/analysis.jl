@@ -706,6 +706,14 @@ function zero_return_type(func::Func, argtypes...) where {Func}
     return zero(T)
 end
 
+@inline function aux_vars_type(aux, equations)
+    if aux === nothing
+        return ()
+    else
+        return (SVector{nauxvariables(equations), eltype(aux)},)
+    end
+end
+
 # Pack the L2 and Linf errors and the volume into one flat `SVector` for the parallel
 # reduction in `calc_error_norms` on GPUs. A nested tuple
 # `(l2::SVector, linf::SVector, volume)` produced wrong results with AMDGPU on Julia 1.10.
