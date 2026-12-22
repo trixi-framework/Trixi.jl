@@ -459,8 +459,11 @@ end
 # Transformed solution `u_transformed` at the boundary node of `element`, which is on side
 # `neighbor_side` of the boundary, passed as `u_inner` to the parabolic boundary conditions
 # in the `Divergence` stage.
-@inline function get_boundary_node_vars_parabolic(u_transformed, equations_parabolic,
-                                                  dg::DG, neighbor_side, element)
+Base.@propagate_inbounds function get_boundary_node_vars_parabolic(u_transformed,
+                                                                   equations_parabolic,
+                                                                   dg::DG,
+                                                                   neighbor_side,
+                                                                   element)
     # Element on the left of the boundary => right node, otherwise left node
     i = neighbor_side == 1 ? nnodes(dg) : 1
     return get_node_vars(u_transformed, equations_parabolic, dg, i, element)
@@ -468,9 +471,11 @@ end
 
 # Gauss-Legendre bases have no boundary nodes. Thus, the solution is interpolated to the
 # boundary as in `prolong2boundaries!`.
-@inline function get_boundary_node_vars_parabolic(u_transformed, equations_parabolic,
-                                                  dg::DGSEM{<:GaussLegendreBasis},
-                                                  neighbor_side, element)
+Base.@propagate_inbounds function get_boundary_node_vars_parabolic(u_transformed,
+                                                                   equations_parabolic,
+                                                                   dg::DGSEM{<:GaussLegendreBasis},
+                                                                   neighbor_side,
+                                                                   element)
     @unpack boundary_interpolation = dg.basis
     # Element on the left of the boundary => right boundary (+1), otherwise left (-1)
     side = neighbor_side == 1 ? 2 : 1
