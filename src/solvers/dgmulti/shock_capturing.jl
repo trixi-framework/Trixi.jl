@@ -461,8 +461,8 @@ end
     for i in row_ids
         u_i = u_local[i]
         du_i = du_local[i]
-        # nonzero column indices for row i of the sparse operators.
-        # Since Julia uses SparseMatrixCSC, rows[id] are efficient to access.
+        # nonzero column indices for row i of the sparse operators,
+        # which are for SparseMatrixCSC efficient to access.
         # We assume here that `sparsity_pattern` is symmetric
         # (which holds ince the operators Q are skew-symmetric),
         # so nonzero row indices are the same as nonzero column indices.
