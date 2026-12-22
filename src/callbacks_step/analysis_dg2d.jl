@@ -282,6 +282,8 @@ function calc_error_norms_local(func, backend::Backend, u, t, analyzer,
                                 equations, initial_condition, dg::DGSEM, cache)
     @unpack vandermonde, weights = analyzer
     @unpack node_coordinates, inverse_jacobian = cache.elements
+    # `nothing` if the equations do not have auxiliary variables
+    aux = get_aux_vars(cache)
 
     n_nodes = nnodes(dg)
     n_nodes_analysis = nnodes(analyzer)
@@ -291,41 +293,48 @@ function calc_error_norms_local(func, backend::Backend, u, t, analyzer,
     u_node_type = SVector{nvariables(equations), eltype(u)}
     u0 = zero(u_node_type)
     x0 = zero(SVector{ndims(equations), eltype(node_coordinates)})
-    error0 = zero_return_type(func, u_node_type, typeof(equations))
+    aux_types = aux_vars_type(aux, equations)
+    aux0 = map(zero, aux_types)
+    error0 = zero_return_type(func, u_node_type, aux_types..., typeof(equations))
     volume0 = zero(eltype(weights)) * zero(eltype(inverse_jacobian))
     init = neutral = pack_error_norms(error0, error0, volume0)
 
-    reduced = mapreduce_accelerated(reduce_error_norms, 1:n_elements, backend;
-                                    init, neutral) do element
-        l2_error_element, linf_error_element, volume_element = error0, error0, volume0
+    # Parallelize over all analysis nodes of all elements
+    n_analysis_nodes = n_nodes_analysis^2 * n_elements
+    reduced = mapreduce_accelerated(reduce_error_norms, 1:n_analysis_nodes, backend;
+                                    init, neutral) do index
+        # Compute i,j,element indices from overall node index
+        rest, i = divrem(index - 1, n_nodes_analysis)
+        element, j = divrem(rest, n_nodes_analysis)
+        i += 1
+        j += 1
+        element += 1
 
-        # Naive versions of multiply_(scalar_)dimensionwise
-        for j in 1:n_nodes_analysis, i in 1:n_nodes_analysis
-            u_local = u0
-            x_local = x0
-            jacobian_local = zero(eltype(inverse_jacobian))
-            for jj in 1:n_nodes, ii in 1:n_nodes
-                factor = vandermonde[j, jj] * vandermonde[i, ii]
-                u_local += factor * get_node_vars(u, equations, dg, ii, jj, element)
-                x_local += factor *
-                           get_node_coords(node_coordinates, equations, dg, ii, jj,
-                                           element)
-                jacobian_local += factor * inv(inverse_jacobian[ii, jj, element])
+        u_local = u0
+        x_local = x0
+        aux_local = aux0
+        jacobian_local = zero(eltype(inverse_jacobian))
+        for jj in 1:n_nodes, ii in 1:n_nodes
+            factor = vandermonde[j, jj] * vandermonde[i, ii]
+            u_local += factor * get_node_vars(u, equations, dg, ii, jj, element)
+            x_local += factor *
+                       get_node_coords(node_coordinates, equations, dg, ii, jj, element)
+            if aux !== nothing
+                aux_local = aux_local .+
+                            factor .* get_aux_node_vars(aux, equations, dg, ii, jj,
+                                              element)
             end
-
-            # Calculate errors at the analysis node
-            u_exact = initial_condition(x_local, t, equations)
-            diff = func(u_exact, equations) - func(u_local, equations)
-            # We take absolute value as we need the Jacobian here for the volume calculation
-            abs_jacobian_local = abs(jacobian_local)
-
-            l2_error_element += diff .^ 2 *
-                                (weights[i] * weights[j] * abs_jacobian_local)
-            linf_error_element = @. max(linf_error_element, abs(diff))
-            volume_element += weights[i] * weights[j] * abs_jacobian_local
+            jacobian_local += factor * inv(inverse_jacobian[ii, jj, element])
         end
 
-        return pack_error_norms(l2_error_element, linf_error_element, volume_element)
+        # Calculate errors at the analysis node
+        u_exact = initial_condition(x_local, t, equations)
+        diff = func(u_exact, aux_local..., equations) -
+               func(u_local, aux_local..., equations)
+        # We take absolute value as we need the Jacobian here for the volume calculation
+        volume_node = weights[i] * weights[j] * abs(jacobian_local)
+
+        return pack_error_norms(diff .^ 2 * volume_node, abs.(diff), volume_node)
     end
 
     return unpack_error_norms(reduced)
