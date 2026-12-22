@@ -38,7 +38,7 @@ p = (\gamma - 1) \left( \rho e_{\text{total}} - \frac{1}{2} \rho (v_1^2+v_2^2) \
 the pressure.
 """
 struct CompressibleEulerEquations2D{RealT <: Real} <:
-       AbstractCompressibleEulerEquations{2, 4}
+       AbstractIdealCompressibleEulerEquations{2, 4}
     gamma::RealT               # ratio of specific heats
     inv_gamma_minus_one::RealT # = inv(gamma - 1); can be used to write slow divisions as fast multiplications
 

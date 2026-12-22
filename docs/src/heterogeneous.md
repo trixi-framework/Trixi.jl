@@ -107,6 +107,22 @@ there are two ways to achieve this:
     warns about it.
     See [Numeric types and type stability](@ref numeric-types) for detailed guidelines.
 
+!!! note "Timings on GPUs"
+    GPU kernels run asynchronously. To report accurate timings in the output of the
+    [`SummaryCallback`](@ref), Trixi.jl synchronizes the GPU at the end of timed
+    sections. To avoid this overhead, e.g., in production runs, disable the timings
+    via one of the following options:
+    - `Trixi.TimerOutputs.disable_timer!(Trixi.timer())` disables the timer at runtime.
+      Timed sections are still executed with a small overhead, but without GPU
+      synchronization.
+    - `Trixi.TrixiBase.set_debug_timings_preference!(false)` (requires TrixiBase.jl
+      v0.2.1 or newer) disables all timings by default in the active project. After
+      restarting Julia, the timed sections are compiled without any overhead.
+    - `Trixi.TrixiBase.disable_debug_timings()` disables all timings in the running
+      Julia session. This invalidates compiled code and applies only to code called
+      after control returns to the top level, e.g., not to the remainder of a function
+      calling `disable_debug_timings()`.
+
 
 ## Internal use of Adapt.jl
 
