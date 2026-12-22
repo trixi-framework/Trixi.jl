@@ -63,7 +63,7 @@ function boundary_condition_newton_cooling(flux_inner, u_inner,
 
     # Prescribe normal flux according to the (BC) flux of the Diffusion operator at divergence step:
     # alpha * dT/dn = -h * (T - T_inf) / cp_vol
-    return SVector(-h() * (u_inner[1] - temp_wall()) / cp_vol() * norm(normal_direction))
+    return SVector(-h() * (u_inner[1] - temp_wall()) / c_p_vol() * norm(normal_direction))
 end
 
 # Inflow at the left and outflow at the right.
