@@ -22,7 +22,7 @@ Together they constitute the compressible, viscous and resistive MHD equations w
 - `eta`: magnetic diffusion (resistivity)
 - `equations`: instance of the [`IdealGlmMhdEquations3D`](@ref)
 - `gradient_variables`: which variables the gradients are taken with respect to.
-Defaults to `GradientVariablesPrimitive()`.
+Currently, only `GradientVariablesPrimitive()` is supported.
 
 Fluid properties such as the dynamic viscosity $\mu$ and magnetic diffusion $\eta$
 can be provided in any consistent unit system, e.g.,
@@ -59,7 +59,7 @@ struct ViscoResistiveMhd3D{GradientVariables, RealT <: Real,
     kappa_over_mu::RealT       # modified thermal conductivity for Fourier's law
     max_visc_cond::RealT       # max(4/3, gamma/Pr) used for parabolic cfl => `max_diffusivity`
     equations_hyperbolic::E    # IdealGlmMhdEquations3D
-    gradient_variables::GradientVariables # GradientVariablesPrimitive or GradientVariablesEntropy
+    gradient_variables::GradientVariables # GradientVariablesPrimitive
 end
 
 # default to primitive gradient variables
