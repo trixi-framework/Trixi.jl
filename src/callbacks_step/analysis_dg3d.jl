@@ -356,7 +356,9 @@ function calc_error_norms_local(func, backend::Backend, u, t, analyzer,
                        get_node_coords(node_coordinates, equations, dg, ii, jj, kk,
                                        element)
             if aux !== nothing
-                aux_local = aux_local .+ factor .* get_aux_node_vars(aux, equations, dg, ii, jj, kk, element)
+                aux_local = aux_local .+
+                            factor .*
+                            get_aux_node_vars(aux, equations, dg, ii, jj, kk, element)
             end
             jacobian_local += factor * inv(inverse_jacobian[ii, jj, kk, element])
         end
