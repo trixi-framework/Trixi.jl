@@ -446,8 +446,8 @@ end
     return get_avg_contravariant_matrix(i, j, element, mesh, cache)
 end
 
-# Accumulates the algebraic low order volume terms of `element` in `du_local`, which is
-# expected to be zero initially.
+# Accumulates the algebraic low order volume terms of `element` in `du_local`,
+# which is expected to be zero initially.
 #
 # The sparse reference operators are skew-symmetric with a symmetric sparsity pattern,
 # and the geometric matrix of the pair (i, j) is the same as for (j, i).
