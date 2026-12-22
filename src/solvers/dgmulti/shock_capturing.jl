@@ -24,7 +24,7 @@ function create_cache_volume_integral(mesh::DGMultiMesh{NDIMS}, equations,
 
     # Find the joint sparsity pattern of the entire matrix. We store the sparsity pattern as
     # an adjoint for faster iteration through the rows.
-    sparsity_pattern = sum(map(A -> abs.(A)', sparse_SBP_operators)) .>
+    sparsity_pattern = sum(map(Q -> abs.(Q)', sparse_SBP_operators)) .>
                        100 * eps()
     sparse_operator_entries = get_sparse_operator_entries(sparse_SBP_operators,
                                                           sparsity_pattern)
@@ -378,11 +378,10 @@ end
 
 # Collect the entries `(Q_1[i, j], Q_2[i, j], ...)` of the reference operators for all
 # nonzeros of the joint `sparsity_pattern`, in the order in which
-# `low_order_flux_differencing!` loops over them. Looking them up in each sparse matrix
-# separately for every pair of nodes is expensive, since each lookup is a binary search.
+# `low_order_flux_differencing!` loops over them.
 function get_sparse_operator_entries(sparse_operators, sparsity_pattern)
     A_base, row_ids, rows, _ = sparse_operator_data(sparsity_pattern)
-    return [SVector(map(A -> A[i, rows[id]], sparse_operators))
+    return [SVector(map(Q -> Q[i, rows[id]], sparse_operators))
             for i in row_ids for id in nzrange(A_base, i)]
 end
 
@@ -427,9 +426,8 @@ function get_avg_contravariant_matrix(i, j, element, mesh::DGMultiMesh, cache)
             get_contravariant_matrix(j, element, mesh, cache))
 end
 
-# On affine meshes, the geometric matrix is constant over the element. We compute it once
-# per element and pass it to the loop over all node pairs (i, j), since the compiler does
-# not hoist it out of the loop.
+# On affine meshes, the geometric matrix is constant over the element.
+# Thus, we compute it only once per element and reuse it for all node pairs (i, j).
 @inline function get_low_order_geometric_matrix(element,
                                                 mesh::DGMultiMesh{NDIMS, <:Affine},
                                                 cache) where {NDIMS}
@@ -451,11 +449,10 @@ end
 # Accumulates the algebraic low order volume terms of `element` in `du_local`, which is
 # expected to be zero initially.
 #
-# The sparse reference operators are skew-symmetric with a symmetric sparsity pattern, and
-# the geometric matrix of the pair (i, j) is the same as for (j, i). Thus, the normal
-# direction of (j, i) is the negative of the one of (i, j). Since conservative numerical
-# fluxes satisfy `f(u_j, u_i, -n) == -f(u_i, u_j, n)`, we compute the flux only for j > i
-# and accumulate it for both nodes.
+# The sparse reference operators are skew-symmetric with a symmetric sparsity pattern,
+# and the geometric matrix of the pair (i, j) is the same as for (j, i).
+# For numerical fluxes with `f(u_j, u_i, -n) == -f(u_i, u_j, n)`,
+# it suffices to compute the flux for j > i and to accumulate it for both nodes.
 @inline function low_order_flux_differencing!(du_local, u_local, element, mesh,
                                               equations, volume_flux_fv, cache)
     (; sparsity_pattern, sparse_operator_entries) = cache
@@ -464,12 +461,12 @@ end
     for i in row_ids
         u_i = u_local[i]
         du_i = du_local[i]
+        # nonzero column indices for row i of the sparse operators.
+        # Since Julia uses SparseMatrixCSC, rows[id] are efficient to access.
+        # We assume here that `sparsity_pattern` is symmetric
+        # (which holds ince the operators Q are skew-symmetric),
+        # so nonzero row indices are the same as nonzero column indices.
         for id in nzrange(A_base, i)
-            # nonzero column indices for row i of the sparse operator.
-            # note that because Julia uses SparseMatrixCSC, rows[id]
-            # are efficient to access. We assume here that `sparsity_pattern`
-            # is symmetric (which is true since A_base is skew-symmetric),
-            # so nonzero row indices are the same as nonzero column indices.
             j = rows[id]
             if j > i
                 # compute (Q_1[i,j], Q_2[i,j], ...) where Q_i = ∑_j dxidxhatj * Q̂_j
@@ -480,9 +477,9 @@ end
 
                 # note that we do not need to normalize `normal_direction_ij` since
                 # it is typically normalized within the flux computation.
-                # The factor of 2 is for consistency; for example, if f_ij is the central
-                # flux, flux differencing with a differentiation matrix should recover
-                # the flux derivative via
+                # The factor of 2 is for consistency:
+                # for example, if f_ij is the central flux,
+                # flux differencing with a differentiation matrix should recover the flux derivative via
                 #   \sum_j 2 * D_ij * f_ij = \sum_j 2 * D_ij * 0.5 * (f(u_i) + f(u_j))
                 #                          = f(u_i) \sum_j D_ij + \sum_j D_ij f(u_j)
                 #                          = 0 (since \sum_j D_ij = 0) + (D * f(u))_i

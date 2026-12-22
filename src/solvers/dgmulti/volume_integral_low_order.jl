@@ -29,11 +29,11 @@ function create_cache_volume_integral(mesh::DGMultiMesh{NDIMS}, equations,
 
     # create skew-symmetric parts of sparse hybridized operators for low order scheme.
     sparse_SBP_operators, _ = StartUpDG.sparse_low_order_SBP_operators(dg.basis)
-    sparse_SBP_operators = map(A -> 0.5f0 * (A - A'), sparse_SBP_operators)
+    sparse_SBP_operators = map(Q -> 0.5f0 * (Q - Q'), sparse_SBP_operators)
 
     # Find the joint sparsity pattern of the entire matrix. We store the sparsity pattern as
     # an adjoint for faster iteration through the rows.
-    sparsity_pattern = sum(map(A -> abs.(A)', sparse_SBP_operators)) .> 100 * eps()
+    sparsity_pattern = sum(map(Q -> abs.(Q)', sparse_SBP_operators)) .> 100 * eps()
     sparse_operator_entries = get_sparse_operator_entries(sparse_SBP_operators,
                                                           sparsity_pattern)
 
