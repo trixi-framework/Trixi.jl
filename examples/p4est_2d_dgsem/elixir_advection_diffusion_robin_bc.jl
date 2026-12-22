@@ -8,10 +8,10 @@ using LinearAlgebra: norm
 
 # Heat transport in air parameters
 k() = 0.026 # [W / (m K)]; thermal conductivity
-density() = 1.2 # [kg / m^3]
-cp() = 1005.0 # [J / (kg K)]; specific heat capacity
-cp_vol() = density() * cp() # [J / (m^3 K)]; volumetric heat capacity
-alpha() = k() / cp_vol() # [m^2 / s]; thermal diffusivity
+density_air() = 1.2 # [kg / m^3]
+c_p() = 1005.0 # [J / (kg K)]; specific heat capacity
+c_p_vol() = density_air() * c_p() # [J / (m^3 K)]; volumetric heat capacity
+alpha() = k() / c_p_vol() # [m^2 / s]; thermal diffusivity
 
 channel_length() = 0.25 # [m]
 channel_height() = 0.1 # [m]
