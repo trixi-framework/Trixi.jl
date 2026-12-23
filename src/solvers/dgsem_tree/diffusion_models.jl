@@ -7,18 +7,19 @@
 
 # This file contains the parts of diffusion models (see `AbstractDiffusionModel`)
 # depending on the solver: the storage of the model variables, the stage of
-# `rhs_parabolic!` computing them, and the computation of artificial viscosities.
+# `rhs_parabolic!` computing them, and the parameters of artificial viscosities.
 
 @doc raw"""
     ViscosityIndicatorWithScaling(equations, indicator;
-                                  scaling, scaling_function = Returns(1))
+                                  viscosity_scaling,
+                                  scaling_function = Returns(1))
 
 Artificial kinematic viscosity
 ```math
 \nu = \alpha \, c \, \lambda_{\max} \frac{h}{N} \, s(u, \nabla u).
 ```
 Here, ``\alpha \in [0, 1]`` is the value of `indicator` in the element, ``c`` is the
-constant `scaling`, ``\lambda_{\max}`` is the maximum wave speed of the hyperbolic
+constant `viscosity_scaling`, ``\lambda_{\max}`` is the maximum wave speed of the hyperbolic
 `equations` in the element, ``h`` is the length of the element, and ``N`` is the
 polynomial degree. It is passed to a diffusion model such as
 [`DiffusionModelLaplacian`](@ref) or [`DiffusionModelNavierStokes`](@ref).
@@ -50,17 +51,15 @@ struct ViscosityIndicatorWithScaling{Equations, Indicator, RealT <: Real,
                                      ScalingFunction}
     equations::Equations
     indicator::Indicator
-    scaling::RealT
+    viscosity_scaling::RealT
     scaling_function::ScalingFunction
 end
 
 function ViscosityIndicatorWithScaling(equations::AbstractEquations, indicator;
-                                       scaling, scaling_function = Returns(1))
-    return ViscosityIndicatorWithScaling{typeof(equations), typeof(indicator),
-                                         typeof(scaling), typeof(scaling_function)}(equations,
-                                                                                    indicator,
-                                                                                    scaling,
-                                                                                    scaling_function)
+                                       viscosity_scaling,
+                                       scaling_function = Returns(1))
+    return ViscosityIndicatorWithScaling(equations, indicator, viscosity_scaling,
+                                         scaling_function)
 end
 
 # The model variables of a diffusion model are stored as an array
@@ -160,46 +159,6 @@ end
         area += weights[i] * weights[j] / inverse_jacobian[i, j, element]
     end
     return sqrt(area)
-end
-
-# Compute an artificial viscosity at all nodes and store it as the first variable of
-# `viscosity_values[v, i, j, element]`. Here, `u` are the conservative variables,
-# `u_transformed` are the gradient variables of `equations_parabolic`, and `gradients`
-# are their gradients.
-function calc_viscosity!(viscosity_values, u, u_transformed, gradients, t,
-                         viscosity::ViscosityIndicatorWithScaling,
-                         mesh::Union{TreeMesh{2}, P4estMesh{2}},
-                         equations_parabolic, dg::DGSEM, cache)
-    @unpack equations, indicator, scaling, scaling_function = viscosity
-    gradients_x, gradients_y = gradients
-
-    alpha = indicator(u, mesh, equations, dg, cache)
-
-    @threaded for element in eachelement(dg, cache)
-        max_speed = zero(eltype(u))
-        for j in eachnode(dg), i in eachnode(dg)
-            u_node = get_node_vars(u, equations, dg, i, j, element)
-            max_speed = max(max_speed, maximum(max_abs_speeds(u_node, equations)))
-        end
-
-        h = element_length(element, mesh, dg, cache)
-        viscosity_element = alpha[element] * scaling * max_speed * h / polydeg(dg)
-        for j in eachnode(dg), i in eachnode(dg)
-            u_node = get_node_vars(u_transformed, equations_parabolic, dg,
-                                   i, j, element)
-            gradients_1_node = get_node_vars(gradients_x, equations_parabolic, dg,
-                                             i, j, element)
-            gradients_2_node = get_node_vars(gradients_y, equations_parabolic, dg,
-                                             i, j, element)
-            viscosity_values[1, i, j, element] = viscosity_element *
-                                                 scaling_function(u_node,
-                                                                  (gradients_1_node,
-                                                                   gradients_2_node),
-                                                                  equations_parabolic)
-        end
-    end
-
-    return nothing
 end
 
 # The first model variable of a diffusion model (e.g., the artificial viscosity)
