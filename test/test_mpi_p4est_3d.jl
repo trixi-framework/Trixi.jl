@@ -66,10 +66,24 @@ end
     :mpi,
     :mpi_skip_windows
 ] begin
+    # With the `GarbageCollectionCallback`, all MPI ranks collect garbage at the same time
+    # steps, right after the mesh adaptations; the results do not change.
     @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_advection_amr.jl"),
                         # Expected errors are exactly the same as with TreeMesh!
                         l2=[9.773852895157622e-6],
-                        linf=[0.0005853874124926162])
+                        linf=[0.0005853874124926162],
+                        callbacks=CallbackSet(summary_callback, analysis_callback,
+                                              alive_callback, save_solution,
+                                              amr_callback,
+                                              GarbageCollectionCallback(interval = 5,
+                                                                        full_collection_growth = 1),
+                                              stepsize_callback))
+    gc_callback = only(cb.affect! for cb in callbacks.discrete_callbacks
+                       if cb.affect! isa Trixi.GarbageCollectionCallback)
+    @test gc_callback.n_collections == sol.stats.naccept ÷ 5
+    @test 0 < gc_callback.n_full_collections <= gc_callback.n_collections
+    # The garbage collector is enabled again after the time integration
+    @test GC.enable(true)
 
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)

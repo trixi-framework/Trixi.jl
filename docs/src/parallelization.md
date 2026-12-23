@@ -225,6 +225,23 @@ For information on how to evaluate the parallel performance of Trixi.jl, please
 have a look at the [Performance metrics of the `AnalysisCallback`](@ref performance-metrics)
 section, specifically at the descriptions of the performance index (PID).
 
+### Garbage collection with adaptive mesh refinement
+For MPI-parallel simulations with adaptive mesh refinement, adding an explicit 
+[`GarbageCollectionCallback`](@ref) with the same interval as the [`AMRCallback`](@ref) might be useful.
+It should be placed after it:
+```julia
+amr_callback = AMRCallback(semi, amr_controller, interval = 5)
+gc_callback = GarbageCollectionCallback(interval = 5)
+callbacks = CallbackSet(summary_callback, analysis_callback, amr_callback, gc_callback,
+                        stepsize_callback)
+```
+By default, Julia's garbage collector runs on each MPI rank whenever the allocations of
+this rank call for it. A mesh adaptation allocates memory and contains collective MPI
+operations, so all ranks wait there for any rank that is collecting garbage. With the
+`GarbageCollectionCallback`, the garbage collector is disabled during the time steps and
+runs on all ranks at the same time steps, right after the mesh adaptations.
+Simulations without AMR allocate little during the time steps and usually do not benefit.
+
 
 ### Using error-based step size control with MPI
 If you use error-based step size control (see also the section on

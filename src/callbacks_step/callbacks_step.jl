@@ -65,6 +65,7 @@ end
 # * `GlmSpeedCallback` must come after computing time step size because it affects the value of c_h
 # * `LBMCollisionCallback` must come after computing time step size because it is already part of
 #    the next time step calculation
+# * `GarbageCollectionCallback` must come after AMR to collect the garbage of a mesh adaptation synchronized between MPI ranks
 include("summary.jl")
 include("steady_state.jl")
 include("analysis.jl")
@@ -76,6 +77,7 @@ include("visualization.jl")
 include("averaging.jl")
 
 include("amr.jl")
+include("garbage_collection.jl")
 include("stepsize.jl")
 include("glm_speed.jl")
 include("lbm_collision.jl")
