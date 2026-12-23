@@ -10,8 +10,8 @@
         AbstractEquationsParabolic{NDIMS, NVARS, GradientVariables}
 
 Abstract supertype of diffusion models, i.e., parabolic equations wrapping other
-parabolic equations `equations_parabolic` and modifying their diffusion coefficients, see
-[`diffusivities`](@ref). In contrast to the diffusion coefficients of the wrapped
+parabolic equations `equations_parabolic` and modifying their diffusion coefficients.
+In contrast to the diffusion coefficients of the wrapped
 equations, the modified coefficients may depend on the mesh and the discretization,
 e.g., on the size of an element or on a shock indicator. Diffusion models are used for
 artificial viscosities and turbulence models.
@@ -72,18 +72,14 @@ end
 @inline max_diffusivity_base(u, ::True, equations) = max_diffusivity(equations)
 @inline max_diffusivity_base(u, ::False, equations) = max_diffusivity(u, equations)
 
-# Parabolic flux of a diffusion model. Here, `model_vars` are the model variables of
-# the diffusion model at a node. A diffusion model modifies the diffusion coefficients
-# of the equations it wraps, so that their flux needs to be evaluated only once.
+# Parabolic flux of a diffusion model, which is implemented by each diffusion model as
+# `flux(u, gradients, model_vars, orientation::Integer, equations::AbstractDiffusionModel)`.
+# Here, `model_vars` are the model variables of the diffusion model at a node. A diffusion
+# model modifies the diffusion coefficients `diffusivities` of the equations it wraps and
+# passes them to their parabolic flux, which thus needs to be evaluated only once.
 # Note that this method has the same number of arguments as the parabolic fluxes with
 # auxiliary variables, `flux(u, aux, gradients, orientation, equations_parabolic)`,
 # which are not supported by diffusion models.
-@inline function flux(u, gradients, model_vars, orientation::Integer,
-                      equations_parabolic::AbstractDiffusionModel)
-    return flux(u, gradients, orientation,
-                diffusivities(u, model_vars, equations_parabolic),
-                base_equations(equations_parabolic))
-end
 
 # The model variables are only available in supported semidiscretizations
 function flux(u, gradients, orientation::Integer,
@@ -93,11 +89,6 @@ function flux(u, gradients, orientation::Integer,
                         "the DGSEM solver on serial `TreeMesh`es and `P4estMesh`es in 2D and 3D " *
                         "with a `SemidiscretizationHyperbolicParabolic`."))
 end
-
-# Diffusion coefficients of the wrapped equations modified by a diffusion model, which
-# adds its own contribution computed from its model variables `model_vars` at a node.
-# This is implemented by each diffusion model as
-# `diffusivities(u, model_vars, equations::AbstractDiffusionModel)`.
 
 # Derivatives of the velocities computed from the derivatives `gradient` of the gradient
 # variables `u` in one coordinate direction. This is used by `scaling_ducros`

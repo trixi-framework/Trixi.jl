@@ -79,12 +79,11 @@ function calc_model_vars!(model_vars, u, u_transformed, gradients, t,
     return nothing
 end
 
-# Diffusion coefficients including the eddy viscosity `mu_t = rho (C_s Delta)^2 |S|`
-# and the eddy conductivity. In contrast to diffusion models with a viscosity that is
-# independent of the gradients, they depend on the tuple `gradients` of the derivatives
-# of the gradient variables `u` in each coordinate direction.
-@inline function diffusivities(u, gradients, model_vars,
-                               equations::DiffusionModelSmagorinsky)
+# The eddy viscosity `mu_t = rho (C_s Delta)^2 |S|` and the eddy conductivity are
+# computed pointwise from the filter width `Delta`, the gradient variables `u`, and
+# the tuple `gradients` of their derivatives in each coordinate direction.
+@inline function flux(u, gradients, model_vars, orientation::Integer,
+                      equations::DiffusionModelSmagorinsky)
     equations_parabolic = base_equations(equations)
     filter_width = model_vars[1]
 
@@ -96,14 +95,9 @@ end
     mu_t = rho * (equations.C_s * filter_width)^2 *
            strain_rate_magnitude(velocity_gradients...)
     kappa_t = equations.kappa_over_mu * mu_t
-    return SVector(mu_t, kappa_t) + diffusivities(u, equations_parabolic)
-end
-
-@inline function flux(u, gradients, model_vars, orientation::Integer,
-                      equations_parabolic::DiffusionModelSmagorinsky)
     return flux(u, gradients, orientation,
-                diffusivities(u, gradients, model_vars, equations_parabolic),
-                base_equations(equations_parabolic))
+                SVector(mu_t, kappa_t) + diffusivities(u, equations_parabolic),
+                equations_parabolic)
 end
 
 # Density computed from the gradient variables `u`

@@ -36,7 +36,7 @@ indicator = IndicatorHennemannGassner(equations, basis,
                                       alpha_min = 0.001,
                                       alpha_smooth = false,
                                       variable = density_pressure)
-viscosity = ViscosityIndicatorWithScaling(equations, indicator, scaling = 0.5)
+viscosity = ViscosityIndicatorWithScaling(equations, indicator, viscosity_scaling = 0.5)
 equations_parabolic = DiffusionModelLaplacian(equations_laplace, viscosity)
 
 coordinates_min = (-2.0, -2.0)
