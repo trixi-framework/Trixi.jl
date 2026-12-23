@@ -63,45 +63,68 @@ struct DiffusionModelSmagorinsky{NDIMS, NVARS, GradientVariables,
     end
 end
 
-# The model variable is the eddy viscosity `mu_t`
+# The model variable is the filter width `Delta`, which depends on the mesh and the
+# solver. Everything else is computed pointwise in the parabolic flux.
 @inline nmodelvars(::DiffusionModelSmagorinsky) = 1
 
-@inline function diffusivities(u, model_vars, equations::DiffusionModelSmagorinsky)
-    mu_t = model_vars[1]
-    kappa_t = equations.kappa_over_mu * mu_t
-    return SVector(mu_t, kappa_t) + diffusivities(u, base_equations(equations))
-end
-
-# The model variable is the eddy viscosity `mu_t = rho (C_s Delta)^2 |S|`
 function calc_model_vars!(model_vars, u, u_transformed, gradients, t,
                           model::DiffusionModelSmagorinsky, mesh, dg, cache)
-    equations_parabolic = base_equations(model)
-    equations = equations_parabolic.equations_hyperbolic
-
     @threaded for element in eachelement(dg, cache)
-        # Filter width
-        delta = element_length(element, mesh, dg, cache) / nnodes(dg)
-        coefficient = (model.C_s * delta)^2
-
+        filter_width = element_length(element, mesh, dg, cache) / nnodes(dg)
         for node in eachnodeindex(mesh, dg)
-            u_node = get_node_vars(u_transformed, equations_parabolic, dg,
-                                   Tuple(node)..., element)
-            # Derivatives of the velocities in each coordinate direction
-            velocity_gradients = map(gradients) do gradients_direction
-                gradients_node = get_node_vars(gradients_direction,
-                                               equations_parabolic, dg,
-                                               Tuple(node)..., element)
-                return convert_derivative_to_velocity(u_node, gradients_node,
-                                                      equations_parabolic)
-            end
-            rho = density(get_node_vars(u, equations, dg, Tuple(node)..., element),
-                          equations)
-            model_vars[1, node, element] = rho * coefficient *
-                                           strain_rate_magnitude(velocity_gradients...)
+            model_vars[1, node, element] = filter_width
         end
     end
 
     return nothing
+end
+
+# Diffusion coefficients including the eddy viscosity `mu_t = rho (C_s Delta)^2 |S|`
+# and the eddy conductivity. In contrast to diffusion models with a viscosity that is
+# independent of the gradients, they depend on the tuple `gradients` of the derivatives
+# of the gradient variables `u` in each coordinate direction.
+@inline function diffusivities(u, gradients, model_vars,
+                               equations::DiffusionModelSmagorinsky)
+    equations_parabolic = base_equations(equations)
+    filter_width = model_vars[1]
+
+    # Derivatives of the velocities in each coordinate direction
+    velocity_gradients = map(gradients) do gradient
+        return convert_derivative_to_velocity(u, gradient, equations_parabolic)
+    end
+    rho = convert_transformed_to_density(u, equations_parabolic)
+    mu_t = rho * (equations.C_s * filter_width)^2 *
+           strain_rate_magnitude(velocity_gradients...)
+    kappa_t = equations.kappa_over_mu * mu_t
+    return SVector(mu_t, kappa_t) + diffusivities(u, equations_parabolic)
+end
+
+@inline function flux(u, gradients, model_vars, orientation::Integer,
+                      equations_parabolic::DiffusionModelSmagorinsky)
+    return flux(u, gradients, orientation,
+                diffusivities(u, gradients, model_vars, equations_parabolic),
+                base_equations(equations_parabolic))
+end
+
+# Density computed from the gradient variables `u`
+@inline function convert_transformed_to_density(u,
+                                                ::AbstractCompressibleNavierStokesDiffusion{NDIMS,
+                                                                                            NVARS,
+                                                                                            GradientVariablesPrimitive}) where {
+                                                                                                                                NDIMS,
+                                                                                                                                NVARS
+                                                                                                                                }
+    return u[1]
+end
+
+@inline function convert_transformed_to_density(w,
+                                                equations::AbstractCompressibleNavierStokesDiffusion{NDIMS,
+                                                                                                     NVARS,
+                                                                                                     GradientVariablesEntropy}) where {
+                                                                                                                                       NDIMS,
+                                                                                                                                       NVARS
+                                                                                                                                       }
+    return entropy2cons(w, equations)[1]
 end
 
 # Derivatives of the velocities, see also the methods in `diffusion_models.jl`

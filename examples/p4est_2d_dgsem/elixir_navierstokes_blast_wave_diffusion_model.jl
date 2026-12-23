@@ -38,7 +38,8 @@ indicator = IndicatorHennemannGassner(equations, basis,
                                       alpha_smooth = false,
                                       variable = density_pressure)
 # The artificial viscosity is only active in regions dominated by compression
-viscosity = ViscosityDucros(ViscosityIndicator(equations, indicator, scaling = 0.5))
+viscosity = ViscosityIndicatorWithScaling(equations, indicator, scaling = 0.5,
+                                          scaling_function = scaling_ducros)
 # The artificial viscosity is added to the dynamic viscosity and the thermal
 # conductivity of the Navier-Stokes equations
 equations_parabolic = DiffusionModelNavierStokes(equations_navier_stokes, viscosity)

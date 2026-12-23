@@ -17,8 +17,8 @@ for human readability.
 - Added experimental diffusion models, which wrap parabolic equations and modify their
   diffusion coefficients depending on the mesh and the discretization.
   `DiffusionModelLaplacian` and `DiffusionModelNavierStokes` add an artificial viscosity
-  for shock capturing, computed by `ViscosityIndicator` (optionally combined with the
-  Ducros sensor `ViscosityDucros`), for `DGSEM` on serial `TreeMesh{2}` and
+  for shock capturing, computed by `ViscosityIndicatorWithScaling` (optionally combined with the
+  Ducros sensor `scaling_ducros`), for `DGSEM` on serial `TreeMesh{2}` and
   `P4estMesh{2}` without AMR ([#3555]).
 - Added the experimental Smagorinsky subgrid-scale model `DiffusionModelSmagorinsky` for
   large eddy simulations with the compressible Navier-Stokes equations, and extended
