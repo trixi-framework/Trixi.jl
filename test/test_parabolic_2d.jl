@@ -2725,21 +2725,23 @@ end
                                                                                                LobattoLegendreBasis(3),
                                                                                                alpha_max = 1.0,
                                                                                                alpha_min = 0.001,
-                                                                                               alpha_smooth = true,
+                                                                                               alpha_smooth = false,
                                                                                                variable = density_pressure),
                                                                      scaling = 0.5)),
-                        tspan=(0.0, 0.2),
+                        # A short time span is used since round-off errors grow quickly
+                        # in this setup, e.g., to 3e-5 at `t = 0.2`.
+                        tspan=(0.0, 0.05),
                         l2=[
-                            0.1768667464199154,
-                            0.2359779649121387,
-                            0.23597796491213904,
-                            1.8476033359215378
+                            0.051448211224043854,
+                            0.11550787091261334,
+                            0.11550787091261334,
+                            0.8421557157006059
                         ],
                         linf=[
-                            0.6306773578184091,
-                            1.2068073619830864,
-                            1.2068073619831465,
-                            7.320409814898651
+                            0.32563933027464087,
+                            0.9860873755512297,
+                            0.9860873755512305,
+                            5.381572294067365
                         ])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
