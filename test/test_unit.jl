@@ -1576,6 +1576,41 @@ end
                                           SVector(0.0, 0.0, -1.0)) ≈ sqrt(6)
     end
 
+    @testset "DiffusionModelSum" begin
+        equations_entropy = CompressibleNavierStokesDiffusion2D(equations; mu = 0.01,
+                                                                Prandtl = 0.72,
+                                                                gradient_variables = GradientVariablesEntropy())
+        model_laplace = DiffusionModelLaplacian(equations_laplace, viscosity)
+        model = @inferred DiffusionModelSum(equations_entropy, model_laplace)
+        @test base_equations(model) === equations_entropy
+        @test nvariables(model) == 4
+        @test ndims(model) == 2
+        @test Trixi.gradient_variable_transformation(model) === cons2entropy
+        @test Trixi.have_constant_diffusivity(model) == Trixi.False()
+        @test max_diffusivity(u, model) ≈ max_diffusivity(u, equations_entropy)
+
+        # The fluxes of the members are added. The first member has no model variables.
+        w = cons2entropy(u, equations)
+        model_vars = ((), (SVector(0.2),))
+        for orientation in 1:2
+            @test @inferred(flux(w, gradients, model_vars, orientation, model)) ≈
+                  flux(w, gradients, orientation, equations_entropy) +
+                  flux(w, gradients, orientation, 0.21, equations_laplace)
+        end
+        @test Trixi.first_model_vars(((), (), ([1.0], [2.0]))) == [1.0]
+        @test Trixi.first_model_vars(((), ())) === nothing
+
+        # All members must use the same gradient variables
+        @test_throws ArgumentError DiffusionModelSum(equations_navier_stokes,
+                                                     model_laplace)
+        @test_throws ArgumentError DiffusionModelSum(equations_laplace,
+                                                     LaplaceDiffusionEntropyVariables1D(0.01,
+                                                                                        CompressibleEulerEquations1D(1.4)))
+        # A sum cannot be wrapped by diffusion models modifying diffusion coefficients
+        @test_throws ArgumentError DiffusionModelLaplacian(DiffusionModelSum(equations_laplace),
+                                                           viscosity)
+    end
+
     @testset "velocity derivatives" begin
         # Derivatives of the gradient variables corresponding to the same derivative
         # of the conservative variables

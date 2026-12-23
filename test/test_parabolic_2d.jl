@@ -2854,3 +2854,141 @@ end
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
     @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
 end
+
+@testitem "Parabolic2D: TreeMesh2D: elixir_navierstokes_blast_wave_diffusion_model_sum.jl" setup=[
+    Setup,
+    Parabolic2D
+] tags=[:parabolic_part2] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "tree_2d_dgsem",
+                                 "elixir_navierstokes_blast_wave_diffusion_model_sum.jl"),
+                        tspan=(0.0, 0.2),
+                        l2=[
+                            0.18093052485205677,
+                            0.23859576194890267,
+                            0.23859576194890278,
+                            1.8530346429230244
+                        ],
+                        linf=[
+                            0.6322588589324238,
+                            1.2427822791204344,
+                            1.2427822791204342,
+                            7.375720902878338
+                        ])
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
+
+    # The artificial viscosity of the second member is saved
+    viscosity_values = Trixi.get_node_variable(Val(:diffusion_model), nothing,
+                                               mesh, equations, solver, semi.cache,
+                                               equations_parabolic,
+                                               semi.cache_parabolic)
+    @test size(viscosity_values) == (4, 4, 1024)
+    @test 0 < count(>(1.0e-8), viscosity_values) < 0.25 * length(viscosity_values)
+end
+
+@testitem "Parabolic2D: P4estMesh2D: elixir_navierstokes_blast_wave_diffusion_model.jl (DiffusionModelSum)" setup=[
+    Setup,
+    Parabolic2D
+] tags=[:parabolic_part2] begin
+    # Smagorinsky model and artificial viscosity of Laplacian type with Ducros sensor
+    equations_euler = CompressibleEulerEquations2D(1.4)
+    equations_navier_stokes = CompressibleNavierStokesDiffusion2D(equations_euler,
+                                                                  mu = 1.0e-4,
+                                                                  Prandtl = 0.72,
+                                                                  gradient_variables = GradientVariablesEntropy())
+    indicator = IndicatorHennemannGassner(equations_euler, LobattoLegendreBasis(3),
+                                          alpha_max = 1.0, alpha_min = 0.001,
+                                          alpha_smooth = false,
+                                          variable = density_pressure)
+    viscosity = ViscosityDucros(ViscosityIndicator(equations_euler, indicator,
+                                                   scaling = 0.5))
+    model = DiffusionModelSum(DiffusionModelSmagorinsky(equations_navier_stokes),
+                              DiffusionModelLaplacian(LaplaceDiffusionEntropyVariables2D(0.0,
+                                                                                         equations_euler),
+                                                      viscosity))
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "p4est_2d_dgsem",
+                                 "elixir_navierstokes_blast_wave_diffusion_model.jl"),
+                        equations_parabolic=model,
+                        tspan=(0.0, 0.1),
+                        l2=[
+                            0.10971604028363449,
+                            0.11390807214977612,
+                            0.11390807214977626,
+                            0.7663230479411253
+                        ],
+                        linf=[
+                            0.4763303230052892,
+                            0.6671687686992076,
+                            0.6671687686992103,
+                            3.8711268120445004
+                        ])
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
+end
+
+@testitem "Parabolic2D: DiffusionModelSum adds the parabolic terms" setup=[
+    Setup,
+    Parabolic2D
+] tags=[:parabolic_part2] begin
+    equations = CompressibleEulerEquations2D(1.4)
+    solver = DGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs)
+    indicator = IndicatorHennemannGassner(equations, solver.basis,
+                                          alpha_max = 1.0, alpha_min = 0.001,
+                                          alpha_smooth = false,
+                                          variable = density_pressure)
+    # The artificial viscosities vanish for `scaling = 0.0`
+    viscosity = ViscosityIndicator(equations, indicator, scaling = 0.0)
+    boundary_conditions = (boundary_condition_periodic, boundary_condition_periodic)
+
+    function rhs_parabolic(mesh, equations_parabolic)
+        semi = SemidiscretizationHyperbolicParabolic(mesh,
+                                                     (equations, equations_parabolic),
+                                                     initial_condition_density_wave,
+                                                     solver; boundary_conditions)
+        u_ode = compute_coefficients(0.0, semi)
+        du_ode = similar(u_ode)
+        Trixi.rhs_parabolic!(du_ode, u_ode, semi, 0.0)
+        return du_ode
+    end
+
+    equations_navier_stokes = CompressibleNavierStokesDiffusion2D(equations;
+                                                                  mu = 0.01,
+                                                                  Prandtl = 0.72,
+                                                                  gradient_variables = GradientVariablesEntropy())
+    equations_laplace(diffusivity) = LaplaceDiffusionEntropyVariables2D(diffusivity,
+                                                                        equations)
+
+    meshes = (TreeMesh((-1.0, -1.0), (1.0, 1.0), initial_refinement_level = 2,
+                       periodicity = true),
+              P4estMesh((4, 4), polydeg = 1, coordinates_min = (-1.0, -1.0),
+                        coordinates_max = (1.0, 1.0), periodicity = true))
+    for mesh in meshes
+        du_navier_stokes = rhs_parabolic(mesh, equations_navier_stokes)
+        du_laplace = rhs_parabolic(mesh, equations_laplace(0.03))
+
+        # A single member
+        @test rhs_parabolic(mesh, DiffusionModelSum(equations_navier_stokes)) ≈
+              du_navier_stokes
+
+        # The parabolic terms are linear in the parabolic fluxes
+        @test rhs_parabolic(mesh,
+                            DiffusionModelSum(equations_laplace(0.01),
+                                              equations_laplace(0.02))) ≈ du_laplace
+        @test rhs_parabolic(mesh,
+                            DiffusionModelSum(equations_navier_stokes,
+                                              equations_laplace(0.03))) ≈
+              du_navier_stokes + du_laplace
+
+        # Members wrapped by diffusion models without artificial viscosity
+        model = DiffusionModelSum(DiffusionModelNavierStokes(equations_navier_stokes,
+                                                             ViscosityDucros(viscosity)),
+                                  equations_laplace(0.02),
+                                  DiffusionModelLaplacian(equations_laplace(0.01),
+                                                          viscosity))
+        @test rhs_parabolic(mesh, model) ≈ du_navier_stokes + du_laplace
+    end
+end

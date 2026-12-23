@@ -119,6 +119,16 @@ end
                               uEltype)...)
 end
 
+# The model variables of a `DiffusionModelSum` are a tuple containing the model
+# variables of each member, i.e., a tuple of tuples of arrays. The entry of a member
+# that is not wrapped by a diffusion model is an empty tuple.
+@inline function create_model_vars(equations::DiffusionModelSum,
+                                   n_nodes, n_elements, uEltype)
+    return map(equations.models) do model
+        return create_model_vars(model, n_nodes, n_elements, uEltype)
+    end
+end
+
 # Since the `cache` is a `NamedTuple`, the check is resolved at compile time.
 @inline function get_model_vars(cache)
     return haskey(cache, :model_vars) ? cache.model_vars : nothing
@@ -137,6 +147,24 @@ Base.@propagate_inbounds function get_model_node_vars(model_vars::Tuple, equatio
 end
 
 @inline _get_model_node_vars(::Tuple{}, equations, ::DG, indices...) = ()
+
+# The model variables of a `DiffusionModelSum` at a node have the same nested
+# structure as the stored arrays, see `create_model_vars`.
+Base.@propagate_inbounds function _get_model_node_vars(model_vars::Tuple,
+                                                       equations::DiffusionModelSum,
+                                                       dg::DG, indices...)
+    return _get_model_node_vars_sum(model_vars, equations.models, dg, indices...)
+end
+
+@inline _get_model_node_vars_sum(::Tuple{}, ::Tuple{}, ::DG, indices...) = ()
+
+Base.@propagate_inbounds function _get_model_node_vars_sum(model_vars::Tuple,
+                                                           models::Tuple, dg::DG,
+                                                           indices...)
+    return (_get_model_node_vars(first(model_vars), first(models), dg, indices...),
+            _get_model_node_vars_sum(Base.tail(model_vars), Base.tail(models), dg,
+                                     indices...)...)
+end
 
 Base.@propagate_inbounds function _get_model_node_vars(model_vars::Tuple,
                                                        equations::AbstractDiffusionModel,
@@ -165,10 +193,6 @@ end
 function calc_model_vars!(cache, u, u_transformed, gradients, t, mesh,
                           equations_parabolic::AbstractDiffusionModel, dg)
     model_vars = get_model_vars(cache)
-    # TODO: The model variables are not resized when the mesh is adapted
-    if size(first(model_vars), ndims(first(model_vars))) != nelements(dg, cache)
-        throw(ArgumentError("Diffusion models do not support adaptive mesh refinement."))
-    end
 
     @trixi_timeit timer() "diffusion model variables" begin
         calc_model_vars_recursive!(model_vars, u, u_transformed, gradients, t,
@@ -189,10 +213,40 @@ end
                                             gradients, t,
                                             equations_parabolic::AbstractDiffusionModel,
                                             mesh, dg, cache)
-    calc_model_vars!(first(model_vars), u, u_transformed, gradients, t,
+    model_vars_outer = first(model_vars)
+    # TODO: The model variables are not resized when the mesh is adapted
+    if size(model_vars_outer, ndims(model_vars_outer)) != nelements(dg, cache)
+        throw(ArgumentError("Diffusion models do not support adaptive mesh refinement."))
+    end
+
+    calc_model_vars!(model_vars_outer, u, u_transformed, gradients, t,
                      equations_parabolic, mesh, dg, cache)
     calc_model_vars_recursive!(Base.tail(model_vars), u, u_transformed, gradients, t,
                                inner_equations(equations_parabolic), mesh, dg, cache)
+    return nothing
+end
+
+# Compute the model variables of all members of a `DiffusionModelSum`
+@inline function calc_model_vars_recursive!(model_vars::Tuple, u, u_transformed,
+                                            gradients, t,
+                                            equations_parabolic::DiffusionModelSum,
+                                            mesh, dg, cache)
+    calc_model_vars_sum!(model_vars, u, u_transformed, gradients, t,
+                         equations_parabolic.models, mesh, dg, cache)
+    return nothing
+end
+
+@inline function calc_model_vars_sum!(::Tuple{}, u, u_transformed, gradients, t,
+                                      ::Tuple{}, mesh, dg, cache)
+    return nothing
+end
+
+@inline function calc_model_vars_sum!(model_vars::Tuple, u, u_transformed, gradients, t,
+                                      models::Tuple, mesh, dg, cache)
+    calc_model_vars_recursive!(first(model_vars), u, u_transformed, gradients, t,
+                               first(models), mesh, dg, cache)
+    calc_model_vars_sum!(Base.tail(model_vars), u, u_transformed, gradients, t,
+                         Base.tail(models), mesh, dg, cache)
     return nothing
 end
 
@@ -355,11 +409,23 @@ end
 
 # The model variable of the outermost diffusion model (e.g., the artificial viscosity)
 # can be saved by passing `extra_node_variables = (:diffusion_model,)` to the
-# `SaveSolutionCallback`.
+# `SaveSolutionCallback`. For a `DiffusionModelSum`, this is the outermost diffusion
+# model of the first member that is wrapped by a diffusion model.
 function get_node_variable(::Val{:diffusion_model}, u, mesh, equations, dg, cache,
                            equations_parabolic::AbstractDiffusionModel,
                            cache_parabolic)
-    model_vars = first(get_model_vars(cache))
+    model_vars = first_model_vars(get_model_vars(cache))
     return copy(selectdim(model_vars, 1, 1))
+end
+
+# First array in the nested tuples of model variables, `nothing` if there is none
+first_model_vars(model_vars::AbstractArray) = model_vars
+first_model_vars(::Tuple{}) = nothing
+function first_model_vars(model_vars::Tuple)
+    model_vars_first = first_model_vars(first(model_vars))
+    if model_vars_first === nothing
+        return first_model_vars(Base.tail(model_vars))
+    end
+    return model_vars_first
 end
 end # @muladd
