@@ -1001,7 +1001,8 @@ end
     function mu_sutherland(T_ref, C)
         return function (w, equations)
             T = last(Trixi.entropy2velocity_temperature(w, equations))
-            return 0.01 * (T_ref + C) / (T + C) * (T / T_ref)^1.5
+            T_ratio = T / T_ref
+            return 0.01 * (T_ref + C) / (T + C) * T_ratio * sqrt(T_ratio)
         end
     end
 
