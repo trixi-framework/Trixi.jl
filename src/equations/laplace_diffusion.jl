@@ -30,6 +30,17 @@ see [`StepsizeCallback`](@ref).
     return equations_parabolic.diffusivity
 end
 
+# Version of the flux used by default: the diffusivity is taken from the equations.
+# The methods of `flux` taking the diffusivity as an argument are defined in the
+# dimension-specific files.
+@inline function flux(u, gradients, orientation::Integer,
+                      equations_parabolic::AbstractLaplaceDiffusion)
+    return flux(u, gradients, orientation,
+                diffusivities(u, equations_parabolic), equations_parabolic)
+end
+
+@inline diffusivities(u, equations_parabolic::AbstractLaplaceDiffusion) = equations_parabolic.diffusivity
+
 include("laplace_diffusion_1d.jl")
 include("laplace_diffusion_2d.jl")
 include("laplace_diffusion_3d.jl")
