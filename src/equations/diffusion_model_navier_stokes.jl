@@ -7,7 +7,7 @@
 
 @doc raw"""
     DiffusionModelNavierStokes(equations_parabolic, viscosity;
-                               Prandtl = base_equations(equations_parabolic).Pr)
+                               Prandtl = equations_parabolic.Pr)
 
 Diffusion model adding the artificial kinematic viscosity ``\nu`` computed by
 `viscosity` (e.g., [`ViscosityIndicator`](@ref)) to the diffusion coefficients of the
@@ -30,8 +30,9 @@ See [`AbstractDiffusionModel`](@ref) for the restrictions of the current impleme
 """
 struct DiffusionModelNavierStokes{NDIMS, NVARS, GradientVariables,
                                   EquationsParabolic <:
-                                  AbstractEquationsParabolic{NDIMS, NVARS,
-                                                             GradientVariables},
+                                  AbstractCompressibleNavierStokesDiffusion{NDIMS,
+                                                                            NVARS,
+                                                                            GradientVariables},
                                   Viscosity, RealT <: Real} <:
        AbstractDiffusionModel{NDIMS, NVARS, GradientVariables}
     equations_parabolic::EquationsParabolic
@@ -39,35 +40,17 @@ struct DiffusionModelNavierStokes{NDIMS, NVARS, GradientVariables,
     Prandtl::RealT
     kappa_over_mu::RealT # c_p / Prandtl, cf. `CompressibleNavierStokesDiffusion2D`
 
-    function DiffusionModelNavierStokes(equations_parabolic::AbstractEquationsParabolic{NDIMS,
-                                                                                        NVARS,
-                                                                                        GradientVariables},
+    function DiffusionModelNavierStokes(equations_parabolic::AbstractCompressibleNavierStokesDiffusion{NDIMS,
+                                                                                                       NVARS,
+                                                                                                       GradientVariables},
                                         viscosity;
-                                        Prandtl = nothing) where {NDIMS, NVARS,
-                                                                  GradientVariables}
-        # A sum of diffusion models has several parabolic fluxes, which cannot be
-        # expressed by modifying the diffusion coefficients of one of them
-        if equations_parabolic isa DiffusionModelSum
-            throw(ArgumentError("`DiffusionModelNavierStokes` cannot wrap a `DiffusionModelSum`. " *
-                                "Wrap a member of the `DiffusionModelSum` instead."))
-        end
-        # The diffusion coefficients of the innermost equations are modified
-        BaseEquationsType = AbstractCompressibleNavierStokesDiffusion
-        equations_base = base_equations(equations_parabolic)
-        if !(equations_base isa BaseEquationsType)
-            throw(ArgumentError("`DiffusionModelNavierStokes` cannot modify the diffusion " *
-                                "coefficients of `$(nameof(typeof(equations_base)))`."))
-        end
-        if nauxvariables(equations_base) > 0
-            throw(ArgumentError("`DiffusionModelNavierStokes` does not support auxiliary " *
-                                "variables."))
-        end
+                                        Prandtl = equations_parabolic.Pr) where {NDIMS,
+                                                                                 NVARS,
+                                                                                 GradientVariables
+                                                                                 }
         # The thermal conductivity is computed as for the physical viscosity,
         # see the constructor of `CompressibleNavierStokesDiffusion2D`
-        (; gamma, inv_gamma_minus_one, R, Pr) = equations_base
-        if Prandtl === nothing
-            Prandtl = Pr
-        end
+        (; gamma, inv_gamma_minus_one, R) = equations_parabolic
         kappa_over_mu = gamma * inv_gamma_minus_one * R / Prandtl
         Prandtl, kappa_over_mu = promote(Prandtl, kappa_over_mu)
         return new{NDIMS, NVARS, GradientVariables, typeof(equations_parabolic),
@@ -81,11 +64,9 @@ end
 # from the gradient variables passed to the parabolic flux.
 @inline nmodelvars(::DiffusionModelNavierStokes) = 1
 
-@inline function diffusivities(u, model_vars::Tuple,
-                               equations::DiffusionModelNavierStokes)
-    mu = first(model_vars)[1]
+@inline function diffusivities(u, model_vars, equations::DiffusionModelNavierStokes)
+    mu = model_vars[1]
     kappa = equations.kappa_over_mu * mu
-    return SVector(mu, kappa) +
-           diffusivities(u, Base.tail(model_vars), inner_equations(equations))
+    return SVector(mu, kappa) + diffusivities(u, base_equations(equations))
 end
 end # @muladd

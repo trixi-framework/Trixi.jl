@@ -1475,7 +1475,7 @@ end
 end
 
 @testitem "Unit: diffusion models" setup=[Setup, UnitTests] tags=[:misc_part1] begin
-    using Trixi: Trixi, base_equations, inner_equations, diffusivities, nmodelvars
+    using Trixi: Trixi, base_equations, diffusivities, nmodelvars
     using ForwardDiff: ForwardDiff
 
     equations = CompressibleEulerEquations2D(1.4)
@@ -1493,10 +1493,8 @@ end
     gradients = (SVector(0.1, -0.2, 0.3, 0.4), SVector(-0.3, 0.2, 0.1, -0.1))
 
     @testset "DiffusionModelLaplacian" begin
-        model_inner = @inferred DiffusionModelLaplacian(equations_laplace, viscosity)
-        model = @inferred DiffusionModelLaplacian(model_inner,
+        model = @inferred DiffusionModelLaplacian(equations_laplace,
                                                   ViscosityDucros(viscosity))
-        @test inner_equations(model) === model_inner
         @test base_equations(model) === equations_laplace
         @test base_equations(equations_laplace) === equations_laplace
         @test nmodelvars(model) == 1
@@ -1508,10 +1506,10 @@ end
         @test Trixi.have_constant_diffusivity(model) == Trixi.False()
         @test max_diffusivity(u, model) == 0.01
 
-        # The contributions of nested diffusion models are added
+        # The model variable is added to the diffusivity
         w = cons2entropy(u, equations)
-        model_vars = (SVector(0.2), SVector(0.03))
-        @test @inferred(diffusivities(w, model_vars, model)) ≈ 0.01 + 0.2 + 0.03
+        model_vars = SVector(0.23)
+        @test @inferred(diffusivities(w, model_vars, model)) ≈ 0.01 + 0.23
         for orientation in 1:2
             @test @inferred(flux(w, gradients, model_vars, orientation, model)) ≈
                   flux(w, gradients, orientation, 0.24, equations_laplace)
@@ -1519,8 +1517,10 @@ end
 
         # The flux without model variables is not available
         @test_throws ArgumentError flux(w, gradients, 1, model)
-        @test_throws ArgumentError DiffusionModelLaplacian(equations_navier_stokes,
-                                                           viscosity)
+        # Only Laplacian diffusion terms can be wrapped, i.e., no other diffusion model
+        @test_throws MethodError DiffusionModelLaplacian(equations_navier_stokes,
+                                                         viscosity)
+        @test_throws MethodError DiffusionModelLaplacian(model, viscosity)
     end
 
     @testset "DiffusionModelNavierStokes" begin
@@ -1535,7 +1535,7 @@ end
         # The heat capacity at constant pressure is `gamma / (gamma - 1)` for `R = 1`
         u_transformed = Trixi.cons2prim_temperature(u, equations_navier_stokes)
         mu, kappa = diffusivities(u_transformed, equations_navier_stokes)
-        model_vars = (SVector(0.2),)
+        model_vars = SVector(0.2)
         @test @inferred(diffusivities(u_transformed, model_vars, model)) ≈
               SVector(mu + 0.2, kappa + 0.2 * 3.5 / 0.9)
         for orientation in 1:2
@@ -1546,8 +1546,9 @@ end
                        equations_navier_stokes)
         end
 
-        @test_throws ArgumentError DiffusionModelNavierStokes(equations_laplace,
-                                                              viscosity)
+        @test_throws MethodError DiffusionModelNavierStokes(equations_laplace,
+                                                            viscosity)
+        @test_throws MethodError DiffusionModelNavierStokes(model, viscosity)
     end
 
     @testset "DiffusionModelSmagorinsky" begin
@@ -1560,10 +1561,10 @@ end
         # The eddy viscosity and the eddy conductivity are added
         u_transformed = Trixi.cons2prim_temperature(u, equations_navier_stokes)
         mu, kappa = diffusivities(u_transformed, equations_navier_stokes)
-        @test @inferred(diffusivities(u_transformed, (SVector(0.2),), model)) ≈
+        @test @inferred(diffusivities(u_transformed, SVector(0.2), model)) ≈
               SVector(mu + 0.2, kappa + 0.2 * 3.5 / 0.9)
 
-        @test_throws ArgumentError DiffusionModelSmagorinsky(equations_laplace)
+        @test_throws MethodError DiffusionModelSmagorinsky(equations_laplace)
 
         # Simple shear `v1 = y` and uniform compression `v = -x`
         @test Trixi.strain_rate_magnitude(SVector(0.0, 0.0), SVector(1.0, 0.0)) ≈ 1
@@ -1591,14 +1592,14 @@ end
 
         # The fluxes of the members are added. The first member has no model variables.
         w = cons2entropy(u, equations)
-        model_vars = ((), (SVector(0.2),))
+        model_vars = (nothing, SVector(0.2))
         for orientation in 1:2
             @test @inferred(flux(w, gradients, model_vars, orientation, model)) ≈
                   flux(w, gradients, orientation, equations_entropy) +
                   flux(w, gradients, orientation, 0.21, equations_laplace)
         end
-        @test Trixi.first_model_vars(((), (), ([1.0], [2.0]))) == [1.0]
-        @test Trixi.first_model_vars(((), ())) === nothing
+        @test Trixi.first_model_vars((nothing, [1.0], [2.0])) == [1.0]
+        @test_throws ArgumentError Trixi.first_model_vars((nothing, nothing))
 
         # All members must use the same gradient variables
         @test_throws ArgumentError DiffusionModelSum(equations_navier_stokes,
@@ -1606,9 +1607,10 @@ end
         @test_throws ArgumentError DiffusionModelSum(equations_laplace,
                                                      LaplaceDiffusionEntropyVariables1D(0.01,
                                                                                         CompressibleEulerEquations1D(1.4)))
-        # A sum cannot be wrapped by diffusion models modifying diffusion coefficients
-        @test_throws ArgumentError DiffusionModelLaplacian(DiffusionModelSum(equations_laplace),
-                                                           viscosity)
+        # A sum cannot be wrapped by a diffusion model or be a member of another sum
+        @test_throws MethodError DiffusionModelLaplacian(DiffusionModelSum(equations_laplace),
+                                                         viscosity)
+        @test_throws ArgumentError DiffusionModelSum(model, model_laplace)
     end
 
     @testset "velocity derivatives" begin
