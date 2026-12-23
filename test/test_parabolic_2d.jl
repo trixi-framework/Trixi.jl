@@ -2778,8 +2778,6 @@ end
     Setup,
     Parabolic2D
 ] tags=[:parabolic_part2] begin
-    using Trixi: Trixi, base_equations, inner_equations, diffusivities
-
     equations = CompressibleEulerEquations2D(1.4)
     solver = DGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs)
     indicator = IndicatorHennemannGassner(equations, solver.basis,
@@ -2808,11 +2806,10 @@ end
     for mesh in meshes
         let equations_parabolic = LaplaceDiffusionEntropyVariables2D(0.01, equations)
             du_reference = rhs_parabolic(mesh, equations_parabolic)
-            # Two nested diffusion models
-            model = DiffusionModelLaplacian(DiffusionModelLaplacian(equations_parabolic,
-                                                                    ViscosityDucros(viscosity)),
-                                            viscosity)
-            @test rhs_parabolic(mesh, model) ≈ du_reference
+            for viscosity_ in (viscosity, ViscosityDucros(viscosity))
+                model = DiffusionModelLaplacian(equations_parabolic, viscosity_)
+                @test rhs_parabolic(mesh, model) ≈ du_reference
+            end
         end
 
         for gradient_variables in (GradientVariablesPrimitive(),

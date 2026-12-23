@@ -73,11 +73,10 @@ struct ViscosityDucros{Viscosity}
     viscosity::Viscosity
 end
 
-# The model variables of the diffusion models are stored as a tuple `cache.model_vars`
-# of arrays `model_vars[v, i, j, element]`, one for each diffusion model starting with
-# the outermost one. They are only created for diffusion models. Note that these are
-# variables of the diffusion model, which may carry information on the mesh and the
-# discretization, and not necessarily viscosity coefficients.
+# The model variables of a diffusion model are stored as an array
+# `cache.model_vars[v, i, j, element]`, which is only created for diffusion models.
+# Note that these are variables of the diffusion model, which may carry information on
+# the mesh and the discretization, and not necessarily viscosity coefficients.
 # The model variables are initialized with zeros and computed in `rhs_parabolic!`.
 # Thus, they are zero before the first evaluation of the parabolic right-hand side
 # and contain the values of the last evaluation afterward.
@@ -103,14 +102,9 @@ function create_cache_diffusion_model(mesh::Union{TreeMeshSerial{2},
     return (; model_vars)
 end
 
-@inline create_model_vars(equations, n_nodes, n_elements, uEltype) = ()
-
-@inline function create_model_vars(equations::AbstractDiffusionModel,
-                                   n_nodes, n_elements, uEltype)
-    model_vars = zeros(uEltype, nmodelvars(equations), n_nodes, n_nodes, n_elements)
-    return (model_vars,
-            create_model_vars(inner_equations(equations), n_nodes, n_elements,
-                              uEltype)...)
+function create_model_vars(equations::AbstractDiffusionModel, n_nodes, n_elements,
+                           uEltype)
+    return zeros(uEltype, nmodelvars(equations), n_nodes, n_nodes, n_elements)
 end
 
 # Since the `cache` is a `NamedTuple`, the check is resolved at compile time.
@@ -118,37 +112,25 @@ end
     return haskey(cache, :model_vars) ? cache.model_vars : nothing
 end
 
-# The model variables at a node are returned as a tuple (wrapping a tuple of `SVector`s,
-# one for each diffusion model) that is splatted when calling the parabolic flux as
+# The model variables at a node are returned as a tuple containing an `SVector` that is
+# splatted when calling the parabolic flux as
 # `flux(u_node, gradients_node, model_vars_node..., orientation, equations_parabolic)`.
 # The tuple is empty if the `cache` does not store any model variables, so that this
 # reduces to `flux(u_node, gradients_node, orientation, equations_parabolic)`.
 @inline get_model_node_vars(::Nothing, equations, ::DG, indices...) = ()
 
-Base.@propagate_inbounds function get_model_node_vars(model_vars::Tuple, equations,
+Base.@propagate_inbounds function get_model_node_vars(model_vars::AbstractArray,
+                                                      equations::AbstractDiffusionModel,
                                                       dg::DG, indices...)
-    return (_get_model_node_vars(model_vars, equations, dg, indices...),)
-end
-
-@inline _get_model_node_vars(::Tuple{}, equations, ::DG, indices...) = ()
-
-Base.@propagate_inbounds function _get_model_node_vars(model_vars::Tuple,
-                                                       equations::AbstractDiffusionModel,
-                                                       dg::DG, indices...)
-    model_vars_outer = first(model_vars)
     # Explicit bounds check, which can be removed by calling this function with `@inbounds`
-    @boundscheck checkbounds(model_vars_outer, Base.OneTo(nmodelvars(equations)),
-                             indices...)
+    @boundscheck checkbounds(model_vars, Base.OneTo(nmodelvars(equations)), indices...)
     # Assume inbounds access now
-    model_vars_node = SVector(ntuple(@inline(v->@inbounds model_vars_outer[v,
-                                                                           indices...]),
+    model_vars_node = SVector(ntuple(@inline(v->@inbounds model_vars[v, indices...]),
                                      Val(nmodelvars(equations))))
-    return (model_vars_node,
-            _get_model_node_vars(Base.tail(model_vars), inner_equations(equations), dg,
-                                 indices...)...)
+    return (model_vars_node,)
 end
 
-# Compute the model variables of all diffusion models. This is called once per evaluation
+# Compute the model variables of a diffusion model. This is called once per evaluation
 # of the parabolic right-hand side after computing the gradients and before computing
 # the parabolic fluxes. Nothing needs to be done for other parabolic equations.
 @inline function calc_model_vars!(cache, u, u_transformed, gradients, t, mesh,
@@ -160,33 +142,15 @@ function calc_model_vars!(cache, u, u_transformed, gradients, t, mesh,
                           equations_parabolic::AbstractDiffusionModel, dg)
     model_vars = get_model_vars(cache)
     # TODO: The model variables are not resized when the mesh is adapted
-    if size(first(model_vars), ndims(first(model_vars))) != nelements(dg, cache)
+    if size(model_vars, ndims(model_vars)) != nelements(dg, cache)
         throw(ArgumentError("Diffusion models do not support adaptive mesh refinement."))
     end
 
     @trixi_timeit timer() "diffusion model variables" begin
-        calc_model_vars_recursive!(model_vars, u, u_transformed, gradients, t,
-                                   equations_parabolic, mesh, dg, cache)
+        calc_model_vars!(model_vars, u, u_transformed, gradients, t,
+                         equations_parabolic, mesh, dg, cache)
     end
 
-    return nothing
-end
-
-# Compute the model variables of the outermost diffusion model and continue with the
-# diffusion models it wraps
-@inline function calc_model_vars_recursive!(::Tuple{}, u, u_transformed, gradients, t,
-                                            equations_parabolic, mesh, dg, cache)
-    return nothing
-end
-
-@inline function calc_model_vars_recursive!(model_vars::Tuple, u, u_transformed,
-                                            gradients, t,
-                                            equations_parabolic::AbstractDiffusionModel,
-                                            mesh, dg, cache)
-    calc_model_vars!(first(model_vars), u, u_transformed, gradients, t,
-                     equations_parabolic, mesh, dg, cache)
-    calc_model_vars_recursive!(Base.tail(model_vars), u, u_transformed, gradients, t,
-                               inner_equations(equations_parabolic), mesh, dg, cache)
     return nothing
 end
 
@@ -299,13 +263,13 @@ function calc_viscosity!(viscosity_values, u, u_transformed, gradients, t,
     return nothing
 end
 
-# The model variable of the outermost diffusion model (e.g., the artificial viscosity)
+# The first model variable of a diffusion model (e.g., the artificial viscosity)
 # can be saved by passing `extra_node_variables = (:diffusion_model,)` to the
 # `SaveSolutionCallback`.
 function get_node_variable(::Val{:diffusion_model}, u, mesh, equations, dg, cache,
                            equations_parabolic::AbstractDiffusionModel,
                            cache_parabolic)
-    model_vars = first(get_model_vars(cache))
+    model_vars = get_model_vars(cache)
     return model_vars[1, :, :, :]
 end
 end # @muladd
