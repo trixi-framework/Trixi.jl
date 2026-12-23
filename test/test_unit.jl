@@ -1550,6 +1550,32 @@ end
                                                               viscosity)
     end
 
+    @testset "DiffusionModelSmagorinsky" begin
+        model = @inferred DiffusionModelSmagorinsky(equations_navier_stokes)
+        @test model.C_s == 0.17
+        @test model.Prandtl_turbulent == 0.9
+        @test base_equations(model) === equations_navier_stokes
+        @test nmodelvars(model) == 1
+
+        # The eddy viscosity and the eddy conductivity are added
+        u_transformed = Trixi.cons2prim_temperature(u, equations_navier_stokes)
+        mu, kappa = diffusivities(u_transformed, equations_navier_stokes)
+        @test @inferred(diffusivities(u_transformed, (SVector(0.2),), model)) ≈
+              SVector(mu + 0.2, kappa + 0.2 * 3.5 / 0.9)
+
+        @test_throws ArgumentError DiffusionModelSmagorinsky(equations_laplace)
+
+        # Simple shear `v1 = y` and uniform compression `v = -x`
+        @test Trixi.strain_rate_magnitude(SVector(0.0, 0.0), SVector(1.0, 0.0)) ≈ 1
+        @test Trixi.strain_rate_magnitude(SVector(-1.0, 0.0), SVector(0.0, -1.0)) ≈ 2
+        @test Trixi.strain_rate_magnitude(SVector(0.0, 0.0, 0.0),
+                                          SVector(1.0, 0.0, 0.0),
+                                          SVector(0.0, 0.0, 0.0)) ≈ 1
+        @test Trixi.strain_rate_magnitude(SVector(-1.0, 0.0, 0.0),
+                                          SVector(0.0, -1.0, 0.0),
+                                          SVector(0.0, 0.0, -1.0)) ≈ sqrt(6)
+    end
+
     @testset "velocity derivatives" begin
         # Derivatives of the gradient variables corresponding to the same derivative
         # of the conservative variables

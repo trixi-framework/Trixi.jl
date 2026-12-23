@@ -61,6 +61,7 @@ Artificial viscosity obtained by multiplying another artificial `viscosity` (e.g
 where ``v`` is the velocity. The sensor is close to one in regions dominated by
 compression such as shocks and close to zero in regions dominated by vorticity.
 The velocity gradients are computed from the gradients used for the parabolic terms.
+The sensor is currently only implemented in 2D.
 
 - Ducros, Ferrand, Nicoud, Weber, Darracq, Gacherieu, Poinsot (1999)
   Large-eddy simulation of the shock/turbulence interaction
@@ -74,7 +75,7 @@ struct ViscosityDucros{Viscosity}
 end
 
 # The model variables of the diffusion models are stored as a tuple `cache.model_vars`
-# of arrays `model_vars[v, i, j, element]`, one for each diffusion model starting with
+# of arrays `model_vars[v, i, j, element]` (2D), one for each diffusion model starting with
 # the outermost one. They are only created for diffusion models. Note that these are
 # variables of the diffusion model, which may carry information on the mesh and the
 # discretization, and not necessarily viscosity coefficients.
@@ -91,11 +92,13 @@ function create_cache_diffusion_model(mesh, equations_parabolic::AbstractDiffusi
                                       solver, cache, uEltype)
     throw(ArgumentError("Diffusion models such as `$(nameof(typeof(equations_parabolic)))` " *
                         "are only implemented for the DGSEM solver on serial " *
-                        "`TreeMesh{2}` and `P4estMesh{2}`."))
+                        "`TreeMesh`es and `P4estMesh`es in 2D and 3D."))
 end
 
 function create_cache_diffusion_model(mesh::Union{TreeMeshSerial{2},
-                                                  P4estMeshSerial{2}},
+                                                  P4estMeshSerial{2},
+                                                  TreeMeshSerial{3},
+                                                  P4estMeshSerial{3}},
                                       equations_parabolic::AbstractDiffusionModel,
                                       dg::DGSEM, cache, uEltype)
     model_vars = create_model_vars(equations_parabolic, nnodes(dg),
@@ -107,7 +110,10 @@ end
 
 @inline function create_model_vars(equations::AbstractDiffusionModel,
                                    n_nodes, n_elements, uEltype)
-    model_vars = zeros(uEltype, nmodelvars(equations), n_nodes, n_nodes, n_elements)
+    # 2D: [var, i, j, element]
+    # 3D: [var, i, j, k, element]
+    node_sizes = ntuple(_ -> n_nodes, Val(ndims(equations)))
+    model_vars = zeros(uEltype, nmodelvars(equations), node_sizes..., n_elements)
     return (model_vars,
             create_model_vars(inner_equations(equations), n_nodes, n_elements,
                               uEltype)...)
@@ -201,24 +207,60 @@ end
 # The model variable is the artificial dynamic viscosity, i.e., the artificial
 # kinematic viscosity multiplied by the density
 function calc_model_vars!(model_vars, u, u_transformed, gradients, t,
-                          model::DiffusionModelNavierStokes,
-                          mesh::Union{TreeMesh{2}, P4estMesh{2}}, dg, cache)
+                          model::DiffusionModelNavierStokes, mesh, dg, cache)
     equations_parabolic = base_equations(model)
     calc_viscosity!(model_vars, u, u_transformed, gradients, t, model.viscosity,
                     mesh, equations_parabolic, dg, cache)
 
     equations = equations_parabolic.equations_hyperbolic
     @threaded for element in eachelement(dg, cache)
-        for j in eachnode(dg), i in eachnode(dg)
-            u_node = get_node_vars(u, equations, dg, i, j, element)
-            model_vars[1, i, j, element] *= density(u_node, equations)
+        for node in eachnodeindex(mesh, dg)
+            u_node = get_node_vars(u, equations, dg, Tuple(node)..., element)
+            model_vars[1, node, element] *= density(u_node, equations)
         end
     end
 
     return nothing
 end
 
-# Length of an element used to scale artificial viscosities
+# The model variable is the eddy viscosity `mu_t = rho (C_s Delta)^2 |S|`
+function calc_model_vars!(model_vars, u, u_transformed, gradients, t,
+                          model::DiffusionModelSmagorinsky, mesh, dg, cache)
+    equations_parabolic = base_equations(model)
+    equations = equations_parabolic.equations_hyperbolic
+
+    @threaded for element in eachelement(dg, cache)
+        # Filter width
+        delta = element_length(element, mesh, dg, cache) / nnodes(dg)
+        coefficient = (model.C_s * delta)^2
+
+        for node in eachnodeindex(mesh, dg)
+            u_node = get_node_vars(u_transformed, equations_parabolic, dg,
+                                   Tuple(node)..., element)
+            # Derivatives of the velocities in each coordinate direction
+            velocity_gradients = map(gradients) do gradients_direction
+                gradients_node = get_node_vars(gradients_direction,
+                                               equations_parabolic, dg,
+                                               Tuple(node)..., element)
+                return convert_derivative_to_velocity(u_node, gradients_node,
+                                                      equations_parabolic)
+            end
+            rho = density(get_node_vars(u, equations, dg, Tuple(node)..., element),
+                          equations)
+            model_vars[1, node, element] = rho * coefficient *
+                                           strain_rate_magnitude(velocity_gradients...)
+        end
+    end
+
+    return nothing
+end
+
+# Indices of all nodes of an element, independent of the number of dimensions
+@inline function eachnodeindex(mesh, dg)
+    return CartesianIndices(ntuple(_ -> eachnode(dg), Val(ndims(mesh))))
+end
+
+# Length of an element used to scale artificial viscosities and filter widths
 @inline function element_length(element, mesh::TreeMesh, dg, cache)
     # The elements are mapped from the reference element with side length 2
     return 2 / cache.elements.inverse_jacobian[element]
@@ -236,13 +278,25 @@ end
     return sqrt(area)
 end
 
+@inline function element_length(element, mesh::P4estMesh{3}, dg, cache)
+    @unpack weights = dg.basis
+    @unpack inverse_jacobian = cache.elements
+
+    # Cube root of the volume of the element
+    volume = zero(eltype(inverse_jacobian))
+    for k in eachnode(dg), j in eachnode(dg), i in eachnode(dg)
+        volume += weights[i] * weights[j] * weights[k] /
+                  inverse_jacobian[i, j, k, element]
+    end
+    return cbrt(volume)
+end
+
 # Compute an artificial viscosity at all nodes and store it as the first variable of
-# `viscosity_values[v, i, j, element]`. Here, `u` are the conservative variables,
+# `viscosity_values[v, i, j, element]` (2D). Here, `u` are the conservative variables,
 # `u_transformed` are the gradient variables of `equations_parabolic`, and `gradients`
 # are their gradients.
 function calc_viscosity!(viscosity_values, u, u_transformed, gradients, t,
-                         viscosity::ViscosityIndicator,
-                         mesh::Union{TreeMesh{2}, P4estMesh{2}},
+                         viscosity::ViscosityIndicator, mesh,
                          equations_parabolic, dg::DGSEM, cache)
     @unpack equations, indicator, scaling = viscosity
 
@@ -250,15 +304,15 @@ function calc_viscosity!(viscosity_values, u, u_transformed, gradients, t,
 
     @threaded for element in eachelement(dg, cache)
         max_speed = zero(eltype(u))
-        for j in eachnode(dg), i in eachnode(dg)
-            u_node = get_node_vars(u, equations, dg, i, j, element)
+        for node in eachnodeindex(mesh, dg)
+            u_node = get_node_vars(u, equations, dg, Tuple(node)..., element)
             max_speed = max(max_speed, maximum(max_abs_speeds(u_node, equations)))
         end
 
         h = element_length(element, mesh, dg, cache)
         viscosity_element = alpha[element] * scaling * max_speed * h / polydeg(dg)
-        for j in eachnode(dg), i in eachnode(dg)
-            viscosity_values[1, i, j, element] = viscosity_element
+        for node in eachnodeindex(mesh, dg)
+            viscosity_values[1, node, element] = viscosity_element
         end
     end
 
@@ -306,6 +360,6 @@ function get_node_variable(::Val{:diffusion_model}, u, mesh, equations, dg, cach
                            equations_parabolic::AbstractDiffusionModel,
                            cache_parabolic)
     model_vars = first(get_model_vars(cache))
-    return model_vars[1, :, :, :]
+    return copy(selectdim(model_vars, 1, 1))
 end
 end # @muladd

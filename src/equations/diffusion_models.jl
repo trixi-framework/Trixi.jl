@@ -23,7 +23,7 @@ flux of the diffusion model. Diffusion models can be nested; the contributions o
 models to the diffusion coefficients are added.
 
 Diffusion models are currently only implemented for the `DGSEM` solver on serial
-`TreeMesh{2}` and `P4estMesh{2}` without adaptive mesh refinement, and require a
+`TreeMesh`es and `P4estMesh`es in 2D and 3D without adaptive mesh refinement, and require a
 [`SemidiscretizationHyperbolicParabolic`](@ref). Auxiliary variables are not supported.
 The time step restriction of the modified diffusion coefficients is not taken into
 account by the [`StepsizeCallback`](@ref), which only uses the diffusion coefficients
@@ -98,7 +98,7 @@ function flux(u, gradients, orientation::Integer,
               equations_parabolic::AbstractDiffusionModel)
     throw(ArgumentError("The parabolic flux of `$(nameof(typeof(equations_parabolic)))` " *
                         "requires its model variables, which are only available for " *
-                        "the DGSEM solver on serial `TreeMesh{2}` and `P4estMesh{2}` " *
+                        "the DGSEM solver on serial `TreeMesh`es and `P4estMesh`es in 2D and 3D " *
                         "with a `SemidiscretizationHyperbolicParabolic`."))
 end
 
@@ -228,13 +228,79 @@ struct DiffusionModelNavierStokes{NDIMS, NVARS, GradientVariables,
     end
 end
 
-# The model variable is the artificial dynamic viscosity `rho * nu`. It is stored
-# instead of the kinematic viscosity `nu` since the density is not directly available
-# from the gradient variables passed to the parabolic flux.
-@inline nmodelvars(::DiffusionModelNavierStokes) = 1
+@doc raw"""
+    DiffusionModelSmagorinsky(equations_parabolic; C_s = 0.17, Prandtl_turbulent = 0.9)
+
+Smagorinsky subgrid-scale model for large eddy simulations (LES) with the compressible
+Navier-Stokes equations `equations_parabolic` (e.g.,
+[`CompressibleNavierStokesDiffusion3D`](@ref)). The eddy viscosity
+```math
+\mu_t = \rho (C_s \Delta)^2 |S|, \quad |S| = \sqrt{2 S_{ij} S_{ij}},
+```
+with the strain rate tensor ``S`` and the Smagorinsky constant ``C_s`` is added to the
+dynamic viscosity, and the eddy conductivity ``\kappa_t = c_p \mu_t / \mathrm{Pr}_t``
+with the turbulent Prandtl number `Prandtl_turbulent` is added to the thermal
+conductivity. The filter width ``\Delta = h / (N + 1)`` is computed from the length
+``h`` of each element (the ``d``-th root of its volume in ``d`` dimensions) and the
+polynomial degree ``N`` of the solver.
+
+See [`AbstractDiffusionModel`](@ref) for the restrictions of the current implementation.
+
+References:
+- Joseph Smagorinsky (1963)
+  General circulation experiments with the primitive equations: I. The basic experiment
+  [DOI: 10.1175/1520-0493(1963)091<0099:GCEWTP>2.3.CO;2](https://doi.org/10.1175/1520-0493(1963)091<0099:GCEWTP>2.3.CO;2)
+- Douglas K. Lilly (1967)
+  The representation of small-scale turbulence in numerical simulation experiments
+  Proceedings of the IBM Scientific Computing Symposium on Environmental Sciences, 195-210
+
+!!! warning "Experimental implementation"
+    This is an experimental feature and may change in future releases.
+"""
+struct DiffusionModelSmagorinsky{NDIMS, NVARS, GradientVariables,
+                                 EquationsParabolic <:
+                                 AbstractEquationsParabolic{NDIMS, NVARS,
+                                                            GradientVariables},
+                                 RealT <: Real} <:
+       AbstractDiffusionModel{NDIMS, NVARS, GradientVariables}
+    equations_parabolic::EquationsParabolic
+    C_s::RealT
+    Prandtl_turbulent::RealT
+    kappa_over_mu::RealT # c_p / Prandtl_turbulent
+
+    function DiffusionModelSmagorinsky(equations_parabolic::AbstractEquationsParabolic{NDIMS,
+                                                                                       NVARS,
+                                                                                       GradientVariables};
+                                       C_s = 0.17,
+                                       Prandtl_turbulent = 0.9) where {NDIMS, NVARS,
+                                                                       GradientVariables
+                                                                       }
+        check_diffusion_model(equations_parabolic,
+                              AbstractCompressibleNavierStokesDiffusion,
+                              "DiffusionModelSmagorinsky")
+        (; gamma, inv_gamma_minus_one, R) = base_equations(equations_parabolic)
+        kappa_over_mu = gamma * inv_gamma_minus_one * R / Prandtl_turbulent
+        C_s, Prandtl_turbulent, kappa_over_mu = promote(C_s, Prandtl_turbulent,
+                                                        kappa_over_mu)
+        return new{NDIMS, NVARS, GradientVariables, typeof(equations_parabolic),
+                   typeof(C_s)}(equations_parabolic, C_s, Prandtl_turbulent,
+                                kappa_over_mu)
+    end
+end
+
+# Diffusion models adding a dynamic viscosity and the corresponding thermal conductivity
+# to the diffusion coefficients of the compressible Navier-Stokes equations
+const DiffusionModelViscosityNavierStokes = Union{DiffusionModelNavierStokes,
+                                                  DiffusionModelSmagorinsky}
+
+# The model variable is the added dynamic viscosity, i.e., `rho * nu` for an artificial
+# kinematic viscosity `nu` or the eddy viscosity `mu_t`. The dynamic viscosity is stored
+# since the density is not directly available from the gradient variables passed to the
+# parabolic flux.
+@inline nmodelvars(::DiffusionModelViscosityNavierStokes) = 1
 
 @inline function diffusivities(u, model_vars::Tuple,
-                               equations::DiffusionModelNavierStokes)
+                               equations::DiffusionModelViscosityNavierStokes)
     mu = first(model_vars)[1]
     kappa = equations.kappa_over_mu * mu
     return SVector(mu, kappa) +
@@ -247,6 +313,27 @@ end
                                                 equations::CompressibleNavierStokesDiffusion2D)
     _, dv1, dv2, _ = convert_derivative_to_primitive(u, gradient, equations)
     return SVector(dv1, dv2)
+end
+
+@inline function convert_derivative_to_velocity(u, gradient,
+                                                equations::CompressibleNavierStokesDiffusion3D)
+    _, dv1, dv2, dv3, _ = convert_derivative_to_primitive(u, gradient, equations)
+    return SVector(dv1, dv2, dv3)
+end
+
+# Magnitude `sqrt(2 S_ij S_ij)` of the strain rate tensor `S` computed from the
+# derivatives of the velocities in each coordinate direction
+@inline function strain_rate_magnitude(dvdx, dvdy)
+    S12 = 0.5f0 * (dvdy[1] + dvdx[2])
+    return sqrt(2 * (dvdx[1]^2 + dvdy[2]^2 + 2 * S12^2))
+end
+
+@inline function strain_rate_magnitude(dvdx, dvdy, dvdz)
+    S12 = 0.5f0 * (dvdy[1] + dvdx[2])
+    S13 = 0.5f0 * (dvdz[1] + dvdx[3])
+    S23 = 0.5f0 * (dvdz[2] + dvdy[3])
+    return sqrt(2 * (dvdx[1]^2 + dvdy[2]^2 + dvdz[3]^2 +
+                     2 * (S12^2 + S13^2 + S23^2)))
 end
 
 # Gradient variables are the conservative variables

@@ -2826,3 +2826,31 @@ end
         end
     end
 end
+
+@testitem "Parabolic2D: TreeMesh2D: elixir_navierstokes_shearlayer.jl (DiffusionModelSmagorinsky)" setup=[
+    Setup,
+    Parabolic2D
+] tags=[:parabolic_part2] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "tree_2d_dgsem",
+                                 "elixir_navierstokes_shearlayer.jl"),
+                        equations_parabolic=DiffusionModelSmagorinsky(CompressibleNavierStokesDiffusion2D(CompressibleEulerEquations2D(1.4),
+                                                                                                          mu = 1.0e-4,
+                                                                                                          Prandtl = 0.72)),
+                        l2=[
+                            0.00038302770287329996,
+                            0.0924661355969123,
+                            0.01833418568441666,
+                            0.09121628054219078
+                        ],
+                        linf=[
+                            0.0016132450319832348,
+                            0.5210162007607007,
+                            0.057677157819459916,
+                            0.4572220607434758
+                        ],
+                        tspan=(0.0, 0.2))
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
+end

@@ -344,6 +344,8 @@ function calc_parabolic_fluxes!(flux_parabolic,
 
     # `nothing` if the equations do not have auxiliary variables
     aux = get_aux_vars(cache)
+    # Variables of diffusion models, `nothing` for all other parabolic equations
+    model_vars = get_model_vars(cache)
 
     # Explicit bounds check, which allows us to assume inbounds access below
     @boundscheck begin
@@ -371,17 +373,22 @@ function calc_parabolic_fluxes!(flux_parabolic,
                                                  i, j, k, element)
                 gradients_3_node = get_node_vars(gradients_z, equations_parabolic, dg,
                                                  i, j, k, element)
+                model_vars_node = get_model_node_vars(model_vars, equations_parabolic,
+                                                      dg, i, j, k, element)
 
                 # Calculate parabolic flux and store each component for later use
                 flux_parabolic_node_x = flux(u_node, aux_node...,
                                              (gradients_1_node, gradients_2_node,
-                                              gradients_3_node), 1, equations_parabolic)
+                                              gradients_3_node),
+                                             model_vars_node..., 1, equations_parabolic)
                 flux_parabolic_node_y = flux(u_node, aux_node...,
                                              (gradients_1_node, gradients_2_node,
-                                              gradients_3_node), 2, equations_parabolic)
+                                              gradients_3_node),
+                                             model_vars_node..., 2, equations_parabolic)
                 flux_parabolic_node_z = flux(u_node, aux_node...,
                                              (gradients_1_node, gradients_2_node,
-                                              gradients_3_node), 3, equations_parabolic)
+                                              gradients_3_node),
+                                             model_vars_node..., 3, equations_parabolic)
                 set_node_vars!(flux_parabolic_x, flux_parabolic_node_x,
                                equations_parabolic, dg,
                                i, j, k, element)

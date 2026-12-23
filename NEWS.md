@@ -20,6 +20,9 @@ for human readability.
   for shock capturing, computed by `ViscosityIndicator` (optionally combined with the
   Ducros sensor `ViscosityDucros`), for `DGSEM` on serial `TreeMesh{2}` and
   `P4estMesh{2}` without AMR ([#3555]).
+- Added the experimental Smagorinsky subgrid-scale model `DiffusionModelSmagorinsky` for
+  large eddy simulations with the compressible Navier-Stokes equations, and extended
+  diffusion models to `DGSEM` on serial `TreeMesh{3}` and `P4estMesh{3}` ([#PRNUM]).
 - Added `BoundaryConditionFarField` for ideal-gas compressible Euler equations.
   It reconstructs the far-field state from characteristic Riemann invariants ([#3525]).
 - Auxiliary variables are now also supported for `DGSEM` on (also statically refined)

@@ -1529,3 +1529,155 @@ end
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
     @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
 end
+
+@testitem "Parabolic3D: P4estMesh3D: elixir_navierstokes_taylor_green_vortex_les.jl" setup=[
+    Setup,
+    Parabolic3D
+] tags=[:parabolic_part3] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "p4est_3d_dgsem",
+                                 "elixir_navierstokes_taylor_green_vortex_les.jl"),
+                        tspan=(0.0, 0.5),
+                        callbacks=CallbackSet(summary_callback, analysis_callback,
+                                              alive_callback,
+                                              StepsizeCallback(cfl = 1.0,
+                                                               cfl_parabolic = 0.2)),
+                        adaptive=false, # respect CFL
+                        l2=[
+                            0.0003488736296997958,
+                            0.031232395741124963,
+                            0.03123239574112537,
+                            0.04351906367556956,
+                            0.01677383093129396
+                        ],
+                        linf=[
+                            0.0013867463127559265,
+                            0.07297677505799283,
+                            0.07297677505959543,
+                            0.12675658558003797,
+                            0.08089821349278736
+                        ])
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
+
+    # The eddy viscosity is saved
+    eddy_viscosity = Trixi.get_node_variable(Val(:diffusion_model), nothing, mesh,
+                                             equations, solver, semi.cache,
+                                             equations_parabolic, semi.cache_parabolic)
+    @test size(eddy_viscosity) == (4, 4, 4, 512)
+    @test all(>=(0), eddy_viscosity)
+    @test maximum(eddy_viscosity) > 1.0e-4
+end
+
+@testitem "Parabolic3D: P4estMesh3D: elixir_navierstokes_convergence.jl (DiffusionModelSmagorinsky)" setup=[
+    Setup,
+    Parabolic3D
+] tags=[:parabolic_part3] begin
+    # Without eddy viscosity, the results are the same as for the
+    # `CompressibleNavierStokesDiffusion3D`
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "p4est_3d_dgsem",
+                                 "elixir_navierstokes_convergence.jl"),
+                        equations_parabolic=DiffusionModelSmagorinsky(CompressibleNavierStokesDiffusion3D(CompressibleEulerEquations3D(1.4),
+                                                                                                          mu = 0.01,
+                                                                                                          Prandtl = 0.72),
+                                                                      C_s = 0.0),
+                        initial_refinement_level=2, tspan=(0.0, 0.1),
+                        l2=[
+                            0.00026599105557723507,
+                            0.00046187779448444603,
+                            0.0005424899076194272,
+                            0.00046187779448445546,
+                            0.0015846392584275121
+                        ],
+                        linf=[
+                            0.0025241668964857134,
+                            0.006308461684409397,
+                            0.004334939668473314,
+                            0.006308461684396753,
+                            0.03176343483364796
+                        ])
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
+end
+
+@testitem "Parabolic3D: P4estMesh3D: elixir_navierstokes_channel_flow.jl (DiffusionModelSmagorinsky)" setup=[
+    Setup,
+    Parabolic3D
+] tags=[:parabolic_part3] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "p4est_3d_dgsem",
+                                 "elixir_navierstokes_channel_flow.jl"),
+                        equations_parabolic=DiffusionModelSmagorinsky(CompressibleNavierStokesDiffusion3D(CompressibleEulerEquations3D(1.4),
+                                                                                                          mu = 1 /
+                                                                                                               180,
+                                                                                                          Prandtl = 0.72)),
+                        trees_per_dimension=(4, 4, 4), polydeg=3,
+                        tspan=(0.0, 0.05),
+                        l2=[
+                            0.003289749488970147,
+                            1.3468835973503654,
+                            1.3976601308298122,
+                            2.4432233464185553,
+                            193.35111592257005
+                        ],
+                        linf=[
+                            0.01192671168191839,
+                            6.5564123565300045,
+                            5.528992100319494,
+                            9.185726388422239,
+                            489.37575976360677
+                        ])
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
+end
+
+@testitem "Parabolic3D: TreeMesh3D: elixir_navierstokes_taylor_green_vortex.jl (diffusion models)" setup=[
+    Setup,
+    Parabolic3D
+] tags=[:parabolic_part3] begin
+    # Smagorinsky model nested in an artificial viscosity
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "tree_3d_dgsem",
+                                 "elixir_navierstokes_taylor_green_vortex.jl"),
+                        equations_parabolic=DiffusionModelNavierStokes(DiffusionModelSmagorinsky(CompressibleNavierStokesDiffusion3D(CompressibleEulerEquations3D(1.4),
+                                                                                                                                     mu = 6.25e-4,
+                                                                                                                                     Prandtl = 0.72)),
+                                                                       ViscosityIndicator(CompressibleEulerEquations3D(1.4),
+                                                                                          IndicatorHennemannGassner(CompressibleEulerEquations3D(1.4),
+                                                                                                                    LobattoLegendreBasis(3),
+                                                                                                                    alpha_max = 1.0,
+                                                                                                                    alpha_min = 0.001,
+                                                                                                                    alpha_smooth = false,
+                                                                                                                    variable = density_pressure),
+                                                                                          scaling = 0.5)),
+                        initial_refinement_level=2, tspan=(0.0, 0.25),
+                        l2=[
+                            0.0002467079059992815,
+                            0.015694107477148556,
+                            0.0156941074771485,
+                            0.021819591534129067,
+                            0.029271185158585337
+                        ],
+                        linf=[
+                            0.000855949345191398,
+                            0.0474608805655284,
+                            0.04746088056552899,
+                            0.0746375113875108,
+                            0.1451961483280968
+                        ])
+
+    # The enstrophy is computed for the wrapped equations
+    u_ode = copy(sol.u[end])
+    du_ode = zero(u_ode)
+    u = Trixi.wrap_array(u_ode, semi)
+    du = Trixi.wrap_array(du_ode, semi)
+    @test Trixi.analyze(enstrophy, du, u, tspan[end], semi) > 0
+
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
+end
