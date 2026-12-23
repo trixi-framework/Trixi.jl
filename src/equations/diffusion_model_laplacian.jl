@@ -25,31 +25,22 @@ See [`AbstractDiffusionModel`](@ref) for the restrictions of the current impleme
 !!! warning "Experimental implementation"
     This is an experimental feature and may change in future releases.
 """
-struct DiffusionModelLaplacian{NDIMS, NVARS, GradientVariables,
+struct DiffusionModelLaplacian{NDIMS, NVARS,
                                EquationsParabolic <:
-                               AbstractEquationsParabolic{NDIMS, NVARS,
-                                                          GradientVariables},
+                               AbstractLaplaceDiffusion{NDIMS, NVARS},
                                Viscosity} <:
-       AbstractDiffusionModel{NDIMS, NVARS, GradientVariables}
+       AbstractDiffusionModel{NDIMS, NVARS, GradientVariablesConservative}
     equations_parabolic::EquationsParabolic
     viscosity::Viscosity
 
-    function DiffusionModelLaplacian(equations_parabolic::AbstractEquationsParabolic{NDIMS,
-                                                                                     NVARS,
-                                                                                     GradientVariables},
-                                     viscosity) where {NDIMS, NVARS, GradientVariables}
-        # The diffusion coefficients of the innermost equations are modified
-        BaseEquationsType = AbstractLaplaceDiffusion
-        equations_base = base_equations(equations_parabolic)
-        if !(equations_base isa BaseEquationsType)
-            throw(ArgumentError("`DiffusionModelLaplacian` cannot modify the diffusion " *
-                                "coefficients of `$(nameof(typeof(equations_base)))`."))
-        end
-        if nauxvariables(equations_base) > 0
+    function DiffusionModelLaplacian(equations_parabolic::AbstractLaplaceDiffusion{NDIMS,
+                                                                                   NVARS},
+                                     viscosity) where {NDIMS, NVARS}
+        if nauxvariables(equations_parabolic) > 0
             throw(ArgumentError("`DiffusionModelLaplacian` does not support auxiliary " *
                                 "variables."))
         end
-        return new{NDIMS, NVARS, GradientVariables, typeof(equations_parabolic),
+        return new{NDIMS, NVARS, typeof(equations_parabolic),
                    typeof(viscosity)}(equations_parabolic, viscosity)
     end
 end
@@ -57,10 +48,8 @@ end
 # The model variable is the artificial viscosity
 @inline nmodelvars(::DiffusionModelLaplacian) = 1
 
-@inline function diffusivities(u, model_vars::Tuple,
-                               equations::DiffusionModelLaplacian)
-    viscosity = first(model_vars)[1]
-    return viscosity +
-           diffusivities(u, Base.tail(model_vars), inner_equations(equations))
+@inline function diffusivities(u, model_vars, equations::DiffusionModelLaplacian)
+    viscosity = model_vars[1]
+    return viscosity + diffusivities(u, base_equations(equations))
 end
 end # @muladd

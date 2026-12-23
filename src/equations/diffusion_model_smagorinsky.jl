@@ -36,8 +36,9 @@ References:
 """
 struct DiffusionModelSmagorinsky{NDIMS, NVARS, GradientVariables,
                                  EquationsParabolic <:
-                                 AbstractEquationsParabolic{NDIMS, NVARS,
-                                                            GradientVariables},
+                                 AbstractCompressibleNavierStokesDiffusion{NDIMS,
+                                                                           NVARS,
+                                                                           GradientVariables},
                                  RealT <: Real} <:
        AbstractDiffusionModel{NDIMS, NVARS, GradientVariables}
     equations_parabolic::EquationsParabolic
@@ -45,25 +46,14 @@ struct DiffusionModelSmagorinsky{NDIMS, NVARS, GradientVariables,
     Prandtl_turbulent::RealT
     kappa_over_mu::RealT # c_p / Prandtl_turbulent
 
-    function DiffusionModelSmagorinsky(equations_parabolic::AbstractEquationsParabolic{NDIMS,
-                                                                                       NVARS,
-                                                                                       GradientVariables};
+    function DiffusionModelSmagorinsky(equations_parabolic::AbstractCompressibleNavierStokesDiffusion{NDIMS,
+                                                                                                      NVARS,
+                                                                                                      GradientVariables};
                                        C_s = 0.17,
                                        Prandtl_turbulent = 0.9) where {NDIMS, NVARS,
                                                                        GradientVariables
                                                                        }
-        # The diffusion coefficients of the innermost equations are modified
-        BaseEquationsType = AbstractCompressibleNavierStokesDiffusion
-        equations_base = base_equations(equations_parabolic)
-        if !(equations_base isa BaseEquationsType)
-            throw(ArgumentError("`DiffusionModelSmagorinsky` cannot modify the diffusion " *
-                                "coefficients of `$(nameof(typeof(equations_base)))`."))
-        end
-        if nauxvariables(equations_base) > 0
-            throw(ArgumentError("`DiffusionModelSmagorinsky` does not support auxiliary " *
-                                "variables."))
-        end
-        (; gamma, inv_gamma_minus_one, R) = equations_base
+        (; gamma, inv_gamma_minus_one, R) = equations_parabolic
         kappa_over_mu = gamma * inv_gamma_minus_one * R / Prandtl_turbulent
         C_s, Prandtl_turbulent, kappa_over_mu = promote(C_s, Prandtl_turbulent,
                                                         kappa_over_mu)
@@ -76,11 +66,9 @@ end
 # The model variable is the eddy viscosity `mu_t`
 @inline nmodelvars(::DiffusionModelSmagorinsky) = 1
 
-@inline function diffusivities(u, model_vars::Tuple,
-                               equations::DiffusionModelSmagorinsky)
-    mu_t = first(model_vars)[1]
+@inline function diffusivities(u, model_vars, equations::DiffusionModelSmagorinsky)
+    mu_t = model_vars[1]
     kappa_t = equations.kappa_over_mu * mu_t
-    return SVector(mu_t, kappa_t) +
-           diffusivities(u, Base.tail(model_vars), inner_equations(equations))
+    return SVector(mu_t, kappa_t) + diffusivities(u, base_equations(equations))
 end
 end # @muladd

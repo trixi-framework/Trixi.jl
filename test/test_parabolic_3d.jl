@@ -1639,12 +1639,12 @@ end
     Setup,
     Parabolic3D
 ] tags=[:parabolic_part3] begin
-    # Smagorinsky model nested in an artificial viscosity
+    # Artificial viscosity in 3D
     @test_trixi_include(joinpath(EXAMPLES_DIR, "tree_3d_dgsem",
                                  "elixir_navierstokes_taylor_green_vortex.jl"),
-                        equations_parabolic=DiffusionModelNavierStokes(DiffusionModelSmagorinsky(CompressibleNavierStokesDiffusion3D(CompressibleEulerEquations3D(1.4),
-                                                                                                                                     mu = 6.25e-4,
-                                                                                                                                     Prandtl = 0.72)),
+                        equations_parabolic=DiffusionModelNavierStokes(CompressibleNavierStokesDiffusion3D(CompressibleEulerEquations3D(1.4),
+                                                                                                           mu = 6.25e-4,
+                                                                                                           Prandtl = 0.72),
                                                                        ViscosityIndicator(CompressibleEulerEquations3D(1.4),
                                                                                           IndicatorHennemannGassner(CompressibleEulerEquations3D(1.4),
                                                                                                                     LobattoLegendreBasis(3),
@@ -1655,18 +1655,18 @@ end
                                                                                           scaling = 0.5)),
                         initial_refinement_level=2, tspan=(0.0, 0.25),
                         l2=[
-                            0.0002467079059992815,
-                            0.015694107477148556,
-                            0.0156941074771485,
-                            0.021819591534129067,
-                            0.029271185158585337
+                            0.00024173250389643525,
+                            0.015684268393762107,
+                            0.015684268393762125,
+                            0.021991909545192968,
+                            0.028254136729124316
                         ],
                         linf=[
-                            0.000855949345191398,
-                            0.0474608805655284,
-                            0.04746088056552899,
-                            0.0746375113875108,
-                            0.1451961483280968
+                            0.0008410587892859755,
+                            0.047401761817722196,
+                            0.04740176181772235,
+                            0.07483494924031382,
+                            0.1501815915347322
                         ])
 
     # The enstrophy is computed for the wrapped equations
