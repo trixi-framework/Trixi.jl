@@ -227,8 +227,8 @@ section, specifically at the descriptions of the performance index (PID).
 
 ### Garbage collection with adaptive mesh refinement
 For MPI-parallel simulations with adaptive mesh refinement, adding an explicit 
-[`GarbageCollectionCallback`](@ref) with the same interval as the [`AMRCallback`](@ref) might be useful.
-It should be placed after it:
+[`GarbageCollectionCallback`](@ref) with the same interval as the [`AMRCallback`](@ref) 
+might be useful. It should be placed after it:
 ```julia
 amr_callback = AMRCallback(semi, amr_controller, interval = 5)
 gc_callback = GarbageCollectionCallback(interval = 5)

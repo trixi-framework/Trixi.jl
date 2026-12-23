@@ -71,10 +71,8 @@ function Base.show(io::IO, ::MIME"text/plain",
     else
         gc_callback = cb.affect!
 
-        setup = Pair{String, Any}[
-            "interval" => gc_callback.interval,
-            "full collection growth" => gc_callback.full_collection_growth
-        ]
+        setup = Pair{String, Any}["interval" => gc_callback.interval,
+                                  "full collection growth" => gc_callback.full_collection_growth]
         summary_box(io, "GarbageCollectionCallback", setup)
     end
 end

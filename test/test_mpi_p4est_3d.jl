@@ -78,7 +78,8 @@ end
                                               GarbageCollectionCallback(interval = 5,
                                                                         full_collection_growth = 1),
                                               stepsize_callback))
-    gc_callback = only(cb.affect! for cb in callbacks.discrete_callbacks
+    gc_callback = only(cb.affect!
+                       for cb in callbacks.discrete_callbacks
                        if cb.affect! isa Trixi.GarbageCollectionCallback)
     @test gc_callback.n_collections == sol.stats.naccept ÷ 5
     @test 0 < gc_callback.n_full_collections <= gc_callback.n_collections
