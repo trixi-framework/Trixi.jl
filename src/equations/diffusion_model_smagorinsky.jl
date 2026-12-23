@@ -71,4 +71,58 @@ end
     kappa_t = equations.kappa_over_mu * mu_t
     return SVector(mu_t, kappa_t) + diffusivities(u, base_equations(equations))
 end
+
+# The model variable is the eddy viscosity `mu_t = rho (C_s Delta)^2 |S|`
+function calc_model_vars!(model_vars, u, u_transformed, gradients, t,
+                          model::DiffusionModelSmagorinsky, mesh, dg, cache)
+    equations_parabolic = base_equations(model)
+    equations = equations_parabolic.equations_hyperbolic
+
+    @threaded for element in eachelement(dg, cache)
+        # Filter width
+        delta = element_length(element, mesh, dg, cache) / nnodes(dg)
+        coefficient = (model.C_s * delta)^2
+
+        for node in eachnodeindex(mesh, dg)
+            u_node = get_node_vars(u_transformed, equations_parabolic, dg,
+                                   Tuple(node)..., element)
+            # Derivatives of the velocities in each coordinate direction
+            velocity_gradients = map(gradients) do gradients_direction
+                gradients_node = get_node_vars(gradients_direction,
+                                               equations_parabolic, dg,
+                                               Tuple(node)..., element)
+                return convert_derivative_to_velocity(u_node, gradients_node,
+                                                      equations_parabolic)
+            end
+            rho = density(get_node_vars(u, equations, dg, Tuple(node)..., element),
+                          equations)
+            model_vars[1, node, element] = rho * coefficient *
+                                           strain_rate_magnitude(velocity_gradients...)
+        end
+    end
+
+    return nothing
+end
+
+# Derivatives of the velocities, see also the methods in `diffusion_models.jl`
+@inline function convert_derivative_to_velocity(u, gradient,
+                                                equations::CompressibleNavierStokesDiffusion3D)
+    _, dv1, dv2, dv3, _ = convert_derivative_to_primitive(u, gradient, equations)
+    return SVector(dv1, dv2, dv3)
+end
+
+# Magnitude `sqrt(2 S_ij S_ij)` of the strain rate tensor `S` computed from the
+# derivatives of the velocities in each coordinate direction
+@inline function strain_rate_magnitude(dvdx, dvdy)
+    S12 = 0.5f0 * (dvdy[1] + dvdx[2])
+    return sqrt(2 * (dvdx[1]^2 + dvdy[2]^2 + 2 * S12^2))
+end
+
+@inline function strain_rate_magnitude(dvdx, dvdy, dvdz)
+    S12 = 0.5f0 * (dvdy[1] + dvdx[2])
+    S13 = 0.5f0 * (dvdz[1] + dvdx[3])
+    S23 = 0.5f0 * (dvdz[2] + dvdy[3])
+    return sqrt(2 * (dvdx[1]^2 + dvdy[2]^2 + dvdz[3]^2 +
+                     2 * (S12^2 + S13^2 + S23^2)))
+end
 end # @muladd
