@@ -9,7 +9,7 @@
     DiffusionModelLaplacian(equations_parabolic, viscosity)
 
 Diffusion model adding the artificial viscosity ``\nu`` computed by `viscosity` (e.g.,
-[`ViscosityIndicator`](@ref)) to the diffusivity ``\kappa`` of Laplacian diffusion terms
+[`ViscosityIndicatorWithScaling`](@ref)) to the diffusivity ``\kappa`` of Laplacian diffusion terms
 `equations_parabolic` such as [`LaplaceDiffusion2D`](@ref) or
 [`LaplaceDiffusionEntropyVariables2D`](@ref), e.g.,
 ```math

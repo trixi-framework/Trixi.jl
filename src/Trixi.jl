@@ -243,7 +243,7 @@ export LinearDiffusionEquation1D, LinearDiffusionEquation2D,
        LaplaceDiffusionEntropyVariables1D, LaplaceDiffusionEntropyVariables2D,
        LaplaceDiffusionEntropyVariables3D,
        DiffusionModelLaplacian, DiffusionModelNavierStokes,
-       ViscosityIndicator, ViscosityDucros,
+       ViscosityIndicatorWithScaling, scaling_ducros,
        CompressibleNavierStokesDiffusion1D, CompressibleNavierStokesDiffusion2D,
        CompressibleNavierStokesDiffusion3D
 

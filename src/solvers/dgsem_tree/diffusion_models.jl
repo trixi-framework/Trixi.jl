@@ -10,67 +10,57 @@
 # `rhs_parabolic!` computing them, and the computation of artificial viscosities.
 
 @doc raw"""
-    ViscosityIndicator(equations, indicator; scaling)
+    ViscosityIndicatorWithScaling(equations, indicator;
+                                  scaling, scaling_function = Returns(1))
 
 Artificial kinematic viscosity
 ```math
-\nu = \alpha \, c \, \lambda_{\max} \frac{h}{N}
+\nu = \alpha \, c \, \lambda_{\max} \frac{h}{N} \, s(u, \nabla u).
 ```
-which is constant in each element. Here, ``\alpha \in [0, 1]`` is the value of
-`indicator` in the element, ``c`` is the constant `scaling`, ``\lambda_{\max}`` is the
-maximum wave speed of the hyperbolic `equations` in the element, ``h`` is the length of
-the element, and ``N`` is the polynomial degree. It is passed to a diffusion model such
-as [`DiffusionModelLaplacian`](@ref) or [`DiffusionModelNavierStokes`](@ref).
+Here, ``\alpha \in [0, 1]`` is the value of `indicator` in the element, ``c`` is the
+constant `scaling`, ``\lambda_{\max}`` is the maximum wave speed of the hyperbolic
+`equations` in the element, ``h`` is the length of the element, and ``N`` is the
+polynomial degree. It is passed to a diffusion model such as
+[`DiffusionModelLaplacian`](@ref) or [`DiffusionModelNavierStokes`](@ref).
 
 `indicator` can be any indicator returning one value in ``[0, 1]`` per element, e.g.,
 [`IndicatorHennemannGassner`](@ref). It must be constructed with `alpha_max = 1`;
 otherwise, the viscosity is capped at `alpha_max` times its maximum value.
+
+The pointwise function `scaling_function(u, gradients, equations_parabolic)` computes
+the factor ``s`` at each node from the gradient variables `u` of the parabolic equations
+`equations_parabolic` wrapped by the diffusion model and from the tuple `gradients` of
+their derivatives in each coordinate direction, e.g., the Ducros sensor
+[`scaling_ducros`](@ref). By default, ``s = 1``, i.e., the viscosity is constant in
+each element.
 
 The scaling of the viscosity follows
 - Persson, Peraire (2006)
   Sub-cell shock capturing for discontinuous Galerkin methods
   [DOI: 10.2514/6.2006-112](https://doi.org/10.2514/6.2006-112)
 
-and its combination with a Ducros sensor (see [`ViscosityDucros`](@ref)) follows
+and its combination with the Ducros sensor follows
 - Chapelier, Marchal (2026)
   Computers & Fluids 312, 107053
 
 !!! warning "Experimental implementation"
     This is an experimental feature and may change in future releases.
 """
-struct ViscosityIndicator{Equations, Indicator, RealT <: Real}
+struct ViscosityIndicatorWithScaling{Equations, Indicator, RealT <: Real,
+                                     ScalingFunction}
     equations::Equations
     indicator::Indicator
     scaling::RealT
+    scaling_function::ScalingFunction
 end
 
-function ViscosityIndicator(equations::AbstractEquations, indicator; scaling)
-    return ViscosityIndicator{typeof(equations), typeof(indicator), typeof(scaling)}(equations,
-                                                                                     indicator,
-                                                                                     scaling)
-end
-
-@doc raw"""
-    ViscosityDucros(viscosity)
-
-Artificial viscosity obtained by multiplying another artificial `viscosity` (e.g.,
-[`ViscosityIndicator`](@ref)) at each node by the Ducros sensor
-```math
-\frac{(\nabla \cdot v)^2}{(\nabla \cdot v)^2 + |\nabla \times v|^2 + 10^{-10}},
-```
-where ``v`` is the velocity. The sensor is close to one in regions dominated by
-compression such as shocks and close to zero in regions dominated by vorticity.
-The velocity gradients are computed from the gradients used for the parabolic terms.
-
-- Ducros, Ferrand, Nicoud, Weber, Darracq, Gacherieu, Poinsot (1999)
-  Large-eddy simulation of the shock/turbulence interaction
-  [DOI: 10.1006/jcph.1999.6238](https://doi.org/10.1006/jcph.1999.6238)
-
-!!! warning "Experimental implementation"
-    This is an experimental feature and may change in future releases.
-"""
-struct ViscosityDucros{Viscosity}
-    viscosity::Viscosity
+function ViscosityIndicatorWithScaling(equations::AbstractEquations, indicator;
+                                       scaling, scaling_function = Returns(1))
+    return ViscosityIndicatorWithScaling{typeof(equations), typeof(indicator),
+                                         typeof(scaling), typeof(scaling_function)}(equations,
+                                                                                    indicator,
+                                                                                    scaling,
+                                                                                    scaling_function)
 end
 
 # The model variables of a diffusion model are stored as an array
@@ -177,10 +167,11 @@ end
 # `u_transformed` are the gradient variables of `equations_parabolic`, and `gradients`
 # are their gradients.
 function calc_viscosity!(viscosity_values, u, u_transformed, gradients, t,
-                         viscosity::ViscosityIndicator,
+                         viscosity::ViscosityIndicatorWithScaling,
                          mesh::Union{TreeMesh{2}, P4estMesh{2}},
                          equations_parabolic, dg::DGSEM, cache)
-    @unpack equations, indicator, scaling = viscosity
+    @unpack equations, indicator, scaling, scaling_function = viscosity
+    gradients_x, gradients_y = gradients
 
     alpha = indicator(u, mesh, equations, dg, cache)
 
@@ -194,41 +185,17 @@ function calc_viscosity!(viscosity_values, u, u_transformed, gradients, t,
         h = element_length(element, mesh, dg, cache)
         viscosity_element = alpha[element] * scaling * max_speed * h / polydeg(dg)
         for j in eachnode(dg), i in eachnode(dg)
-            viscosity_values[1, i, j, element] = viscosity_element
-        end
-    end
-
-    return nothing
-end
-
-function calc_viscosity!(viscosity_values, u, u_transformed, gradients, t,
-                         viscosity::ViscosityDucros,
-                         mesh::Union{TreeMesh{2}, P4estMesh{2}},
-                         equations_parabolic, dg::DGSEM, cache)
-    calc_viscosity!(viscosity_values, u, u_transformed, gradients, t,
-                    viscosity.viscosity, mesh, equations_parabolic, dg, cache)
-
-    gradients_x, gradients_y = gradients
-    # Regularization avoiding a division by zero in regions of constant velocity
-    regularization = convert(eltype(viscosity_values), 1.0e-10)
-
-    @threaded for element in eachelement(dg, cache)
-        for j in eachnode(dg), i in eachnode(dg)
             u_node = get_node_vars(u_transformed, equations_parabolic, dg,
                                    i, j, element)
             gradients_1_node = get_node_vars(gradients_x, equations_parabolic, dg,
                                              i, j, element)
             gradients_2_node = get_node_vars(gradients_y, equations_parabolic, dg,
                                              i, j, element)
-            dv1dx, dv2dx = convert_derivative_to_velocity(u_node, gradients_1_node,
-                                                          equations_parabolic)
-            dv1dy, dv2dy = convert_derivative_to_velocity(u_node, gradients_2_node,
-                                                          equations_parabolic)
-
-            divergence = dv1dx + dv2dy
-            vorticity = dv2dx - dv1dy
-            sensor = divergence^2 / (divergence^2 + vorticity^2 + regularization)
-            viscosity_values[1, i, j, element] *= sensor
+            viscosity_values[1, i, j, element] = viscosity_element *
+                                                 scaling_function(u_node,
+                                                                  (gradients_1_node,
+                                                                   gradients_2_node),
+                                                                  equations_parabolic)
         end
     end
 

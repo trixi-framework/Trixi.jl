@@ -1487,14 +1487,17 @@ end
     indicator = IndicatorHennemannGassner(equations, basis, alpha_max = 1.0,
                                           alpha_min = 0.001, alpha_smooth = false,
                                           variable = density_pressure)
-    viscosity = ViscosityIndicator(equations, indicator, scaling = 0.5)
+    viscosity = ViscosityIndicatorWithScaling(equations, indicator, scaling = 0.5)
+    viscosity_ducros = ViscosityIndicatorWithScaling(equations, indicator,
+                                                     scaling = 0.5,
+                                                     scaling_function = scaling_ducros)
 
     u = prim2cons(SVector(1.0, 0.1, -0.2, 2.0), equations)
     gradients = (SVector(0.1, -0.2, 0.3, 0.4), SVector(-0.3, 0.2, 0.1, -0.1))
 
     @testset "DiffusionModelLaplacian" begin
         model = @inferred DiffusionModelLaplacian(equations_laplace,
-                                                  ViscosityDucros(viscosity))
+                                                  viscosity_ducros)
         @test base_equations(model) === equations_laplace
         @test base_equations(equations_laplace) === equations_laplace
         @test nmodelvars(model) == 1
@@ -1572,6 +1575,21 @@ end
                                                                  equations_parabolic)) ≈
                   dv_reference
         end
+    end
+
+    @testset "scaling_ducros" begin
+        # Gradient variables are the conservative variables
+        equations_parabolic = LaplaceDiffusion2D(0.01, equations)
+        u_rest = prim2cons(SVector(1.0, 0.0, 0.0, 2.0), equations)
+        # Uniform compression `v = -x`, simple shear `v1 = y`, and constant velocity
+        compression = (SVector(0.0, -1.0, 0.0, 0.0), SVector(0.0, 0.0, -1.0, 0.0))
+        shear = (SVector(0.0, 0.0, 0.0, 0.0), SVector(0.0, 1.0, 0.0, 0.0))
+        constant = (SVector(0.0, 0.0, 0.0, 0.0), SVector(0.0, 0.0, 0.0, 0.0))
+        @test @inferred(scaling_ducros(u_rest, compression, equations_parabolic)) ≈ 1
+        @test scaling_ducros(u_rest, shear, equations_parabolic) == 0
+        @test scaling_ducros(u_rest, constant, equations_parabolic) == 0
+        @test viscosity.scaling_function(u_rest, shear, equations_parabolic) == 1
+        @test viscosity_ducros.scaling_function === scaling_ducros
     end
 
     @testset "unsupported discretizations" begin

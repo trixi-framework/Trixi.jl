@@ -10,7 +10,7 @@
                                Prandtl = equations_parabolic.Pr)
 
 Diffusion model adding the artificial kinematic viscosity ``\nu`` computed by
-`viscosity` (e.g., [`ViscosityIndicator`](@ref)) to the diffusion coefficients of the
+`viscosity` (e.g., [`ViscosityIndicatorWithScaling`](@ref)) to the diffusion coefficients of the
 compressible Navier-Stokes equations `equations_parabolic` (e.g.,
 [`CompressibleNavierStokesDiffusion2D`](@ref)). The dynamic viscosity ``\mu`` and the
 thermal conductivity ``\kappa`` are replaced by

@@ -100,7 +100,7 @@ end
 # `diffusivities(u, model_vars, equations::AbstractDiffusionModel)`.
 
 # Derivatives of the velocities computed from the derivatives `gradient` of the gradient
-# variables `u` in one coordinate direction. This is used by `ViscosityDucros`.
+# variables `u` in one coordinate direction. This is used by `scaling_ducros`.
 @inline function convert_derivative_to_velocity(u, gradient,
                                                 equations::CompressibleNavierStokesDiffusion2D)
     _, dv1, dv2, _ = convert_derivative_to_primitive(u, gradient, equations)
@@ -127,6 +127,38 @@ end
     v1 = -w2 / w4
     v2 = -w3 / w4
     return SVector(-(dw2 + v1 * dw4) / w4, -(dw3 + v2 * dw4) / w4)
+end
+
+@doc raw"""
+    scaling_ducros(u, gradients, equations_parabolic)
+
+Ducros sensor
+```math
+\frac{(\nabla \cdot v)^2}{(\nabla \cdot v)^2 + |\nabla \times v|^2 + 10^{-10}},
+```
+where ``v`` is the velocity, computed from the gradient variables `u` of
+`equations_parabolic` and the tuple `gradients` of their derivatives in each coordinate
+direction. The sensor is close to one in regions dominated by compression such as
+shocks and close to zero in regions dominated by vorticity. It can be passed as
+`scaling_function` to [`ViscosityIndicatorWithScaling`](@ref) and is currently only
+implemented in 2D.
+
+- Ducros, Ferrand, Nicoud, Weber, Darracq, Gacherieu, Poinsot (1999)
+  Large-eddy simulation of the shock/turbulence interaction
+  [DOI: 10.1006/jcph.1999.6238](https://doi.org/10.1006/jcph.1999.6238)
+
+!!! warning "Experimental implementation"
+    This is an experimental feature and may change in future releases.
+"""
+@inline function scaling_ducros(u, gradients::NTuple{2, Any}, equations_parabolic)
+    dv1dx, dv2dx = convert_derivative_to_velocity(u, gradients[1], equations_parabolic)
+    dv1dy, dv2dy = convert_derivative_to_velocity(u, gradients[2], equations_parabolic)
+
+    divergence = dv1dx + dv2dy
+    vorticity = dv2dx - dv1dy
+    # Regularization avoiding a division by zero in regions of constant velocity
+    regularization = convert(typeof(divergence), 1.0e-10)
+    return divergence^2 / (divergence^2 + vorticity^2 + regularization)
 end
 end # @muladd
 
