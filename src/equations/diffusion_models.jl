@@ -130,7 +130,8 @@ end
 end
 end # @muladd
 
-# Each diffusion model is implemented in its own file. The parts depending on the
-# solver are implemented in `solvers/dgsem_tree/diffusion_models.jl`.
+# Each diffusion model is implemented in its own file, including the computation of
+# its model variables. The parts of the solver shared by all diffusion models are
+# implemented in `solvers/dgsem_tree/diffusion_models.jl`.
 include("diffusion_model_laplacian.jl")
 include("diffusion_model_navier_stokes.jl")

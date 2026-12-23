@@ -154,34 +154,6 @@ function calc_model_vars!(cache, u, u_transformed, gradients, t, mesh,
     return nothing
 end
 
-# The model variable is the artificial viscosity
-function calc_model_vars!(model_vars, u, u_transformed, gradients, t,
-                          model::DiffusionModelLaplacian, mesh, dg, cache)
-    calc_viscosity!(model_vars, u, u_transformed, gradients, t, model.viscosity,
-                    mesh, base_equations(model), dg, cache)
-    return nothing
-end
-
-# The model variable is the artificial dynamic viscosity, i.e., the artificial
-# kinematic viscosity multiplied by the density
-function calc_model_vars!(model_vars, u, u_transformed, gradients, t,
-                          model::DiffusionModelNavierStokes,
-                          mesh::Union{TreeMesh{2}, P4estMesh{2}}, dg, cache)
-    equations_parabolic = base_equations(model)
-    calc_viscosity!(model_vars, u, u_transformed, gradients, t, model.viscosity,
-                    mesh, equations_parabolic, dg, cache)
-
-    equations = equations_parabolic.equations_hyperbolic
-    @threaded for element in eachelement(dg, cache)
-        for j in eachnode(dg), i in eachnode(dg)
-            u_node = get_node_vars(u, equations, dg, i, j, element)
-            model_vars[1, i, j, element] *= density(u_node, equations)
-        end
-    end
-
-    return nothing
-end
-
 # Length of an element used to scale artificial viscosities
 @inline function element_length(element, mesh::TreeMesh, dg, cache)
     # The elements are mapped from the reference element with side length 2

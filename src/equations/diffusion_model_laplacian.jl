@@ -52,4 +52,12 @@ end
     viscosity = model_vars[1]
     return viscosity + diffusivities(u, base_equations(equations))
 end
+
+# The model variable is the artificial viscosity
+function calc_model_vars!(model_vars, u, u_transformed, gradients, t,
+                          model::DiffusionModelLaplacian, mesh, dg, cache)
+    calc_viscosity!(model_vars, u, u_transformed, gradients, t, model.viscosity,
+                    mesh, base_equations(model), dg, cache)
+    return nothing
+end
 end # @muladd
