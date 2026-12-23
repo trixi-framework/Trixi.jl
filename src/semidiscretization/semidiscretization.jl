@@ -239,8 +239,10 @@ function semidiscretize(semi::AbstractSemidiscretization, tspan;
     u0_ode = compute_coefficients(first(tspan), semi) # Invoke initial condition
     rhs_semi! = default_rhs(semi)
 
-    if threaded_broadcast_array
-        u0_ode = ThreadedBroadcastArray(u0_ode)
+    # Broadcasting with GPU arrays is already parallel.
+    if threaded_broadcast_array && !(trixi_backend(u0_ode) isa KernelAbstractions.GPU)
+        u0_ode = ThreadedBroadcastArray(u0_ode;
+                                        parallelization_backend = _PARALLELIZATION_BACKEND)
     end
 
     # TODO: MPI, do we want to synchronize loading and print debug statements, e.g. using
