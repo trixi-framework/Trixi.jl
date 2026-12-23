@@ -236,65 +236,6 @@ end
     return nothing
 end
 
-# The model variable is the artificial viscosity
-function calc_model_vars!(model_vars, u, u_transformed, gradients, t,
-                          model::DiffusionModelLaplacian, mesh, dg, cache)
-    calc_viscosity!(model_vars, u, u_transformed, gradients, t, model.viscosity,
-                    mesh, base_equations(model), dg, cache)
-    return nothing
-end
-
-# The model variable is the artificial dynamic viscosity, i.e., the artificial
-# kinematic viscosity multiplied by the density
-function calc_model_vars!(model_vars, u, u_transformed, gradients, t,
-                          model::DiffusionModelNavierStokes, mesh, dg, cache)
-    equations_parabolic = base_equations(model)
-    calc_viscosity!(model_vars, u, u_transformed, gradients, t, model.viscosity,
-                    mesh, equations_parabolic, dg, cache)
-
-    equations = equations_parabolic.equations_hyperbolic
-    @threaded for element in eachelement(dg, cache)
-        for node in eachnodeindex(mesh, dg)
-            u_node = get_node_vars(u, equations, dg, Tuple(node)..., element)
-            model_vars[1, node, element] *= density(u_node, equations)
-        end
-    end
-
-    return nothing
-end
-
-# The model variable is the eddy viscosity `mu_t = rho (C_s Delta)^2 |S|`
-function calc_model_vars!(model_vars, u, u_transformed, gradients, t,
-                          model::DiffusionModelSmagorinsky, mesh, dg, cache)
-    equations_parabolic = base_equations(model)
-    equations = equations_parabolic.equations_hyperbolic
-
-    @threaded for element in eachelement(dg, cache)
-        # Filter width
-        delta = element_length(element, mesh, dg, cache) / nnodes(dg)
-        coefficient = (model.C_s * delta)^2
-
-        for node in eachnodeindex(mesh, dg)
-            u_node = get_node_vars(u_transformed, equations_parabolic, dg,
-                                   Tuple(node)..., element)
-            # Derivatives of the velocities in each coordinate direction
-            velocity_gradients = map(gradients) do gradients_direction
-                gradients_node = get_node_vars(gradients_direction,
-                                               equations_parabolic, dg,
-                                               Tuple(node)..., element)
-                return convert_derivative_to_velocity(u_node, gradients_node,
-                                                      equations_parabolic)
-            end
-            rho = density(get_node_vars(u, equations, dg, Tuple(node)..., element),
-                          equations)
-            model_vars[1, node, element] = rho * coefficient *
-                                           strain_rate_magnitude(velocity_gradients...)
-        end
-    end
-
-    return nothing
-end
-
 # Indices of all nodes of an element, independent of the number of dimensions
 @inline function eachnodeindex(mesh, dg)
     return CartesianIndices(ntuple(_ -> eachnode(dg), Val(ndims(mesh))))

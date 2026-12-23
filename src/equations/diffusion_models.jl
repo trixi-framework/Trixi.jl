@@ -108,27 +108,6 @@ end
     return SVector(dv1, dv2)
 end
 
-@inline function convert_derivative_to_velocity(u, gradient,
-                                                equations::CompressibleNavierStokesDiffusion3D)
-    _, dv1, dv2, dv3, _ = convert_derivative_to_primitive(u, gradient, equations)
-    return SVector(dv1, dv2, dv3)
-end
-
-# Magnitude `sqrt(2 S_ij S_ij)` of the strain rate tensor `S` computed from the
-# derivatives of the velocities in each coordinate direction
-@inline function strain_rate_magnitude(dvdx, dvdy)
-    S12 = 0.5f0 * (dvdy[1] + dvdx[2])
-    return sqrt(2 * (dvdx[1]^2 + dvdy[2]^2 + 2 * S12^2))
-end
-
-@inline function strain_rate_magnitude(dvdx, dvdy, dvdz)
-    S12 = 0.5f0 * (dvdy[1] + dvdx[2])
-    S13 = 0.5f0 * (dvdz[1] + dvdx[3])
-    S23 = 0.5f0 * (dvdz[2] + dvdy[3])
-    return sqrt(2 * (dvdx[1]^2 + dvdy[2]^2 + dvdz[3]^2 +
-                     2 * (S12^2 + S13^2 + S23^2)))
-end
-
 # Gradient variables are the conservative variables
 @inline function convert_derivative_to_velocity(u, gradient,
                                                 equations::LaplaceDiffusion2D{<:CompressibleEulerEquations2D})
@@ -152,8 +131,9 @@ end
 end
 end # @muladd
 
-# Each diffusion model is implemented in its own file. The parts depending on the
-# solver are implemented in `solvers/dgsem_tree/diffusion_models.jl`.
+# Each diffusion model is implemented in its own file, including the computation of
+# its model variables. The parts of the solver shared by all diffusion models are
+# implemented in `solvers/dgsem_tree/diffusion_models.jl`.
 include("diffusion_model_laplacian.jl")
 include("diffusion_model_navier_stokes.jl")
 include("diffusion_model_smagorinsky.jl")
