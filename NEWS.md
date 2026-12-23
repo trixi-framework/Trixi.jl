@@ -25,7 +25,7 @@ for human readability.
   diffusion models to `DGSEM` on serial `TreeMesh{3}` and `P4estMesh{3}` ([#3556]).
 - Added the experimental `DiffusionModelSum`, which adds the parabolic terms of several
   parabolic equations, e.g., to combine the compressible Navier-Stokes equations with
-  an artificial viscosity of Laplacian type ([#PRNUM]).
+  an artificial viscosity of Laplacian type ([#3557]).
 - Added `BoundaryConditionFarField` for ideal-gas compressible Euler equations.
   It reconstructs the far-field state from characteristic Riemann invariants ([#3525]).
 - Auxiliary variables are now also supported for `DGSEM` on (also statically refined)
