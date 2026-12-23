@@ -109,138 +109,6 @@ end
 @inline diffusivities(u, ::Tuple{}, equations::AbstractEquationsParabolic) = diffusivities(u,
                                                                                            equations)
 
-function check_diffusion_model(equations_parabolic, BaseEquations, name)
-    equations_base = base_equations(equations_parabolic)
-    if !(equations_base isa BaseEquations)
-        throw(ArgumentError("`$name` cannot modify the diffusion coefficients of " *
-                            "`$(nameof(typeof(equations_base)))`."))
-    end
-    if nauxvariables(equations_base) > 0
-        throw(ArgumentError("`$name` does not support auxiliary variables."))
-    end
-    return nothing
-end
-
-@doc raw"""
-    DiffusionModelLaplacian(equations_parabolic, viscosity)
-
-Diffusion model adding the artificial viscosity ``\nu`` computed by `viscosity` (e.g.,
-[`ViscosityIndicator`](@ref)) to the diffusivity ``\kappa`` of Laplacian diffusion terms
-`equations_parabolic` such as [`LaplaceDiffusion2D`](@ref) or
-[`LaplaceDiffusionEntropyVariables2D`](@ref), e.g.,
-```math
-\nabla \cdot ((\kappa + \nu) \nabla u).
-```
-The diffusivity ``\kappa`` of `equations_parabolic` may be zero.
-
-Since the same viscosity is applied to all variables, the artificial viscosity also
-adds a diffusive mass flux, which is in general not zero at wall boundaries.
-
-See [`AbstractDiffusionModel`](@ref) for the restrictions of the current implementation.
-
-!!! warning "Experimental implementation"
-    This is an experimental feature and may change in future releases.
-"""
-struct DiffusionModelLaplacian{NDIMS, NVARS, GradientVariables,
-                               EquationsParabolic <:
-                               AbstractEquationsParabolic{NDIMS, NVARS,
-                                                          GradientVariables},
-                               Viscosity} <:
-       AbstractDiffusionModel{NDIMS, NVARS, GradientVariables}
-    equations_parabolic::EquationsParabolic
-    viscosity::Viscosity
-
-    function DiffusionModelLaplacian(equations_parabolic::AbstractEquationsParabolic{NDIMS,
-                                                                                     NVARS,
-                                                                                     GradientVariables},
-                                     viscosity) where {NDIMS, NVARS, GradientVariables}
-        check_diffusion_model(equations_parabolic, AbstractLaplaceDiffusion,
-                              "DiffusionModelLaplacian")
-        return new{NDIMS, NVARS, GradientVariables, typeof(equations_parabolic),
-                   typeof(viscosity)}(equations_parabolic, viscosity)
-    end
-end
-
-# The model variable is the artificial viscosity
-@inline nmodelvars(::DiffusionModelLaplacian) = 1
-
-@inline function diffusivities(u, model_vars::Tuple,
-                               equations::DiffusionModelLaplacian)
-    viscosity = first(model_vars)[1]
-    return viscosity +
-           diffusivities(u, Base.tail(model_vars), inner_equations(equations))
-end
-
-@doc raw"""
-    DiffusionModelNavierStokes(equations_parabolic, viscosity;
-                               Prandtl = base_equations(equations_parabolic).Pr)
-
-Diffusion model adding the artificial kinematic viscosity ``\nu`` computed by
-`viscosity` (e.g., [`ViscosityIndicator`](@ref)) to the diffusion coefficients of the
-compressible Navier-Stokes equations `equations_parabolic` (e.g.,
-[`CompressibleNavierStokesDiffusion2D`](@ref)). The dynamic viscosity ``\mu`` and the
-thermal conductivity ``\kappa`` are replaced by
-```math
-\mu + \rho \nu, \qquad \kappa + \frac{c_p \rho \nu}{\mathrm{Pr}},
-```
-where ``c_p`` is the specific heat at constant pressure and ``\mathrm{Pr}`` is the
-Prandtl number `Prandtl` of the artificial viscosity.
-
-In contrast to [`DiffusionModelLaplacian`](@ref), there is no diffusive mass flux,
-i.e., the density is not regularized.
-
-See [`AbstractDiffusionModel`](@ref) for the restrictions of the current implementation.
-
-!!! warning "Experimental implementation"
-    This is an experimental feature and may change in future releases.
-"""
-struct DiffusionModelNavierStokes{NDIMS, NVARS, GradientVariables,
-                                  EquationsParabolic <:
-                                  AbstractEquationsParabolic{NDIMS, NVARS,
-                                                             GradientVariables},
-                                  Viscosity, RealT <: Real} <:
-       AbstractDiffusionModel{NDIMS, NVARS, GradientVariables}
-    equations_parabolic::EquationsParabolic
-    viscosity::Viscosity
-    Prandtl::RealT
-    kappa_over_mu::RealT # c_p / Prandtl, cf. `CompressibleNavierStokesDiffusion2D`
-
-    function DiffusionModelNavierStokes(equations_parabolic::AbstractEquationsParabolic{NDIMS,
-                                                                                        NVARS,
-                                                                                        GradientVariables},
-                                        viscosity;
-                                        Prandtl = nothing) where {NDIMS, NVARS,
-                                                                  GradientVariables}
-        check_diffusion_model(equations_parabolic,
-                              AbstractCompressibleNavierStokesDiffusion,
-                              "DiffusionModelNavierStokes")
-        # The thermal conductivity is computed as for the physical viscosity,
-        # see the constructor of `CompressibleNavierStokesDiffusion2D`
-        (; gamma, inv_gamma_minus_one, R, Pr) = base_equations(equations_parabolic)
-        if Prandtl === nothing
-            Prandtl = Pr
-        end
-        kappa_over_mu = gamma * inv_gamma_minus_one * R / Prandtl
-        Prandtl, kappa_over_mu = promote(Prandtl, kappa_over_mu)
-        return new{NDIMS, NVARS, GradientVariables, typeof(equations_parabolic),
-                   typeof(viscosity), typeof(Prandtl)}(equations_parabolic, viscosity,
-                                                       Prandtl, kappa_over_mu)
-    end
-end
-
-# The model variable is the artificial dynamic viscosity `rho * nu`. It is stored
-# instead of the kinematic viscosity `nu` since the density is not directly available
-# from the gradient variables passed to the parabolic flux.
-@inline nmodelvars(::DiffusionModelNavierStokes) = 1
-
-@inline function diffusivities(u, model_vars::Tuple,
-                               equations::DiffusionModelNavierStokes)
-    mu = first(model_vars)[1]
-    kappa = equations.kappa_over_mu * mu
-    return SVector(mu, kappa) +
-           diffusivities(u, Base.tail(model_vars), inner_equations(equations))
-end
-
 # Derivatives of the velocities computed from the derivatives `gradient` of the gradient
 # variables `u` in one coordinate direction. This is used by `ViscosityDucros`.
 @inline function convert_derivative_to_velocity(u, gradient,
@@ -271,3 +139,8 @@ end
     return SVector(-(dw2 + v1 * dw4) / w4, -(dw3 + v2 * dw4) / w4)
 end
 end # @muladd
+
+# Each diffusion model is implemented in its own file. The parts depending on the
+# solver are implemented in `solvers/dgsem_tree/diffusion_models.jl`.
+include("diffusion_model_laplacian.jl")
+include("diffusion_model_navier_stokes.jl")
