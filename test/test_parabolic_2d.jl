@@ -2720,14 +2720,15 @@ end
                                  "elixir_euler_blast_wave_diffusion_model.jl"),
                         equations_laplace=LaplaceDiffusion2D(0.0,
                                                              CompressibleEulerEquations2D(1.4)),
-                        viscosity=ViscosityDucros(ViscosityIndicator(CompressibleEulerEquations2D(1.4),
-                                                                     IndicatorHennemannGassner(CompressibleEulerEquations2D(1.4),
-                                                                                               LobattoLegendreBasis(3),
-                                                                                               alpha_max = 1.0,
-                                                                                               alpha_min = 0.001,
-                                                                                               alpha_smooth = false,
-                                                                                               variable = density_pressure),
-                                                                     scaling = 0.5)),
+                        viscosity=ViscosityIndicatorWithScaling(CompressibleEulerEquations2D(1.4),
+                                                                IndicatorHennemannGassner(CompressibleEulerEquations2D(1.4),
+                                                                                          LobattoLegendreBasis(3),
+                                                                                          alpha_max = 1.0,
+                                                                                          alpha_min = 0.001,
+                                                                                          alpha_smooth = false,
+                                                                                          variable = density_pressure),
+                                                                scaling = 0.5,
+                                                                scaling_function = scaling_ducros),
                         # A short time span is used since round-off errors grow quickly
                         # in this setup, e.g., to 3e-5 at `t = 0.2`.
                         tspan=(0.0, 0.05),
@@ -2785,7 +2786,10 @@ end
                                           alpha_smooth = false,
                                           variable = density_pressure)
     # The artificial viscosities vanish for `scaling = 0.0`
-    viscosity = ViscosityIndicator(equations, indicator, scaling = 0.0)
+    viscosity = ViscosityIndicatorWithScaling(equations, indicator, scaling = 0.0)
+    viscosity_ducros = ViscosityIndicatorWithScaling(equations, indicator,
+                                                     scaling = 0.0,
+                                                     scaling_function = scaling_ducros)
     boundary_conditions = (boundary_condition_periodic, boundary_condition_periodic)
 
     function rhs_parabolic(mesh, equations_parabolic)
@@ -2806,7 +2810,7 @@ end
     for mesh in meshes
         let equations_parabolic = LaplaceDiffusionEntropyVariables2D(0.01, equations)
             du_reference = rhs_parabolic(mesh, equations_parabolic)
-            for viscosity_ in (viscosity, ViscosityDucros(viscosity))
+            for viscosity_ in (viscosity, viscosity_ducros)
                 model = DiffusionModelLaplacian(equations_parabolic, viscosity_)
                 @test rhs_parabolic(mesh, model) ≈ du_reference
             end
@@ -2820,7 +2824,7 @@ end
                                                                       gradient_variables)
             du_reference = rhs_parabolic(mesh, equations_parabolic)
             model = DiffusionModelNavierStokes(equations_parabolic,
-                                               ViscosityDucros(viscosity))
+                                               viscosity_ducros)
             @test rhs_parabolic(mesh, model) ≈ du_reference
         end
     end
@@ -2901,8 +2905,9 @@ end
                                           alpha_max = 1.0, alpha_min = 0.001,
                                           alpha_smooth = false,
                                           variable = density_pressure)
-    viscosity = ViscosityDucros(ViscosityIndicator(equations_euler, indicator,
-                                                   scaling = 0.5))
+    viscosity = ViscosityIndicatorWithScaling(equations_euler, indicator,
+                                              scaling = 0.5,
+                                              scaling_function = scaling_ducros)
     model = DiffusionModelSum(DiffusionModelSmagorinsky(equations_navier_stokes),
                               DiffusionModelLaplacian(LaplaceDiffusionEntropyVariables2D(0.0,
                                                                                          equations_euler),
@@ -2940,7 +2945,10 @@ end
                                           alpha_smooth = false,
                                           variable = density_pressure)
     # The artificial viscosities vanish for `scaling = 0.0`
-    viscosity = ViscosityIndicator(equations, indicator, scaling = 0.0)
+    viscosity = ViscosityIndicatorWithScaling(equations, indicator, scaling = 0.0)
+    viscosity_ducros = ViscosityIndicatorWithScaling(equations, indicator,
+                                                     scaling = 0.0,
+                                                     scaling_function = scaling_ducros)
     boundary_conditions = (boundary_condition_periodic, boundary_condition_periodic)
 
     function rhs_parabolic(mesh, equations_parabolic)
@@ -2984,7 +2992,7 @@ end
 
         # Members wrapped by diffusion models without artificial viscosity
         model = DiffusionModelSum(DiffusionModelNavierStokes(equations_navier_stokes,
-                                                             ViscosityDucros(viscosity)),
+                                                             viscosity_ducros),
                                   equations_laplace(0.02),
                                   DiffusionModelLaplacian(equations_laplace(0.01),
                                                           viscosity))

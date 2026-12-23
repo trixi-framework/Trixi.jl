@@ -1487,14 +1487,17 @@ end
     indicator = IndicatorHennemannGassner(equations, basis, alpha_max = 1.0,
                                           alpha_min = 0.001, alpha_smooth = false,
                                           variable = density_pressure)
-    viscosity = ViscosityIndicator(equations, indicator, scaling = 0.5)
+    viscosity = ViscosityIndicatorWithScaling(equations, indicator, scaling = 0.5)
+    viscosity_ducros = ViscosityIndicatorWithScaling(equations, indicator,
+                                                     scaling = 0.5,
+                                                     scaling_function = scaling_ducros)
 
     u = prim2cons(SVector(1.0, 0.1, -0.2, 2.0), equations)
     gradients = (SVector(0.1, -0.2, 0.3, 0.4), SVector(-0.3, 0.2, 0.1, -0.1))
 
     @testset "DiffusionModelLaplacian" begin
         model = @inferred DiffusionModelLaplacian(equations_laplace,
-                                                  ViscosityDucros(viscosity))
+                                                  viscosity_ducros)
         @test base_equations(model) === equations_laplace
         @test base_equations(equations_laplace) === equations_laplace
         @test nmodelvars(model) == 1
@@ -1558,11 +1561,37 @@ end
         @test base_equations(model) === equations_navier_stokes
         @test nmodelvars(model) == 1
 
-        # The eddy viscosity and the eddy conductivity are added
+        # The eddy viscosity `rho (C_s Delta)^2 |S|` and the eddy conductivity are
+        # added. The model variable is the filter width `Delta`.
         u_transformed = Trixi.cons2prim_temperature(u, equations_navier_stokes)
         mu, kappa = diffusivities(u_transformed, equations_navier_stokes)
-        @test @inferred(diffusivities(u_transformed, SVector(0.2), model)) ≈
-              SVector(mu + 0.2, kappa + 0.2 * 3.5 / 0.9)
+        filter_width = 0.3
+        model_vars = SVector(filter_width)
+        # The density is 1 and the derivatives of the velocities are the second and
+        # third components of the derivatives of the primitive variables
+        mu_t = (0.17 * filter_width)^2 *
+               Trixi.strain_rate_magnitude(gradients[1][2:3], gradients[2][2:3])
+        @test mu_t > 0
+        @test @inferred(diffusivities(u_transformed, gradients, model_vars, model)) ≈
+              SVector(mu + mu_t, kappa + mu_t * 3.5 / 0.9)
+        for orientation in 1:2
+            @test @inferred(flux(u_transformed, gradients, model_vars, orientation,
+                                 model)) ≈
+                  flux(u_transformed, gradients, orientation,
+                       SVector(mu + mu_t, kappa + mu_t * 3.5 / 0.9),
+                       equations_navier_stokes)
+        end
+
+        # The density is also computed from entropy variables
+        equations_entropy = CompressibleNavierStokesDiffusion2D(equations;
+                                                                mu = 0.01,
+                                                                Prandtl = 0.72,
+                                                                gradient_variables = GradientVariablesEntropy())
+        @test Trixi.convert_transformed_to_density(u_transformed,
+                                                   equations_navier_stokes) == u[1]
+        @test @inferred(Trixi.convert_transformed_to_density(cons2entropy(u,
+                                                                          equations),
+                                                             equations_entropy)) ≈ u[1]
 
         @test_throws MethodError DiffusionModelSmagorinsky(equations_laplace)
 
@@ -1634,6 +1663,21 @@ end
                                                                  equations_parabolic)) ≈
                   dv_reference
         end
+    end
+
+    @testset "scaling_ducros" begin
+        # Gradient variables are the conservative variables
+        equations_parabolic = LaplaceDiffusion2D(0.01, equations)
+        u_rest = prim2cons(SVector(1.0, 0.0, 0.0, 2.0), equations)
+        # Uniform compression `v = -x`, simple shear `v1 = y`, and constant velocity
+        compression = (SVector(0.0, -1.0, 0.0, 0.0), SVector(0.0, 0.0, -1.0, 0.0))
+        shear = (SVector(0.0, 0.0, 0.0, 0.0), SVector(0.0, 1.0, 0.0, 0.0))
+        constant = (SVector(0.0, 0.0, 0.0, 0.0), SVector(0.0, 0.0, 0.0, 0.0))
+        @test @inferred(scaling_ducros(u_rest, compression, equations_parabolic)) ≈ 1
+        @test scaling_ducros(u_rest, shear, equations_parabolic) == 0
+        @test scaling_ducros(u_rest, constant, equations_parabolic) == 0
+        @test viscosity.scaling_function(u_rest, shear, equations_parabolic) == 1
+        @test viscosity_ducros.scaling_function === scaling_ducros
     end
 
     @testset "unsupported discretizations" begin
