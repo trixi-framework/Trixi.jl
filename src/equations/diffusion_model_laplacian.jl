@@ -48,16 +48,50 @@ end
 # The model variable is the artificial viscosity
 @inline nmodelvars(::DiffusionModelLaplacian) = 1
 
-@inline function diffusivities(u, model_vars, equations::DiffusionModelLaplacian)
+@inline function flux(u, gradients, model_vars, orientation::Integer,
+                      equations::DiffusionModelLaplacian)
+    equations_parabolic = base_equations(equations)
     viscosity = model_vars[1]
-    return viscosity + diffusivities(u, base_equations(equations))
+    return flux(u, gradients, orientation,
+                viscosity + diffusivities(u, equations_parabolic), equations_parabolic)
 end
 
-# The model variable is the artificial viscosity
+# Compute the artificial viscosity of `model.viscosity` at all nodes, see
+# `ViscosityIndicatorWithScaling`. Here, `u` are the conservative variables,
+# `u_transformed` are the gradient variables of the wrapped equations, and `gradients`
+# are their gradients.
 function calc_model_vars!(model_vars, u, u_transformed, gradients, t,
-                          model::DiffusionModelLaplacian, mesh, dg, cache)
-    calc_viscosity!(model_vars, u, u_transformed, gradients, t, model.viscosity,
-                    mesh, base_equations(model), dg, cache)
+                          model::DiffusionModelLaplacian,
+                          mesh, dg, cache)
+    @unpack equations, indicator, viscosity_scaling, scaling_function = model.viscosity
+    equations_parabolic = base_equations(model)
+
+    alpha = indicator(u, mesh, equations, dg, cache)
+
+    @threaded for element in eachelement(dg, cache)
+        max_speed = zero(eltype(u))
+        for node in eachnodeindex(mesh, dg)
+            u_node = get_node_vars(u, equations, dg, Tuple(node)..., element)
+            max_speed = max(max_speed, maximum(max_abs_speeds(u_node, equations)))
+        end
+
+        h = element_length(element, mesh, dg, cache)
+        viscosity_element = alpha[element] * viscosity_scaling * max_speed * h /
+                            polydeg(dg)
+        for node in eachnodeindex(mesh, dg)
+            u_transformed_node = get_node_vars(u_transformed, equations_parabolic, dg,
+                                               Tuple(node)..., element)
+            gradients_node = map(gradients) do gradients_direction
+                return get_node_vars(gradients_direction, equations_parabolic, dg,
+                                     Tuple(node)..., element)
+            end
+            viscosity = viscosity_element *
+                        scaling_function(u_transformed_node, gradients_node,
+                                         equations_parabolic)
+            model_vars[1, node, element] = viscosity
+        end
+    end
+
     return nothing
 end
 end # @muladd

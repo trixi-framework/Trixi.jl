@@ -38,7 +38,7 @@ indicator = IndicatorHennemannGassner(equations, basis,
                                       alpha_smooth = false,
                                       variable = density_pressure)
 # The artificial viscosity is only active in regions dominated by compression
-viscosity = ViscosityIndicatorWithScaling(equations, indicator, scaling = 0.5,
+viscosity = ViscosityIndicatorWithScaling(equations, indicator, viscosity_scaling = 0.5,
                                           scaling_function = scaling_ducros)
 # The artificial viscosity is added to the dynamic viscosity and the thermal
 # conductivity of the Navier-Stokes equations

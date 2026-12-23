@@ -1652,7 +1652,7 @@ end
                                                                                                                                alpha_min = 0.001,
                                                                                                                                alpha_smooth = false,
                                                                                                                                variable = density_pressure),
-                                                                                                     scaling = 0.5)),
+                                                                                                     viscosity_scaling = 0.5)),
                         initial_refinement_level=2, tspan=(0.0, 0.25),
                         l2=[
                             0.00024173250389643525,

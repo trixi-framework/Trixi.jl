@@ -2727,7 +2727,7 @@ end
                                                                                           alpha_min = 0.001,
                                                                                           alpha_smooth = false,
                                                                                           variable = density_pressure),
-                                                                scaling = 0.5,
+                                                                viscosity_scaling = 0.5,
                                                                 scaling_function = scaling_ducros),
                         # A short time span is used since round-off errors grow quickly
                         # in this setup, e.g., to 3e-5 at `t = 0.2`.
@@ -2785,10 +2785,10 @@ end
                                           alpha_max = 1.0, alpha_min = 0.001,
                                           alpha_smooth = false,
                                           variable = density_pressure)
-    # The artificial viscosities vanish for `scaling = 0.0`
-    viscosity = ViscosityIndicatorWithScaling(equations, indicator, scaling = 0.0)
+    # The artificial viscosities vanish for `viscosity_scaling = 0.0`
+    viscosity = ViscosityIndicatorWithScaling(equations, indicator, viscosity_scaling = 0.0)
     viscosity_ducros = ViscosityIndicatorWithScaling(equations, indicator,
-                                                     scaling = 0.0,
+                                                     viscosity_scaling = 0.0,
                                                      scaling_function = scaling_ducros)
     boundary_conditions = (boundary_condition_periodic, boundary_condition_periodic)
 

@@ -1487,9 +1487,9 @@ end
     indicator = IndicatorHennemannGassner(equations, basis, alpha_max = 1.0,
                                           alpha_min = 0.001, alpha_smooth = false,
                                           variable = density_pressure)
-    viscosity = ViscosityIndicatorWithScaling(equations, indicator, scaling = 0.5)
+    viscosity = ViscosityIndicatorWithScaling(equations, indicator, viscosity_scaling = 0.5)
     viscosity_ducros = ViscosityIndicatorWithScaling(equations, indicator,
-                                                     scaling = 0.5,
+                                                     viscosity_scaling = 0.5,
                                                      scaling_function = scaling_ducros)
 
     u = prim2cons(SVector(1.0, 0.1, -0.2, 2.0), equations)
@@ -1512,7 +1512,6 @@ end
         # The model variable is added to the diffusivity
         w = cons2entropy(u, equations)
         model_vars = SVector(0.23)
-        @test @inferred(diffusivities(w, model_vars, model)) ≈ 0.01 + 0.23
         for orientation in 1:2
             @test @inferred(flux(w, gradients, model_vars, orientation, model)) ≈
                   flux(w, gradients, orientation, 0.24, equations_laplace)
@@ -1539,8 +1538,6 @@ end
         u_transformed = Trixi.cons2prim_temperature(u, equations_navier_stokes)
         mu, kappa = diffusivities(u_transformed, equations_navier_stokes)
         model_vars = SVector(0.2)
-        @test @inferred(diffusivities(u_transformed, model_vars, model)) ≈
-              SVector(mu + 0.2, kappa + 0.2 * 3.5 / 0.9)
         for orientation in 1:2
             @test @inferred(flux(u_transformed, gradients, model_vars, orientation,
                                  model)) ≈
@@ -1572,8 +1569,6 @@ end
         mu_t = (0.17 * filter_width)^2 *
                Trixi.strain_rate_magnitude(gradients[1][2:3], gradients[2][2:3])
         @test mu_t > 0
-        @test @inferred(diffusivities(u_transformed, gradients, model_vars, model)) ≈
-              SVector(mu + mu_t, kappa + mu_t * 3.5 / 0.9)
         for orientation in 1:2
             @test @inferred(flux(u_transformed, gradients, model_vars, orientation,
                                  model)) ≈
