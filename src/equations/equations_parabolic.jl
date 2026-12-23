@@ -40,3 +40,5 @@ include("linear_diffusion_equation.jl")
 include("compressible_navier_stokes.jl")
 
 include("visco_resistive_mhd_2d.jl")
+
+include("diffusion_models.jl")

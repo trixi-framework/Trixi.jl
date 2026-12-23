@@ -112,6 +112,10 @@ function SemidiscretizationHyperbolicParabolic(mesh, equations::Tuple,
 
     cache = create_cache_hyperbolic(mesh, equations, solver, RealT, uEltype)
     cache = (; cache..., create_cache_aux(mesh, equations, solver, cache, aux_field)...)
+    # Variables of diffusion models, which are not created for other parabolic equations
+    cache = (; cache...,
+             create_cache_diffusion_model(mesh, equations_parabolic, solver, cache,
+                                          uEltype)...)
 
     _boundary_conditions = digest_boundary_conditions(boundary_conditions,
                                                       mesh, solver, cache)
