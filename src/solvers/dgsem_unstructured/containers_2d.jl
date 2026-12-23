@@ -65,13 +65,50 @@ function Base.eltype(elements::UnstructuredElementContainer2D)
     return eltype(elements.surface_flux_values)
 end
 
-@inline function get_surface_normal(vec, indices...)
+# Check whether the arrays in `elements` have the axes we assume it must have in the inner loops
+# of Trixi.jl.
+function check_axes(elements::UnstructuredElementContainer2D, equations,
+                    solver::DG, cache)
+    check_axes(elements.node_coordinates,
+               (Base.OneTo(2),
+                eachnode(solver), eachnode(solver),
+                eachelement(solver, cache)))
+    check_axes(elements.jacobian_matrix,
+               (Base.OneTo(2), Base.OneTo(2),
+                eachnode(solver), eachnode(solver),
+                eachelement(solver, cache)))
+    check_axes(elements.inverse_jacobian,
+               (eachnode(solver), eachnode(solver),
+                eachelement(solver, cache)))
+    check_axes(elements.contravariant_vectors,
+               (Base.OneTo(2), Base.OneTo(2),
+                eachnode(solver), eachnode(solver),
+                eachelement(solver, cache)))
+    check_axes(elements.normal_directions,
+               (Base.OneTo(2),
+                eachnode(solver),
+                Base.OneTo(4),
+                eachelement(solver, cache)))
+    check_axes(elements.surface_flux_values,
+               (eachvariable(equations),
+                eachnode(solver),
+                Base.OneTo(4),
+                eachelement(solver, cache)))
+    return nothing
+end
+
+Base.@propagate_inbounds function get_surface_normal(vec, indices...)
+    # Explicit bounds check, which can be removed by calling this function with `@inbounds`
+    @boundscheck checkbounds(vec, 1:2, indices...)
+    # Assume inbounds access now
     # way to extract the normal vector at the surfaces without allocating
-    surface_vector = SVector(ntuple(j -> vec[j, indices...], 2))
+    surface_vector = SVector(ntuple(@inline(j->@inbounds vec[j, indices...]), 2))
     return surface_vector
 end
 
-function init_elements(mesh::UnstructuredMesh2D, equations, basis, RealT, uEltype)
+# Create element container and initialize element data
+function init_elements(mesh::UnstructuredMesh2D{RealT}, equations, basis,
+                       ::Type{uEltype}) where {RealT <: Real, uEltype <: Real}
     elements = UnstructuredElementContainer2D{RealT, uEltype}(mesh.n_elements,
                                                               nvariables(equations),
                                                               nnodes(basis))
@@ -148,6 +185,22 @@ end
 end
 @inline nnodes(interfaces::UnstructuredInterfaceContainer2D) = size(interfaces.u, 3)
 
+# Check whether the arrays in `interfaces` have the axes we assume it must have in the inner loops
+# of Trixi.jl.
+function check_axes(interfaces::UnstructuredInterfaceContainer2D, equations,
+                    solver::DG, cache)
+    check_axes(interfaces.u,
+               (Base.OneTo(2), eachvariable(equations),
+                eachnode(solver),
+                eachinterface(solver, cache)))
+    check_axes(interfaces.start_index, (eachinterface(solver, cache),))
+    check_axes(interfaces.index_increment, (eachinterface(solver, cache),))
+    check_axes(interfaces.element_ids, (Base.OneTo(2), eachinterface(solver, cache)))
+    check_axes(interfaces.element_side_ids,
+               (Base.OneTo(2), eachinterface(solver, cache)))
+    return nothing
+end
+
 function init_interfaces(mesh::UnstructuredMesh2D,
                          elements::UnstructuredElementContainer2D)
     interfaces = UnstructuredInterfaceContainer2D{eltype(elements)}(mesh.n_interfaces,
@@ -201,55 +254,89 @@ function init_interfaces!(interfaces, edge_information, boundary_names, n_elemen
     n_surfaces = size(edge_information, 2)
     # for now this set a fully periodic domain
     #   TODO: possibly adjust to be able to set periodic in only the x or y direction
+    n_interfaces_required = count(1:n_surfaces) do j
+        boundary_name = boundary_names[edge_information[5, j], edge_information[3, j]]
+        return edge_information[4, j] > 0 || boundary_name in (:Top, :Right)
+    end
+    if n_interfaces_required != ninterfaces(interfaces)
+        throw(ArgumentError("a periodic `UnstructuredMesh2D` requires as many :Top as " *
+                            ":Bottom and as many :Right as :Left boundary surfaces"))
+    end
+
+    intr_count = 1
     for j in 1:n_surfaces
         if edge_information[4, j] > 0
             # get the primary/secondary element information and coupling for an interior interface
-            interfaces.element_ids[1, j] = edge_information[3, j]      # primary element id
-            interfaces.element_ids[2, j] = edge_information[4, j]      # secondary element id
-            interfaces.element_side_ids[1, j] = edge_information[5, j]      # primary side id
-            interfaces.element_side_ids[2, j] = abs(edge_information[6, j]) # secondary side id
+            interfaces.element_ids[1, intr_count] = edge_information[3, j]      # primary element id
+            interfaces.element_ids[2, intr_count] = edge_information[4, j]      # secondary element id
+            interfaces.element_side_ids[1, intr_count] = edge_information[5, j]      # primary side id
+            interfaces.element_side_ids[2, intr_count] = abs(edge_information[6, j]) # secondary side id
             # default the start and increment indexing
-            interfaces.start_index[j] = 1
-            interfaces.index_increment[j] = 1
+            interfaces.start_index[intr_count] = 1
+            interfaces.index_increment[intr_count] = 1
             if edge_information[6, j] < 0
                 # coordinate system in the secondary element is "flipped" compared to the primary element.
                 # Adjust the start and increment indexes such that the secondary element coordinate system
                 # can match the primary neighbour when surface coupling is computed
-                interfaces.start_index[j] = n_nodes
-                interfaces.index_increment[j] = -1
+                interfaces.start_index[intr_count] = n_nodes
+                interfaces.index_increment[intr_count] = -1
             end
+            intr_count += 1
         else
             # way to set periodic BCs where we are assuming to have a structured mesh with internal curves
             primary_side = edge_information[5, j]
             primary_element = edge_information[3, j]
             # Note: This is a way to get the neighbour element number and local side from a square
-            #       structured mesh where the element local surface numbering is right-handed
-            if boundary_names[primary_side, primary_element] === :Bottom
-                secondary_element = primary_element +
-                                    (n_elements - convert(Int, sqrt(n_elements)))
-                secondary_side = 3
-            elseif boundary_names[primary_side, primary_element] === :Top
+            #       structured mesh where the element local surface numbering is right-handed.
+            # Each periodic connection pairs a :Top with a :Bottom or a :Right with a :Left
+            # surface. Only the :Top and :Right surfaces create an interface; the matching
+            # :Bottom and :Left surfaces are the secondary sides of these interfaces.
+            # Creating an interface for both surfaces of a pair would let two interfaces
+            # write the surface fluxes of the same element sides, which is a race
+            # condition with multiple threads.
+            boundary_name = boundary_names[primary_side, primary_element]
+            if boundary_name === :Top
                 secondary_element = primary_element -
                                     (n_elements - convert(Int, sqrt(n_elements)))
                 secondary_side = 1
-            elseif boundary_names[primary_side, primary_element] === :Left
-                secondary_element = primary_element +
-                                    (convert(Int, sqrt(n_elements)) - 1)
-                secondary_side = 2
-            elseif boundary_names[primary_side, primary_element] === :Right
+            elseif boundary_name === :Right
                 secondary_element = primary_element -
                                     (convert(Int, sqrt(n_elements)) - 1)
                 secondary_side = 4
+            elseif boundary_name === :Bottom || boundary_name === :Left
+                continue
+            else
+                throw(ArgumentError("a periodic `UnstructuredMesh2D` requires the " *
+                                    "boundary names :Bottom, :Top, :Left, and :Right, " *
+                                    "but got :$boundary_name"))
             end
-            interfaces.element_ids[1, j] = primary_element
-            interfaces.element_ids[2, j] = secondary_element
-            interfaces.element_side_ids[1, j] = primary_side
-            interfaces.element_side_ids[2, j] = secondary_side
+            interfaces.element_ids[1, intr_count] = primary_element
+            interfaces.element_ids[2, intr_count] = secondary_element
+            interfaces.element_side_ids[1, intr_count] = primary_side
+            interfaces.element_side_ids[2, intr_count] = secondary_side
             # set the start and increment indexing
             #  Note! We assume that the periodic mesh has no flipped element coordinate systems
-            interfaces.start_index[j] = 1
-            interfaces.index_increment[j] = 1
+            interfaces.start_index[intr_count] = 1
+            interfaces.index_increment[intr_count] = 1
+            intr_count += 1
         end
+    end
+
+    # Every element side must belong to exactly one interface. Otherwise, the periodic
+    # boundary surfaces do not form matching pairs.
+    n_interfaces_per_side = zeros(Int, 4, n_elements)
+    for interface in 1:ninterfaces(interfaces), k in 1:2
+        side = interfaces.element_side_ids[k, interface]
+        element = interfaces.element_ids[k, interface]
+        if checkbounds(Bool, n_interfaces_per_side, side, element)
+            n_interfaces_per_side[side, element] += 1
+        end
+    end
+    if !all(isone, n_interfaces_per_side)
+        throw(ArgumentError("a periodic `UnstructuredMesh2D` requires that each :Top " *
+                            "surface matches exactly one :Bottom surface and each " *
+                            ":Right surface matches exactly one :Left surface of a " *
+                            "square structured mesh"))
     end
 
     return nothing
@@ -288,6 +375,24 @@ end
 
 @inline function nboundaries(boundaries::UnstructuredBoundaryContainer2D)
     return length(boundaries.name)
+end
+
+# Check whether the arrays in `boundaries` have the axes we assume it must have in the inner loops
+# of Trixi.jl.
+function check_axes(boundaries::UnstructuredBoundaryContainer2D, equations,
+                    solver::DG, cache)
+    check_axes(boundaries.u,
+               (eachvariable(equations),
+                eachnode(solver),
+                eachboundary(solver, cache)))
+    check_axes(boundaries.element_id, (eachboundary(solver, cache),))
+    check_axes(boundaries.element_side_id, (eachboundary(solver, cache),))
+    check_axes(boundaries.node_coordinates,
+               (Base.OneTo(2),
+                eachnode(solver),
+                eachboundary(solver, cache)))
+    check_axes(boundaries.name, (eachboundary(solver, cache),))
+    return nothing
 end
 
 function init_boundaries(mesh::UnstructuredMesh2D,
@@ -340,4 +445,7 @@ function init_boundaries!(boundaries::UnstructuredBoundaryContainer2D, edge_info
 
     return nothing
 end
+
+# Currently only used for debugging/providing info in error/warning messages
+@inline get_boundary_element(boundaries::UnstructuredBoundaryContainer2D, boundary_index) = boundaries.element_id[boundary_index]
 end # @muladd

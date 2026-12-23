@@ -5,14 +5,15 @@
 @muladd begin
 #! format: noindent
 
-function create_cache(mesh::DGMultiMesh, equations,
-                      dg::DGMulti{NDIMS, ElemType, <:Polynomial,
-                                  <:SurfaceIntegralWeakForm,
-                                  <:VolumeIntegralAdaptive{<:IndicatorEntropyChange,
-                                                           <:VolumeIntegralWeakForm,
-                                                           <:VolumeIntegralFluxDifferencing}},
-                      RealT, uEltype) where {NDIMS, ElemType}
-    # Construct temporary solvers for each sub-integral to reuse the `create_cache` functions
+function create_cache_hyperbolic(mesh::DGMultiMesh, equations,
+                                 dg::DGMulti{NDIMS, ElemType, <:Polynomial,
+                                             <:SurfaceIntegralWeakForm,
+                                             <:VolumeIntegralAdaptive{<:IndicatorEntropyChange,
+                                                                      <:VolumeIntegralWeakForm,
+                                                                      <:VolumeIntegralFluxDifferencing}},
+                                 RealT, uEltype) where {NDIMS, ElemType}
+    # Construct temporary solvers for each sub-integral
+    # to reuse the `create_cache_hyperbolic` functions
 
     # `VolumeIntegralAdaptive` for `DGMulti` currently limited to Weak Form & Flux Differencing combi
     dg_WF = DG(dg.basis, dg.mortar, dg.surface_integral,
@@ -20,15 +21,15 @@ function create_cache(mesh::DGMultiMesh, equations,
     dg_FD = DG(dg.basis, dg.mortar, dg.surface_integral,
                dg.volume_integral.volume_integral_stabilized)
 
-    cache_WF = create_cache(mesh, equations, dg_WF, RealT, uEltype)
-    cache_FD = create_cache(mesh, equations, dg_FD, RealT, uEltype)
+    cache_WF = create_cache_hyperbolic(mesh, equations, dg_WF, RealT, uEltype)
+    cache_FD = create_cache_hyperbolic(mesh, equations, dg_FD, RealT, uEltype)
 
     # Set up structures required for `IndicatorEntropyChange`
     rd = dg.basis
     nvars = nvariables(equations)
 
     # Required for entropy change computation (`entropy_change_reference_element`)
-    du_values = similar(cache_FD.u_values)
+    du_values = similar(cache_FD.solution_container.u_values)
 
     # Thread-local buffer for face interpolation, which is required
     # for computation of entropy potential at interpolated face nodes
@@ -54,7 +55,7 @@ function calc_volume_integral!(du, u, mesh::DGMultiMesh,
     @unpack maximum_entropy_increase = volume_integral.indicator
 
     # For weak form integral
-    @unpack u_values = cache
+    @unpack u_values = cache.solution_container
 
     # For entropy production computation
     rd = dg.basis
@@ -90,7 +91,7 @@ function calc_volume_integral!(du, u, mesh::DGMultiMesh,
             # before any surface terms are added.
             fill!(du_local, zero(eltype(du_local)))
 
-            # Recompute using stabilized volume integral. Note that the calculation of this volume integral requires the calculation of the entropy projection, which is done in `rhs!` specialized on the `DGMultiFluxDiff` solver type. 
+            # Recompute using stabilized volume integral. Note that the calculation of this volume integral requires the calculation of the entropy projection, which is done in `rhs_hyperbolic!` specialized on the `DGMultiFluxDiff` solver type.
             volume_integral_kernel!(du, u, e, mesh,
                                     have_nonconservative_terms, equations,
                                     volume_integral_stabilized, dg, cache)

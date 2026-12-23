@@ -337,7 +337,7 @@ boundary_conditions = (; Bottom = boundary_condition_uniform_flow,
 
 ## DGSEM solver.
 ##    1) polydeg must be >= the polynomial order set in the HOHQMesh control file to guarantee
-##       freestream preservation. As a extra task try setting polydeg=3
+##       freestream preservation. As an extra task try setting polydeg=3
 ##    2) VolumeIntegralFluxDifferencing with central volume flux is activated
 ##       for dealiasing
 volume_flux = flux_ranocha
@@ -367,7 +367,7 @@ callbacks = CallbackSet(summary_callback, save_solution, stepsize_callback)
 
 ## Evolve ODE problem in time using `solve` from OrdinaryDiffEq
 sol = solve(ode, CarpenterKennedy2N54(williamson_condition = false);
-            dt = 1.0, # solve needs some value here but it will be overwritten by the stepsize_callback
+            dt = 1, # solve needs some value here but it will be overwritten by the stepsize_callback
             ode_default_options()..., callback = callbacks)
 
 # Visualization of the solution is carried out in a similar way as above. That is, one converts the `.h5`
