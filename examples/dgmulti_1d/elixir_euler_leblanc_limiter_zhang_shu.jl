@@ -33,10 +33,6 @@ function initial_condition_leblanc_shock_tube(x, t,
         rho = rho_ll
         v1 = v1_ll
         p = p_ll
-    elseif x[1] ≈ x_interface
-        rho = (rho_ll + rho_rr) / 2
-        v1 = (v1_ll + v1_rr) / 2
-        p = (p_ll + p_rr) / 2
     else
         rho = rho_rr
         v1 = v1_rr
