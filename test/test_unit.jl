@@ -6709,15 +6709,17 @@ end
     @test_logs (:warn, r"workgroup size") Trixi.check_flux_differencing_shared_memory(HalfSweep(),
                                                                                       semi)
 
-    # `FullSweep` stages the auxiliary variables in shared memory as well. With
-    # `polydeg = 12`, one variable fits into 48 KiB, but not together with three
-    # auxiliary variables.
+    # Both kernels stage the solution and the auxiliary variables in shared memory,
+    # and `HalfSweep` also stores the fluxes there. With `polydeg = 12`, this fits
+    # into 48 KiB for one variable, but not together with three auxiliary variables.
     solver = DGSEM(polydeg = 12, surface_flux = flux_lax_friedrichs,
                    volume_integral = VolumeIntegralFluxDifferencing(flux_central))
     semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition_constant,
                                         solver;
                                         boundary_conditions = boundary_condition_periodic)
     @test_logs (:warn, r"workgroup size") Trixi.check_flux_differencing_shared_memory(FullSweep(),
+                                                                                      semi)
+    @test_logs (:warn, r"workgroup size") Trixi.check_flux_differencing_shared_memory(HalfSweep(),
                                                                                       semi)
     equations = ConservativeLinearScalarAdvectionEquation3D()
     aux_field(x, equations) = SVector(1.0, 0.0, 0.0)
@@ -6727,8 +6729,21 @@ end
                                         aux_field)
     @test_logs (:warn, r"shared memory") (:warn, r"workgroup size") Trixi.check_flux_differencing_shared_memory(FullSweep(),
                                                                                                                 semi)
-    @test_logs (:warn, r"workgroup size") Trixi.check_flux_differencing_shared_memory(HalfSweep(),
-                                                                                      semi)
+    @test_logs (:warn, r"shared memory") (:warn, r"workgroup size") Trixi.check_flux_differencing_shared_memory(HalfSweep(),
+                                                                                                                semi)
+
+    # With nine variables and `polydeg = 7`, `FullSweep` requires 36 KiB and
+    # `HalfSweep` twice as much
+    volume_flux = (flux_hindenlang_gassner, flux_nonconservative_powell)
+    solver = DGSEM(polydeg = 7,
+                   surface_flux = (flux_lax_friedrichs, flux_nonconservative_powell),
+                   volume_integral = VolumeIntegralFluxDifferencing(volume_flux))
+    semi = SemidiscretizationHyperbolic(mesh, IdealGlmMhdEquations3D(5 / 3),
+                                        initial_condition_constant, solver;
+                                        boundary_conditions = boundary_condition_periodic)
+    @test_nowarn Trixi.check_flux_differencing_shared_memory(FullSweep(), semi)
+    @test_logs (:warn, r"shared memory") Trixi.check_flux_differencing_shared_memory(HalfSweep(),
+                                                                                     semi)
 end
 
 @testitem "Unit: NodeIndex and BoundaryConditionCoupled indices" setup=[Setup, UnitTests] tags=[:misc_part1] begin
