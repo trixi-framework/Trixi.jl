@@ -587,13 +587,13 @@ end
 
 """
     get_boundary_outer_state(u_inner, t,
-                             boundary_condition::BoundaryConditionDirichlet,
+                             boundary_condition::AbstractBoundaryConditionOuterState,
                              orientation_or_normal, direction,
                              mesh, equations, dg, cache, indices...)
 For subcell limiting, the calculation of local bounds for non-periodic domains requires the boundary
-outer state. This function returns the boundary value  for [`BoundaryConditionDirichlet`](@ref) at
-time `t` and for node with spatial indices `indices` at the boundary with `orientation_or_normal`
-and `direction`.
+outer state. This function returns the boundary outer state for [`BoundaryConditionDirichlet`](@ref)
+and [`BoundaryConditionFarField`](@ref) at time `t` and for node with spatial indices `indices`
+at the boundary with `orientation_or_normal` and `direction`.
 
 Should be used together with [`TreeMesh`](@ref) or [`StructuredMesh`](@ref).
 
@@ -601,15 +601,32 @@ Should be used together with [`TreeMesh`](@ref) or [`StructuredMesh`](@ref).
     This is an experimental feature and may change in future releases.
 """
 @inline function get_boundary_outer_state(u_inner, t,
-                                          boundary_condition::BoundaryConditionDirichlet,
+                                          boundary_condition::AbstractBoundaryConditionOuterState,
                                           orientation_or_normal, direction,
                                           mesh::Union{TreeMesh, StructuredMesh},
                                           equations, dg, cache, indices...)
     (; node_coordinates) = cache.elements
 
     x = get_node_coords(node_coordinates, equations, dg, indices...)
-    u_outer = boundary_condition.boundary_value_function(x, t, equations)
+    orientation_or_normal_ = boundary_orientation_or_normal(orientation_or_normal, mesh,
+                                                            cache, indices...)
 
-    return u_outer
+    return boundary_outer_state(boundary_condition, u_inner, orientation_or_normal_,
+                                direction, x, t, equations)
+end
+
+@inline function boundary_orientation_or_normal(orientation, mesh::TreeMesh, cache,
+                                                indices...)
+    return orientation
+end
+
+# The subcell limiters pass the contravariant vector of the `StructuredMesh` without the
+# sign of the Jacobian, which is included in the normal direction passed to the boundary
+# conditions in `calc_boundary_flux_by_direction!`.
+@inline function boundary_orientation_or_normal(normal_direction, mesh::StructuredMesh,
+                                                cache, indices...)
+    (; inverse_jacobian) = cache.elements
+
+    return sign(inverse_jacobian[indices...]) * normal_direction
 end
 end # @muladd

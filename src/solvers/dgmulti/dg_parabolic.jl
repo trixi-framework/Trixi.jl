@@ -160,6 +160,47 @@ function calc_interface_flux_gradient!(scalar_flux_face_values,
     return nothing
 end
 
+# The LDG fluxes `flux_parabolic(u_ll, u_rr, normal_direction, ...)` select one-sided
+# values based on the sign of the dominant component of `normal_direction`, which is
+# the outward normal of the element providing `u_ll`. They are shared with the
+# `P4estMesh`, which visits each interface once. In contrast, `DGMulti` visits each
+# interior face node from both adjacent elements. The outward normals stored for both
+# elements are only equal up to round-off errors and a sign, which can lead to
+# inconsistent choices of the one-sided values. Thus, both visits use the normal
+# stored at the face node with the smaller index, with the sign flipped if necessary
+# so that it is the outward normal of the element containing `idM`.
+# At boundary nodes, `idM == idP` holds and the normal of the element itself is used.
+@inline function unique_normal_direction(nxyzJ, idM, idP,
+                                         mesh::DGMultiMesh{NDIMS}) where {NDIMS}
+    if idM <= idP
+        return SVector{NDIMS}(getindex.(nxyzJ, idM))
+    else
+        return -SVector{NDIMS}(getindex.(nxyzJ, idP))
+    end
+end
+
+function calc_interface_flux_gradient!(scalar_flux_face_values,
+                                       mesh::DGMultiMesh, equations,
+                                       dg::DGMulti,
+                                       parabolic_scheme::ParabolicFormulationLocalDG,
+                                       cache, cache_parabolic)
+    (; u_face_values) = cache_parabolic
+    (; mapM, mapP, nxyzJ) = mesh.md
+    @threaded for face_node_index in each_face_node_global(mesh, dg)
+        idM, idP = mapM[face_node_index], mapP[face_node_index]
+        uM = u_face_values[idM]
+        uP = u_face_values[idP]
+        normal_direction = unique_normal_direction(nxyzJ, idM, idP, mesh)
+        u_flux = flux_parabolic(uM, uP, normal_direction, Gradient(), equations,
+                                parabolic_scheme)
+        # As for BR1, we use the "strong" formulation to compute the gradient
+        # and thus subtract the interior value.
+        scalar_flux_face_values[idM] = u_flux - uM
+    end
+
+    return nothing
+end
+
 function calc_gradient!(gradients, u::StructArray, t, mesh::DGMultiMesh,
                         equations::AbstractEquationsParabolic,
                         boundary_conditions, dg::DGMulti, parabolic_scheme,
@@ -250,6 +291,14 @@ function calc_boundary_flux!(flux, u, t, operator_type, boundary_conditions,
     return nothing
 end
 
+# do nothing for periodic boundary conditions in a `NamedTuple` of boundary conditions
+function calc_single_boundary_flux!(flux_face_values, u_face_values, t,
+                                    operator_type, ::BoundaryConditionPeriodic,
+                                    boundary_key, mesh, equations, dg::DGMulti, cache,
+                                    cache_parabolic)
+    return nothing
+end
+
 function calc_single_boundary_flux!(flux_face_values, u_face_values, t,
                                     operator_type, boundary_condition, boundary_key,
                                     mesh, equations, dg::DGMulti{NDIMS}, cache,
@@ -314,10 +363,6 @@ end
 function calc_parabolic_fluxes!(flux_parabolic_values, u, gradients, mesh::DGMultiMesh,
                                 equations::AbstractEquationsParabolic,
                                 dg::DGMulti, cache, cache_parabolic)
-    for dim in eachdim(mesh)
-        set_zero!(flux_parabolic_values[dim], dg)
-    end
-
     (; local_u_values_threaded) = cache_parabolic
 
     @threaded for e in eachelement(mesh, dg)
@@ -348,6 +393,16 @@ function calc_parabolic_penalty!(scalar_flux_face_values, u_face_values, t,
                                  mesh, equations::AbstractEquationsParabolic,
                                  dg::DGMulti,
                                  parabolic_scheme::ParabolicFormulationBassiRebay1,
+                                 cache, cache_parabolic)
+    return nothing
+end
+
+# no penalization for the LDG parabolic solver without a penalty parameter
+function calc_parabolic_penalty!(scalar_flux_face_values, u_face_values, t,
+                                 boundary_conditions,
+                                 mesh, equations::AbstractEquationsParabolic,
+                                 dg::DGMulti,
+                                 parabolic_scheme::ParabolicFormulationLocalDG{Nothing},
                                  cache, cache_parabolic)
     return nothing
 end
@@ -439,6 +494,38 @@ function calc_interface_flux_divergence!(scalar_flux_face_values,
     return nothing
 end
 
+function calc_interface_flux_divergence!(scalar_flux_face_values,
+                                         mesh::DGMultiMesh, equations,
+                                         dg::DGMulti,
+                                         parabolic_scheme::ParabolicFormulationLocalDG,
+                                         cache, cache_parabolic)
+    flux_parabolic_face_values = cache_parabolic.gradients_face_values # reuse storage
+    (; mapM, mapP, nxyzJ) = mesh.md
+
+    @threaded for face_node_index in each_face_node_global(mesh, dg, cache, cache_parabolic)
+        idM, idP = mapM[face_node_index], mapP[face_node_index]
+
+        normal_direction = unique_normal_direction(nxyzJ, idM, idP, mesh)
+
+        # compute f(u, ∇u) ⋅ n on both sides using the outward normal of this element
+        flux_normalM = zero(eltype(scalar_flux_face_values))
+        flux_normalP = zero(eltype(scalar_flux_face_values))
+        for dim in eachdim(mesh)
+            flux_normalM = flux_normalM +
+                           flux_parabolic_face_values[dim][idM] * normal_direction[dim]
+            flux_normalP = flux_normalP +
+                           flux_parabolic_face_values[dim][idP] * normal_direction[dim]
+        end
+
+        # As for BR1, we use the "weak" formulation to compute the divergence.
+        scalar_flux_face_values[idM] = flux_parabolic(flux_normalM, flux_normalP,
+                                                      normal_direction, Divergence(),
+                                                      equations, parabolic_scheme)
+    end
+
+    return nothing
+end
+
 function calc_divergence!(du, u::StructArray, t, flux_parabolic_values, mesh::DGMultiMesh,
                           equations::AbstractEquationsParabolic,
                           boundary_conditions, dg::DGMulti, parabolic_scheme, cache,
@@ -489,7 +576,8 @@ function rhs_parabolic!(backend::Nothing, du, u, t, mesh::DGMultiMesh,
                         boundary_conditions, source_terms_parabolic::Source,
                         dg::DGMulti, parabolic_scheme, cache,
                         cache_parabolic) where {Source}
-    set_zero!(du, dg)
+    # We do not need to reset `du` here since `du` is first used in `calc_divergence!`,
+    # which resets it before accumulating the volume and surface contributions.
 
     @trixi_timeit timer() "transform variables" begin
         (; u_transformed, gradients, flux_parabolic_values) = cache_parabolic

@@ -135,6 +135,60 @@ end
     end
 end
 
+@testitem "Parabolic2D: DGMulti 2D rhs_parabolic! (LDG)" setup=[
+    Setup,
+    Parabolic2D
+] tags=[:parabolic_part1] begin
+    using Trixi
+    using LinearAlgebra: Diagonal, Symmetric, eigvals, kron, norm
+
+    equations = LinearScalarAdvectionEquation2D(0.0, 0.0)
+    equations_parabolic = LaplaceDiffusion2D(1.0, equations)
+    initial_condition = (x, t, equations) -> SVector(1.0)
+
+    # The mesh of triangles contains faces whose normals have two components of
+    # the same magnitude. There, the LDG "switch" is sensitive to round-off errors.
+    @testset "$(element_type)" for element_type in (Tri(), Quad())
+        dg = DGMulti(polydeg = 2, element_type = element_type,
+                     approximation_type = Polynomial(),
+                     surface_integral = SurfaceIntegralWeakForm(flux_central),
+                     volume_integral = VolumeIntegralWeakForm())
+        mesh = DGMultiMesh(dg, (4, 4), periodicity = true)
+        semi = SemidiscretizationHyperbolicParabolic(mesh,
+                                                     (equations, equations_parabolic),
+                                                     initial_condition, dg;
+                                                     solver_parabolic = ParabolicFormulationLocalDG(),
+                                                     boundary_conditions = (boundary_condition_periodic,
+                                                                            boundary_condition_periodic))
+
+        # Assemble the matrix of the linear parabolic operator column by column.
+        # `jacobian_ad_forward_parabolic` and `linear_structure_parabolic` do not support
+        # `DGMulti` yet, since its coefficients are stored as `SVector`s, which cannot be
+        # modified by linear indexing.
+        u_ode = Trixi.compute_coefficients(0.0, semi)
+        du_ode = similar(u_ode)
+        u, du = Base.parent(u_ode), Base.parent(du_ode)
+        A = zeros(length(u), length(u))
+        for j in eachindex(u)
+            fill!(u, zero(eltype(u)))
+            u[j] = SVector(1.0)
+            Trixi.rhs_parabolic!(du_ode, u_ode, semi, 0.0)
+            A[:, j] .= vec(getindex.(du, 1))
+        end
+
+        # The LDG discretization of the Laplacian is symmetric and negative
+        # semi-definite with respect to the mass matrix. This requires that both
+        # elements sharing a face select the same one-sided values. Moreover,
+        # the null space consists only of the constants.
+        mass_matrix = kron(Diagonal(mesh.md.J[1, :]), dg.basis.M)
+        MA = mass_matrix * A
+        @test norm(MA - MA', Inf) < 1.0e-12 * norm(MA, Inf)
+        eigenvalues = eigvals(Symmetric(MA))
+        @test maximum(eigenvalues) < 1.0e-12
+        @test count(>(-1.0e-10), eigenvalues) == 1
+    end
+end
+
 @testitem "Parabolic2D: DGMulti: elixir_advection_diffusion.jl" setup=[Setup, Parabolic2D] tags=[:parabolic_part1] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR, "dgmulti_2d",
                                  "elixir_advection_diffusion.jl"),
@@ -162,6 +216,22 @@ end
     @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
 end
 
+@testitem "Parabolic2D: DGMulti: elixir_advection_diffusion_periodic.jl (LDG)" setup=[
+    Setup,
+    Parabolic2D
+] tags=[:parabolic_part1] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "dgmulti_2d",
+                                 "elixir_advection_diffusion_periodic.jl"),
+                        cells_per_dimension=(4, 4), tspan=(0.0, 0.1),
+                        solver_parabolic=ParabolicFormulationLocalDG(),
+                        l2=[0.03193866119685064],
+                        linf=[0.2159485072288711])
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
+end
+
 @testitem "Parabolic2D: DGMulti: elixir_advection_diffusion_nonperiodic.jl" setup=[
     Setup,
     Parabolic2D
@@ -177,6 +247,54 @@ end
     @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
 end
 
+@testitem "Parabolic2D: DGMulti: elixir_advection_diffusion_nonperiodic.jl (LDG)" setup=[
+    Setup,
+    Parabolic2D
+] tags=[:parabolic_part1] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "dgmulti_2d",
+                                 "elixir_advection_diffusion_nonperiodic.jl"),
+                        cells_per_dimension=(4, 4), tspan=(0.0, 0.1),
+                        solver_parabolic=ParabolicFormulationLocalDG(),
+                        l2=[0.0016177741712395145],
+                        linf=[0.008175245564062461])
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
+end
+
+@testitem "Parabolic2D: DGMulti: elixir_advection_diffusion_convergence.jl" setup=[
+    Setup,
+    Parabolic2D
+] tags=[:parabolic_part1] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "dgmulti_2d",
+                                 "elixir_advection_diffusion_convergence.jl"),
+                        cells_per_dimension=(4, 4), tspan=(0.0, 0.1),
+                        l2=[0.00244685594252776],
+                        linf=[0.007727084298456366])
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
+end
+
+@testitem "Parabolic2D: DGMulti: elixir_advection_diffusion_convergence.jl (convergence)" setup=[
+    Setup,
+    Parabolic2D
+] tags=[:parabolic_part1] begin
+    using Trixi: convergence_test
+    eocs, _ = convergence_test(@__MODULE__,
+                               joinpath(EXAMPLES_DIR, "dgmulti_2d",
+                                        "elixir_advection_diffusion_convergence.jl"),
+                               2, cells_per_dimension = (4, 4))
+    mean_convergence = Trixi.calc_mean_convergence(eocs)
+    @test isapprox(mean_convergence[:l2], [4.0], rtol = 0.05)
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
+end
+
 @testitem "Parabolic2D: DGMulti: elixir_navierstokes_convergence.jl" setup=[
     Setup,
     Parabolic2D
@@ -184,6 +302,7 @@ end
     @test_trixi_include(joinpath(EXAMPLES_DIR, "dgmulti_2d",
                                  "elixir_navierstokes_convergence.jl"),
                         cells_per_dimension=(4, 4), tspan=(0.0, 0.1),
+                        solution_variables=cons2cons,
                         l2=[
                             0.0015355076237431118,
                             0.003384316785885901,
@@ -195,6 +314,197 @@ end
                             0.013425258431728926,
                             0.013962115936715924,
                             0.027483099961148838
+                        ])
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
+end
+
+@testitem "Parabolic2D: DGMulti: elixir_navierstokes_convergence_single_boundary_condition.jl" setup=[
+    Setup,
+    Parabolic2D
+] tags=[:parabolic_part1] begin
+    # Same boundary conditions on the same faces as `elixir_navierstokes_convergence.jl`
+    # and `elixir_navierstokes_convergence_{single_boundary_condition,partially_periodic}.jl`.
+    # The results of the latter two elixirs are identical for the same solver.
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "dgmulti_2d",
+                                 "elixir_navierstokes_convergence_single_boundary_condition.jl"),
+                        cells_per_dimension=(4, 4), tspan=(0.0, 0.1),
+                        l2=[
+                            0.0028765488412342455,
+                            0.004466850249140995,
+                            0.004963713366989457,
+                            0.01676400475349764
+                        ],
+                        linf=[
+                            0.012007770153500852,
+                            0.03552095496641278,
+                            0.023401723025363266,
+                            0.1119109229451638
+                        ])
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
+
+    # The single boundary conditions are applied to all tagged boundaries of the mesh
+    @test keys(semi.boundary_conditions) == (:entire_boundary,)
+    @test keys(semi.boundary_conditions_parabolic) == (:entire_boundary,)
+end
+
+@testitem "Parabolic2D: DGMulti: elixir_navierstokes_convergence_single_boundary_condition.jl (Tri, Polynomial)" setup=[
+    Setup,
+    Parabolic2D
+] tags=[:parabolic_part1] begin
+    # Same boundary conditions on the same faces as `elixir_navierstokes_convergence.jl`
+    # and `elixir_navierstokes_convergence_{single_boundary_condition,partially_periodic}.jl`.
+    # The results of the latter two elixirs are identical for the same solver.
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "dgmulti_2d",
+                                 "elixir_navierstokes_convergence_single_boundary_condition.jl"),
+                        dg=DGMulti(polydeg = 3, element_type = Tri(),
+                                   approximation_type = Polynomial(),
+                                   surface_integral = SurfaceIntegralWeakForm(flux_lax_friedrichs),
+                                   volume_integral = VolumeIntegralWeakForm()),
+                        cells_per_dimension=(4, 4), tspan=(0.0, 0.1),
+                        l2=[
+                            0.0015355552052862664,
+                            0.0033839939708638503,
+                            0.0036529773719487656,
+                            0.009948044948964844
+                        ],
+                        linf=[
+                            0.005523857003353783,
+                            0.01342327597430426,
+                            0.013960806514872193,
+                            0.027477794637304598
+                        ])
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
+
+    # The single boundary conditions are applied to all tagged boundaries of the mesh
+    @test keys(semi.boundary_conditions) == (:entire_boundary,)
+    @test keys(semi.boundary_conditions_parabolic) == (:entire_boundary,)
+end
+
+@testitem "Parabolic2D: DGMulti: elixir_navierstokes_convergence_partially_periodic.jl" setup=[
+    Setup,
+    Parabolic2D
+] tags=[:parabolic_part1] begin
+    # Same boundary conditions on the same faces as `elixir_navierstokes_convergence.jl`
+    # and `elixir_navierstokes_convergence_{single_boundary_condition,partially_periodic}.jl`.
+    # The results of the latter two elixirs are identical for the same solver.
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "dgmulti_2d",
+                                 "elixir_navierstokes_convergence_partially_periodic.jl"),
+                        cells_per_dimension=(4, 4), tspan=(0.0, 0.1),
+                        l2=[
+                            0.0015355552052862664,
+                            0.0033839939708638503,
+                            0.0036529773719487656,
+                            0.009948044948964844
+                        ],
+                        linf=[
+                            0.005523857003353783,
+                            0.01342327597430426,
+                            0.013960806514872193,
+                            0.027477794637304598
+                        ])
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
+
+    # The faces connected periodically by the mesh are not boundary faces
+    @test isempty(mesh.boundary_faces.left)
+    @test isempty(mesh.boundary_faces.right)
+
+    # `calc_single_boundary_flux!` does nothing for periodic boundary conditions. Check this
+    # for the parabolic part (gradient and divergence) and for the hyperbolic part of
+    # equations with nonconservative terms (the case without nonconservative terms is
+    # used in the simulation above).
+    (; cache, cache_parabolic) = semi
+    u_face_values = copy(cache_parabolic.u_face_values)
+    flux_face_values = copy(cache_parabolic.scalar_flux_face_values)
+    flux_face_values_copy = copy(flux_face_values)
+    for operator_type in (Trixi.Gradient(), Trixi.Divergence())
+        @test isnothing(Trixi.calc_single_boundary_flux!(flux_face_values, u_face_values,
+                                                         0.0, operator_type,
+                                                         boundary_condition_periodic,
+                                                         :left, mesh,
+                                                         equations_parabolic, dg, cache,
+                                                         cache_parabolic))
+        @test flux_face_values == flux_face_values_copy
+    end
+    @test isnothing(Trixi.calc_single_boundary_flux!(cache, 0.0,
+                                                     boundary_condition_periodic,
+                                                     :left, mesh, Trixi.True(),
+                                                     equations, dg))
+
+    # Periodic boundary conditions on boundaries that are not periodic in the mesh
+    # are rejected, since they would silently result in an outflow condition
+    mesh_nonperiodic = DGMultiMesh(dg, cells_per_dimension; is_on_boundary)
+    @test_throws ArgumentError SemidiscretizationHyperbolicParabolic(mesh_nonperiodic,
+                                                                     (equations,
+                                                                      equations_parabolic),
+                                                                     initial_condition,
+                                                                     dg;
+                                                                     boundary_conditions = (boundary_conditions,
+                                                                                            boundary_conditions_parabolic))
+end
+
+@testitem "Parabolic2D: DGMulti: elixir_navierstokes_convergence_partially_periodic.jl (Quad, SBP)" setup=[
+    Setup,
+    Parabolic2D
+] tags=[:parabolic_part1] begin
+    # Same boundary conditions on the same faces as `elixir_navierstokes_convergence.jl`
+    # and `elixir_navierstokes_convergence_{single_boundary_condition,partially_periodic}.jl`.
+    # The results of the latter two elixirs are identical for the same solver.
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "dgmulti_2d",
+                                 "elixir_navierstokes_convergence_partially_periodic.jl"),
+                        dg=DGMulti(polydeg = 3, element_type = Quad(),
+                                   approximation_type = SBP(),
+                                   surface_integral = SurfaceIntegralWeakForm(flux_lax_friedrichs),
+                                   volume_integral = VolumeIntegralWeakForm()),
+                        cells_per_dimension=(4, 4), tspan=(0.0, 0.1),
+                        l2=[
+                            0.0028765488412342455,
+                            0.004466850249140995,
+                            0.004963713366989457,
+                            0.01676400475349764
+                        ],
+                        linf=[
+                            0.012007770153500852,
+                            0.03552095496641278,
+                            0.023401723025363266,
+                            0.1119109229451638
+                        ])
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
+end
+
+@testitem "Parabolic2D: DGMulti: elixir_navierstokes_convergence.jl (LDG)" setup=[
+    Setup,
+    Parabolic2D
+] tags=[:parabolic_part1] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "dgmulti_2d",
+                                 "elixir_navierstokes_convergence.jl"),
+                        cells_per_dimension=(4, 4), tspan=(0.0, 0.1),
+                        solver_parabolic=ParabolicFormulationLocalDG(),
+                        l2=[
+                            0.001627082482609477,
+                            0.0033488362052721513,
+                            0.0036619956650549117,
+                            0.010265263787111385
+                        ],
+                        linf=[
+                            0.006879995850109566,
+                            0.012862761203504713,
+                            0.014487174270485625,
+                            0.02845075451737067
                         ])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
@@ -220,6 +530,32 @@ end
                             0.04103131887989486,
                             0.03990424032494211,
                             0.13094018584692968
+                        ])
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
+end
+
+@testitem "Parabolic2D: DGMulti: elixir_navierstokes_convergence_curved.jl (LDG)" setup=[
+    Setup,
+    Parabolic2D
+] tags=[:parabolic_part1] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "dgmulti_2d",
+                                 "elixir_navierstokes_convergence_curved.jl"),
+                        cells_per_dimension=(4, 4), tspan=(0.0, 0.1),
+                        solver_parabolic=ParabolicFormulationLocalDG(),
+                        l2=[
+                            0.0045885174627663975,
+                            0.010938005333737727,
+                            0.011178166454224474,
+                            0.03656033506347919
+                        ],
+                        linf=[
+                            0.01897921369337352,
+                            0.03912946764945491,
+                            0.040334582684929066,
+                            0.1322703222334134
                         ])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
@@ -1006,6 +1342,48 @@ end
     @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
 end
 
+@testitem "Parabolic2D: TreeMesh2D: elixir_mhd_diffusive_convergence.jl" setup=[
+    Setup,
+    Parabolic2D
+] tags=[:parabolic_part1] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "tree_2d_dgsem",
+                                 "elixir_mhd_diffusive_convergence.jl"),
+                        initial_refinement_level=2, tspan=(0.0, 0.1),
+                        l2=[
+                            0.017447653571448337,
+                            0.05437402290758454,
+                            0.05437402290758447,
+                            0.0,
+                            0.17140952349519153,
+                            0.03694354027024257,
+                            0.03694354027024267,
+                            0.0,
+                            0.021427609655284667
+                        ],
+                        linf=[
+                            0.11192644994296286,
+                            0.2357666533066436,
+                            0.2357666533066436,
+                            0.0,
+                            0.7854578016354044,
+                            0.11203078172243108,
+                            0.11203078172243286,
+                            0.0,
+                            0.0894588995494936
+                        ])
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
+    # Check specialised methods on ViscoResistiveMhd2D for coverage
+    equations_parabolic = semi.equations_parabolic
+    @test Trixi.gradient_variable_transformation(equations_parabolic) ===
+          Trixi.cons2prim_temperature
+    u_node = initial_condition(SVector(0.0, 0.0), 0.0, semi.equations)
+    @test Trixi.max_diffusivity(u_node, equations_parabolic) isa Real
+    @test Trixi.energy_magnetic_mhd(u_node, equations_parabolic) isa Real
+end
+
 @testitem "Parabolic2D: P4estMesh2D: elixir_advection_diffusion_periodic.jl" setup=[
     Setup,
     Parabolic2D
@@ -1028,7 +1406,7 @@ end
 ] tags=[:parabolic_part1] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR, "p4est_2d_dgsem",
                                  "elixir_advection_diffusion_rotated.jl"),
-                        l2=[1.9587359234701733e-5], linf=[0.000577240851833416])
+                        l2=[1.9325888362467785e-5], linf=[0.0005260863498779411])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
@@ -1190,16 +1568,19 @@ end
     @test max_abs_rhs_parabolic(semi) < 1.0e-9
 end
 
-@testitem "Parabolic2D: P4estMesh2D/DGMulti: Neumann and adiabatic wall BCs (linear solution)" setup=[
+@testitem "Parabolic2D: TreeMesh2D/P4estMesh2D/DGMulti: Neumann and adiabatic wall BCs (linear solution)" setup=[
     Setup,
     Parabolic2D
 ] tags=[:parabolic_part1] begin
+    using LinearAlgebra: dot
+
     # The parabolic terms must vanish for a linear solution with the corresponding
-    # nonzero normal fluxes prescribed at the boundaries. Since the surface Jacobian
-    # is not one, this checks that the prescribed normal fluxes are scaled correctly.
-    function max_abs_rhs_parabolic(mesh, solver, equations, equations_parabolic,
-                                   initial_condition, boundary_conditions_parabolic,
-                                   boundary_condition_hyperbolic)
+    # nonzero fluxes in outward normal direction prescribed at the boundaries. Since the
+    # surface Jacobian of the `P4estMesh` and the `DGMultiMesh` is not one, this also
+    # checks that the prescribed normal fluxes are scaled correctly.
+    function rhs_parabolic(mesh, solver, equations, equations_parabolic,
+                           initial_condition, boundary_conditions_parabolic,
+                           boundary_condition_hyperbolic)
         boundary_conditions = map(_ -> boundary_condition_hyperbolic,
                                   boundary_conditions_parabolic)
         semi = SemidiscretizationHyperbolicParabolic(mesh, (equations, equations_parabolic),
@@ -1209,8 +1590,15 @@ end
         u_ode = Trixi.compute_coefficients(0.0, semi)
         du_ode = similar(u_ode)
         Trixi.rhs_parabolic!(du_ode, u_ode, semi, 0.0)
-        return maximum(abs, du_ode)
+        return du_ode
     end
+    max_abs_rhs_parabolic(args...) = maximum(abs, rhs_parabolic(args...))
+
+    # Cartesian mesh of the domain [-1, 0] x [-0.5, 0.5]
+    mesh_tree = TreeMesh((-1.0, -0.5), (0.0, 0.5), initial_refinement_level = 2,
+                         periodicity = false)
+    solvers_tree = (DGSEM(LobattoLegendreBasis(3), flux_lax_friedrichs),
+                    DGSEM(GaussLegendreBasis(3), flux_lax_friedrichs))
 
     # Curved mesh of the domain [-1, 0] x [-0.5, 0.5]
     function mapping(xi, eta)
@@ -1249,6 +1637,31 @@ end
                                 BoundaryConditionDirichlet(initial_condition_linear)) <
           1.0e-9
 
+    # The same boundary condition can be used at all boundaries if the flux is computed
+    # from the outward normal direction. The gradient variables are set to `NaN` if the
+    # normal direction points into the domain.
+    function boundary_condition_normal(flux_inner, u_inner, normal_direction, x, t,
+                                       operator_type::Trixi.Gradient, equations_parabolic)
+        is_outward = dot(normal_direction, x - SVector(-0.5, 0.0)) > 0
+        return is_outward ? u_inner : NaN * u_inner
+    end
+    function boundary_condition_normal(flux_inner, u_inner, normal_direction, x, t,
+                                       operator_type::Trixi.Divergence, equations_parabolic)
+        return SVector(diffusivity * dot(SVector(2, 3), normal_direction))
+    end
+    boundary_conditions_normal = map(_ -> boundary_condition_normal,
+                                     boundary_conditions_neumann)
+    for solver_tree in solvers_tree,
+        boundary_conditions_parabolic in (boundary_conditions_neumann,
+                                          boundary_conditions_normal)
+
+        @test max_abs_rhs_parabolic(mesh_tree, solver_tree, equations,
+                                    equations_parabolic, initial_condition_linear,
+                                    boundary_conditions_parabolic,
+                                    BoundaryConditionDirichlet(initial_condition_linear)) <
+              1.0e-9
+    end
+
     boundary_conditions_neumann = (; left = neumann(-2 * diffusivity),
                                    right = neumann(2 * diffusivity),
                                    bottom = neumann(-3 * diffusivity),
@@ -1262,10 +1675,11 @@ end
     # Fluid at rest with constant density and linear temperature; adiabatic walls
     # prescribing the outward normal heat flux `kappa * dT/dn`
     equations = CompressibleEulerEquations2D(1.4)
-    equations_parabolic = CompressibleNavierStokesDiffusion2D(equations, mu = 0.01,
+    mu = 0.01
+    equations_parabolic = CompressibleNavierStokesDiffusion2D(equations; mu,
                                                               Prandtl = 0.72)
     (; R) = equations_parabolic
-    kappa = 1.4 * 0.01 * R / ((1.4 - 1) * 0.72)
+    kappa = 1.4 * mu * R / ((1.4 - 1) * 0.72)
     temperature(x) = 2 + 0.3 * x[1] - 0.2 * x[2]
     function initial_condition_rest(x, t, equations)
         return prim2cons(SVector(1, 0, 0, R * temperature(x)), equations)
@@ -1293,6 +1707,25 @@ end
                                     equations_parabolic, initial_condition_rest,
                                     boundary_conditions_parabolic,
                                     boundary_condition_slip_wall) < 1.0e-9
+    end
+
+    # Moving adiabatic walls: The viscous stress `tau_12` of the linear velocity is
+    # constant, so only the viscous dissipation `tau_12 * (dv1/dy + dv2/dx)` remains.
+    velocity(x) = SVector(0.5 + 0.4 * x[2], -0.1 + 0.2 * x[1])
+    function initial_condition_moving(x, t, equations)
+        return prim2cons(SVector(1, velocity(x)..., R * temperature(x)), equations)
+    end
+    velocity_bc = NoSlip((x, t, equations) -> velocity(x))
+    boundary_conditions_parabolic = (; x_neg = wall(velocity_bc, -0.3 * kappa),
+                                     x_pos = wall(velocity_bc, 0.3 * kappa),
+                                     y_neg = wall(velocity_bc, 0.2 * kappa),
+                                     y_pos = wall(velocity_bc, -0.2 * kappa))
+    for solver_tree in solvers_tree
+        du_ode = rhs_parabolic(mesh_tree, solver_tree, equations, equations_parabolic,
+                               initial_condition_moving, boundary_conditions_parabolic,
+                               boundary_condition_slip_wall)
+        du = reshape(du_ode, nvariables(equations), :)
+        @test maximum(abs, du .- SVector(0, 0, 0, mu * (0.4 + 0.2)^2)) < 1.0e-9
     end
 end
 
@@ -1773,16 +2206,16 @@ end
                         atol_ode_solve=1e-10,
                         rtol_ode_solve=1e-10,
                         l2=[
-                            3.428501006908931e-5,
-                            2.5967418005884837e-5,
+                            3.4284292042322284e-5,
+                            2.5967135874434666e-5,
                             2.7084890458524478e-17,
                             2.855861765163304e-5
                         ],
                         linf=[
-                            0.00018762342908784646,
-                            0.0001405900207752664,
+                            0.00018762407120087587,
+                            0.0001405897542581247,
                             3.661971738081151e-16,
-                            0.00014510700486747297
+                            0.0001451075494496301
                         ],
                         # The GMRES solution depends on the LinearSolve.jl version and
                         # the environment at the 1e-10 level. In particular, `rho_v2`
@@ -1949,6 +2382,35 @@ end
     @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
 end
 
+@testitem "Parabolic2D: elixir_navierstokes_vortex_street.jl (BoundaryConditionFarField)" setup=[
+    Setup,
+    Parabolic2D
+] tags=[:parabolic_part2] begin
+    freestream(x, t, equations) = prim2cons(SVector(1.0, 1.0, 0.0,
+                                                    1.0 / (0.5f0^2 * equations.gamma)),
+                                            equations)
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "p4est_2d_dgsem",
+                                 "elixir_navierstokes_vortex_street.jl"),
+                        bc_freestream=BoundaryConditionFarField(freestream),
+                        l2=[
+                            0.012420217727434794,
+                            0.028935260981567217,
+                            0.023078384429351353,
+                            0.11317643179072025
+                        ],
+                        linf=[
+                            0.4484833725983406,
+                            1.268913882714608,
+                            0.7071821629898418,
+                            3.643975012834931
+                        ],
+                        tspan=(0.0, 1.0))
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
+end
+
 @testitem "Parabolic2D: elixir_navierstokes_poiseuille_flow.jl" setup=[Setup, Parabolic2D] tags=[:parabolic_part2] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR, "p4est_2d_dgsem",
                                  "elixir_navierstokes_poiseuille_flow.jl"),
@@ -2079,6 +2541,48 @@ end
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+end
+
+@testitem "Parabolic2D: elixir_navierstokes_vortices_slip_walls.jl" setup=[
+    Setup,
+    Parabolic2D
+] tags=[:parabolic_part2] begin
+    using LinearAlgebra: eigvals
+
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "p4est_2d_dgsem",
+                                 "elixir_navierstokes_vortices_slip_walls.jl"),
+                        trees_per_dimension=(4, 4), tspan=(0.0, 0.25),
+                        l2=[
+                            0.001967189892319825,
+                            0.00017092264640266807,
+                            0.00029480381171124065,
+                            0.008299576157937007
+                        ],
+                        linf=[
+                            0.0035316934372217057,
+                            0.0003105332691689597,
+                            0.0005791713850256092,
+                            0.016079850647412908
+                        ])
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
+
+    # The parabolic operator with slip walls is stable, i.e., the eigenvalues of its
+    # Jacobian (linearized at the initial condition) have nonpositive real parts.
+    eigenvalues = eigvals(jacobian_ad_forward_parabolic(semi))
+    @test maximum(real, eigenvalues) < 1.0e-10 * maximum(abs, eigenvalues)
+
+    # The same holds for LDG
+    semi_ldg = SemidiscretizationHyperbolicParabolic(mesh,
+                                                     (equations, equations_parabolic),
+                                                     initial_condition, solver;
+                                                     boundary_conditions = (boundary_conditions,
+                                                                            boundary_conditions_parabolic),
+                                                     solver_parabolic = ParabolicFormulationLocalDG())
+    eigenvalues = eigvals(jacobian_ad_forward_parabolic(semi_ldg))
+    @test maximum(real, eigenvalues) < 1.0e-10 * maximum(abs, eigenvalues)
 end
 
 @testitem "Parabolic2D: elixir_navierstokes_freestream_ldg.jl" setup=[Setup, Parabolic2D] tags=[:parabolic_part2] begin

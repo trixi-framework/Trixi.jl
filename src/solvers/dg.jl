@@ -21,11 +21,15 @@ abstract type AbstractVolumeIntegral end
 #   integrals. Volume integrals used in a convex blend (e.g., as
 #   `volume_integral_blend_high_order` of a `VolumeIntegralShockCapturingHGType`)
 #   accept an additional argument `alpha` between 0 and 1 scaling their contribution.
+#   It must add the contribution to `du`, which is set to zero in this `element` by
+#   the caller (see `set_zero_element!`).
 # - `calc_volume_integral!(backend, du, u, mesh,
 #                          have_nonconservative_terms, equations,
 #                          volume_integral, dg, cache)`
 #   if the volume integral cannot be computed element by element, e.g., since an
 #   indicator needs to be evaluated for all elements first.
+#   It must not depend on the previous values of `du`, i.e., it must call
+#   `set_zero_element!` for each element before adding contributions or overwrite `du`.
 #
 # It can implement the following methods, whose defaults are defined below.
 # The storage of volume integrals is handled for every node of the tree spanned by
@@ -439,7 +443,7 @@ struct VolumeIntegralShockCapturingHGType{Indicator, VolumeIntegralDefault,
     volume_integral_default::VolumeIntegralDefault
 
     # The volume integral used for the DG portion in the convex blending.
-    # Usually symmetric, e.g. split-form with entropy-conserative flux.
+    # Usually symmetric, e.g. split-form with entropy-conservative flux.
     volume_integral_blend_high_order::VolumeIntegralBlendHighOrder
 
     # Typically a first- or second-order finite volume method on the DG subcells.
@@ -555,7 +559,7 @@ end
                                        volume_integral_blend_high_order,
                                        volume_integral_blend_low_order)
 
-Generalized Henneman-Gassner a-priori shock-capturing volume integral for DG methods.
+Generalized Hennemann-Gassner a-priori shock-capturing volume integral for DG methods.
 Works naturally with the a-priori [`IndicatorHennemannGassner`](@ref) `indicator`.
 
 In the non-stabilized region, `volume_integral_default` is used,
@@ -1057,17 +1061,37 @@ solvers. Can be used together with the upwind SBP operators of Mattsson (2017)
 implemented in SummationByPartsOperators.jl. The `splitting` controls the
 discretization.
 
+On curvilinear meshes, the `splitting` is evaluated with the contravariant vectors divided
+by their maximum length in each element and coordinate direction, and the result is scaled
+back. Thus, the relative strength of the dissipation is independent of the element size.
+For this reason, the dissipation of the splittings is not scaled by the length of the
+`normal_direction`: scaling it by the length of the contravariant vectors at each node
+would break free-stream preservation on non-affine elements.
+Free-stream preservation requires that the upwind operators differentiate the split fluxes
+of a constant state exactly, e.g., if these are polynomials of sufficiently low degree in
+the reference coordinates. On non-affine elements, this is in general not the case for
+[`splitting_drikakis_tsangaris`](@ref) if an acoustic wave speed changes its sign within
+an element.
+The formulation on curvilinear meshes is based on Ranocha et al. (2025). The scaling
+described above is the element-scaled scheme of Lampert, Winters, Ranocha (2026), who
+also analyze its free-stream preservation.
+
 See also [`splitting_steger_warming`](@ref), [`splitting_lax_friedrichs`](@ref),
-[`splitting_vanleer_haenel`](@ref).
+[`SplittingGlobalLaxFriedrichs`](@ref), [`splitting_vanleer_haenel`](@ref).
 
 ## References
 
 - Mattsson (2017)
   Diagonal-norm upwind SBP operators
   [DOI: 10.1016/j.jcp.2017.01.042](https://doi.org/10.1016/j.jcp.2017.01.042)
-
-!!! warning "Experimental implementation (upwind SBP)"
-    This is an experimental feature and may change in future releases.
+- Ranocha, Winters, Schlottke-Lakemper, Öffner, Glaubitz, Gassner (2025)
+  On the robustness of high-order upwind summation-by-parts methods for nonlinear
+  conservation laws
+  [DOI: 10.1016/j.jcp.2024.113471](https://doi.org/10.1016/j.jcp.2024.113471)
+- Lampert, Winters, Ranocha (2026)
+  Scaling and free-stream preservation of upwind summation-by-parts methods on curved
+  meshes
+  [arXiv: 2612.39647](https://arxiv.org/abs/2612.39647)
 """
 struct VolumeIntegralUpwind{FluxSplitting} <: AbstractVolumeIntegral
     splitting::FluxSplitting
@@ -1163,27 +1187,15 @@ end
 Couple elements with upwind simultaneous approximation terms (SATs)
 that use a particular flux `splitting`, e.g.,
 [`splitting_steger_warming`](@ref).
+This is a shortcut for `SurfaceIntegralStrongForm(FluxUpwind(splitting))`,
+see [`SurfaceIntegralStrongForm`](@ref) and [`FluxUpwind`](@ref).
 
 See also [`VolumeIntegralUpwind`](@ref).
-
-!!! warning "Experimental implementation (upwind SBP)"
-    This is an experimental feature and may change in future releases.
 """
-struct SurfaceIntegralUpwind{FluxSplitting} <: AbstractSurfaceIntegral
-    splitting::FluxSplitting
-end
+const SurfaceIntegralUpwind = SurfaceIntegralStrongForm{<:FluxUpwind}
 
-function Base.show(io::IO, ::MIME"text/plain", integral::SurfaceIntegralUpwind)
-    @nospecialize integral # reduce precompilation time
-
-    if get(io, :compact, false)
-        show(io, integral)
-    else
-        setup = [
-            "flux splitting" => integral.splitting
-        ]
-        summary_box(io, "SurfaceIntegralUpwind", setup)
-    end
+function SurfaceIntegralUpwind(splitting)
+    return SurfaceIntegralStrongForm(FluxUpwind(splitting))
 end
 
 """
@@ -1245,11 +1257,7 @@ function get_element_variables!(element_variables, u, mesh, equations, dg::DG, c
     return get_element_variables_mesh!(element_variables, mesh, dg, cache)
 end
 
-const MeshesDGSEM = Union{TreeMesh, StructuredMesh, StructuredMeshView,
-                          UnstructuredMesh2D,
-                          P4estMesh, P4estMeshView, T8codeMesh}
-
-@inline function ndofs(mesh::MeshesDGSEM, dg::DG, cache)
+@inline function ndofs(mesh::AbstractTensorProductMesh, dg::DG, cache)
     return nelements(cache.elements) * nnodes(dg)^ndims(mesh)
 end
 
@@ -1269,7 +1277,8 @@ end
 
 # Check whether the array `u` has the axes we assume it must have in the inner loops
 # of Trixi.jl.
-@inline function check_axes(u, mesh::AbstractMesh, equations, solver, cache)
+@inline function check_axes(u, mesh::AbstractTensorProductMesh, equations, solver,
+                            cache)
     return check_axes(u, Val(ndims(mesh)), equations, solver, cache)
 end
 
@@ -1286,7 +1295,8 @@ end
 # Note that the number of spatial dimensions is taken from the `mesh`, since it can
 # differ from the one of the `equations`, e.g., for 2D manifolds in 3D space in
 # TrixiAtmo.jl (`P4estMesh{2}` with `AbstractEquations{3}`).
-@inline function check_axes_surface_flux_values(surface_flux_values, mesh::AbstractMesh,
+@inline function check_axes_surface_flux_values(surface_flux_values,
+                                                mesh::AbstractTensorProductMesh,
                                                 equations, solver, cache)
     return check_axes_surface_flux_values(surface_flux_values, Val(ndims(mesh)),
                                           equations, solver, cache)
@@ -1323,6 +1333,14 @@ In particular, not the nodes themselves are returned.
 """
 @inline eachnode(dg::DG) = Base.OneTo(nnodes(dg))
 @inline nnodes(dg::DG) = nnodes(dg.basis)
+
+# Length of the one-dimensional reference element of `basis`, used to map its nodes to the
+# cells of a `TreeMesh`. By default, it is computed by integrating the function with constant
+# value unity on the corresponding element data type (using \circ), which requires a
+# quadrature that is exact for constants.
+function reference_length(basis)
+    return integrate(one ∘ eltype, get_nodes(basis), basis)
+end
 
 # This is used in some more general analysis code and needs to dispatch on the
 # `mesh` for some combinations of mesh/solver.
@@ -1474,7 +1492,7 @@ Base.@propagate_inbounds function get_surface_node_vars(u, equations, solver::DG
     return u_ll, u_rr
 end
 
-# As above but dispatches on an type argument
+# As above but dispatches on a type argument
 Base.@propagate_inbounds function get_surface_node_vars(u, equations, ::Type{<:DG},
                                                         indices...)
     # Explicit bounds check, which can be removed by calling this function with `@inbounds`
@@ -1600,7 +1618,8 @@ include("blockfv/containers_2d.jl")
 include("blockfv/blockfv_1d.jl")
 include("blockfv/blockfv_2d.jl")
 
-function allocate_coefficients(mesh::AbstractMesh, equations, dg::DG, cache)
+function allocate_coefficients(mesh::AbstractTensorProductMesh, equations, dg::DG,
+                               cache)
     # We must allocate a `Vector` in order to be able to `resize!` it (AMR).
     # cf. wrap_array
     u_ode = similar(cache.elements.node_coordinates, eltype(cache.elements),
@@ -1610,8 +1629,8 @@ function allocate_coefficients(mesh::AbstractMesh, equations, dg::DG, cache)
     return u_ode
 end
 
-@inline function wrap_array(u_ode::AbstractVector, mesh::AbstractMesh, equations,
-                            dg::DGSEM, cache)
+@inline function wrap_array(u_ode::AbstractVector, mesh::AbstractTensorProductMesh,
+                            equations, dg::DGSEM, cache)
     @boundscheck begin
         @assert length(u_ode) ==
                 nvariables(equations) * nnodes(dg)^ndims(mesh) * nelements(dg, cache)
@@ -1660,8 +1679,8 @@ end
 end
 
 # Finite difference summation by parts (FDSBP) methods
-@inline function wrap_array(u_ode::AbstractVector, mesh::AbstractMesh, equations,
-                            dg::FDSBP, cache)
+@inline function wrap_array(u_ode::AbstractVector, mesh::AbstractTensorProductMesh,
+                            equations, dg::FDSBP, cache)
     @boundscheck begin
         @assert length(u_ode) ==
                 nvariables(equations) * nnodes(dg)^ndims(mesh) * nelements(dg, cache)
@@ -1684,15 +1703,16 @@ end
 end
 
 # General fallback
-@inline function wrap_array(u_ode::AbstractVector, mesh::AbstractMesh, equations,
-                            dg::DG, cache)
+@inline function wrap_array(u_ode::AbstractVector, mesh::AbstractTensorProductMesh,
+                            equations, dg::DG, cache)
     return wrap_array_native(u_ode, mesh, equations, dg, cache)
 end
 
 # Like `wrap_array`, but guarantees to return a plain `Array`, which can be better
 # for interfacing with external C libraries (MPI, HDF5, visualization),
 # writing solution files etc.
-@inline function wrap_array_native(u_ode::AbstractVector, mesh::AbstractMesh, equations,
+@inline function wrap_array_native(u_ode::AbstractVector,
+                                   mesh::AbstractTensorProductMesh, equations,
                                    dg::DG, cache)
     @boundscheck begin
         @assert length(u_ode) ==
@@ -1704,7 +1724,8 @@ end
                                  nelements(dg, cache)))
 end
 
-function compute_coefficients!(backend::Nothing, u, func, t, mesh::AbstractMesh{1},
+function compute_coefficients!(backend::Nothing, u, func, t,
+                               mesh::AbstractTensorProductMesh{1},
                                equations, dg::DG, cache)
     @threaded for element in eachelement(dg, cache)
         for i in eachnode(dg)
@@ -1728,7 +1749,8 @@ function compute_coefficients!(backend::Nothing, u, func, t, mesh::AbstractMesh{
 end
 
 function compute_coefficients!(backend::Nothing, u, func, t,
-                               mesh::Union{AbstractMesh{2}, AbstractMesh{3}},
+                               mesh::Union{AbstractTensorProductMesh{2},
+                                           AbstractTensorProductMesh{3}},
                                equations, dg::DG, cache)
     @unpack node_coordinates = cache.elements
     node_indices = CartesianIndices(ntuple(_ -> nnodes(dg), ndims(mesh)))
@@ -1741,7 +1763,8 @@ function compute_coefficients!(backend::Nothing, u, func, t,
 end
 
 function compute_coefficients!(backend::Backend, u, func, t,
-                               mesh::Union{AbstractMesh{2}, AbstractMesh{3}},
+                               mesh::Union{AbstractTensorProductMesh{2},
+                                           AbstractTensorProductMesh{3}},
                                equations, dg::DG, cache)
     nelements(dg, cache) == 0 && return nothing
 

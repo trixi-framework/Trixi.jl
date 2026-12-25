@@ -6,7 +6,7 @@
 #! format: noindent
 
 """
-    P4estMesh{NDIMS, NDIMS_AMBIENT} <: AbstractMesh{NDIMS}
+    P4estMesh{NDIMS, NDIMS_AMBIENT} <: AbstractTensorProductMesh{NDIMS}
 
 An unstructured curved mesh based on trees that uses the C library `p4est`
 to manage trees and mesh refinement.
@@ -23,7 +23,7 @@ mesh for a two-dimensional surface or shell in three-dimensional space.
 """
 mutable struct P4estMesh{NDIMS, NDIMS_AMBIENT, RealT <: Real, IsParallel, P, Ghost,
                          NDIMSP2, NNODES} <:
-               AbstractMesh{NDIMS}
+               AbstractTensorProductMesh{NDIMS}
     const p4est::P # Either PointerWrapper{p4est_t} or PointerWrapper{p8est_t}
     const is_parallel::IsParallel
     # Either `PointerWrapper{p4est_ghost_t}` or `PointerWrapper{p8est_ghost_t}`.
@@ -89,7 +89,6 @@ end
 const P4estMeshSerial{NDIMS} = P4estMesh{NDIMS, <:Any, <:Real, <:False}
 const P4estMeshParallel{NDIMS} = P4estMesh{NDIMS, <:Any, <:Real, <:True}
 
-@inline mpi_parallel(mesh::P4estMeshSerial) = False()
 @inline mpi_parallel(mesh::P4estMeshParallel) = True()
 
 function destroy_mesh(mesh::P4estMesh{2})
@@ -106,7 +105,6 @@ function destroy_mesh(mesh::P4estMesh{3})
     return p8est_connectivity_destroy(connectivity)
 end
 
-@inline Base.ndims(::P4estMesh{NDIMS}) where {NDIMS} = NDIMS
 @inline Base.real(::P4estMesh{NDIMS, NDIMS_AMBIENT, RealT}) where {NDIMS, NDIMS_AMBIENT, RealT} = RealT
 @inline ndims_ambient(::P4estMesh{NDIMS, NDIMS_AMBIENT}) where {NDIMS, NDIMS_AMBIENT} = NDIMS_AMBIENT
 
@@ -438,7 +436,7 @@ function P4estMesh{NDIMS}(meshfile::String;
     # Read in the Header of the meshfile to determine which constructor is appropriate
     header = open(meshfile, "r") do io
         readline(io) # *Header of the Abaqus file; discarded
-        return readline(io) # Readin the actual header information
+        return readline(io) # Read in the actual header information
     end
 
     # Check if the meshfile was generated using HOHQMesh
@@ -513,7 +511,7 @@ function p4est_connectivity_from_hohqmesh_abaqus(meshfile,
     # since the Abaqus `.inp` format always stores 3D coordinates.
     vertices = unsafe_wrap(Array, connectivity_pw.vertices, (3, n_vertices))
 
-    # Readin all the information from the mesh file into a string array
+    # Read in all the information from the mesh file into a string array
     file_lines = readlines(open(meshfile))
 
     # Get the file index where the mesh polynomial degree is given in the meshfile

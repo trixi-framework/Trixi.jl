@@ -8,7 +8,7 @@
 # everything related to a DG semidiscretization in 3D,
 # currently limited to Lobatto-Legendre nodes
 
-function create_f_threaded(mesh::AbstractMesh{3}, equations,
+function create_f_threaded(mesh::AbstractTensorProductMesh{3}, equations,
                            dg::DG, uEltype)
     A4d = Array{uEltype, 4}
 
@@ -58,7 +58,7 @@ end
 function check_axes_f_threaded(f1_L_threaded, f1_R_threaded,
                                f2_L_threaded, f2_R_threaded,
                                f3_L_threaded, f3_R_threaded,
-                               mesh::AbstractMesh{3}, equations, dg::DG)
+                               mesh::AbstractTensorProductMesh{3}, equations, dg::DG)
     f1_axes = (eachvariable(equations),
                Base.OneTo(nnodes(dg) + 1), eachnode(dg), eachnode(dg))
     f2_axes = (eachvariable(equations),
@@ -1611,8 +1611,8 @@ function calc_sources!(backend::Nothing, du, u, t, source_terms::Nothing,
 end
 
 # The type parameter `Source` forces Julia to specialize on `source_terms`. Otherwise,
-# Julia v1.10 cannot infer the call of `source_terms` with the splatted auxiliary variables
-# below, which allocates.
+# Julia v1.10 and v1.11 cannot infer the call of `source_terms` with the splatted auxiliary
+# variables below, which allocates (see JuliaLang/julia#58070).
 function calc_sources!(backend::Nothing, du, u, t, source_terms::Source,
                        equations::AbstractEquations{3}, dg::DG, cache) where {Source}
     @unpack node_coordinates = cache.elements

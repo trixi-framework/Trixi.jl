@@ -156,7 +156,8 @@ end
 
 # Buffers to interpolate the auxiliary variables to the analysis nodes,
 # or `nothing` if the equations do not have auxiliary variables
-function create_cache_analysis_aux(analyzer, mesh::AbstractMesh{3}, equations, dg::DG,
+function create_cache_analysis_aux(analyzer, mesh::AbstractTensorProductMesh{3},
+                                   equations, dg::DG,
                                    cache)
     aux = get_aux_vars(cache)
     aux === nothing && return nothing, nothing, nothing
@@ -220,10 +221,10 @@ function calc_error_norms(func, u, t, analyzer,
     return l2_error, linf_error
 end
 
-function calc_error_norms(func, u, t, analyzer,
+function calc_error_norms(func::Func, u, t, analyzer,
                           mesh::Union{StructuredMesh{3}, P4estMesh{3}, T8codeMesh{3}},
                           equations, initial_condition,
-                          dg::DGSEM, cache, cache_analysis)
+                          dg::DGSEM, cache, cache_analysis) where {Func}
     @unpack vandermonde, weights = analyzer
     @unpack u_local, u_tmp1, u_tmp2, x_local, x_tmp1, x_tmp2, jacobian_local, jacobian_tmp1, jacobian_tmp2 = cache_analysis
     @unpack aux_local, aux_tmp1, aux_tmp2 = cache_analysis
@@ -294,7 +295,7 @@ end
 # This avoids the need to divide the RHS of the DG scheme by the Jacobian when computing
 # the time derivative of entropy, see `entropy_change_reference_element`.
 Base.@propagate_inbounds function integrate_reference_element(func::Func, u, element,
-                                                              ::Type{<:AbstractMesh{3}},
+                                                              ::Type{<:AbstractTensorProductMesh{3}},
                                                               equations, dg::DGSEM,
                                                               cache,
                                                               args...) where {Func}
@@ -314,7 +315,7 @@ end
 # Calculate ∫_e (∂S/∂u ⋅ ∂u/∂t) dΩ_e where the result on element 'e' is kept in reference space
 # Note that ∂S/∂u = w(u) with entropy variables w
 Base.@propagate_inbounds function entropy_change_reference_element(du, u, element,
-                                                                   MeshT::Type{<:AbstractMesh{3}},
+                                                                   MeshT::Type{<:AbstractTensorProductMesh{3}},
                                                                    equations, dg::DGSEM,
                                                                    cache, args...)
     # Not a `do` block since `Base.@propagate_inbounds` cannot be applied to it

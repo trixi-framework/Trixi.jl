@@ -88,18 +88,28 @@ end
 This macro is an extension of [`@trixi_timeit`](@ref) that also synchronizes the given `backend` after executing the given `expression`.
 This is useful to get accurate timing measurements for GPU backends, where the execution of kernels is asynchronous.
 The synchronization ensures that all GPU operations are completed before the timer is stopped.
+The synchronization is skipped if timings are disabled, either via
+`TrixiBase.disable_debug_timings()` (or the corresponding preference of TrixiBase.jl)
+or via `TimerOutputs.disable_timer!(timer())`.
 
 See also [`@trixi_timeit`](@ref).
 """
 macro trixi_timeit_ext(backend, timer_output, label, expr)
+    # Evaluate `timer_output` only once, since it is required to check whether the
+    # timer is enabled
+    to = gensym("timer_output")
     expr = quote
         local val = $(esc(expr))
-        if $(esc(backend)) !== nothing && $(TrixiBase).timeit_debug_enabled()
+        if $(esc(backend)) !== nothing && $(TrixiBase).timeit_debug_enabled() &&
+           $to.enabled
             $(KernelAbstractions.synchronize)($(esc(backend)))
         end
         val
     end
-    return :(@trixi_timeit($(esc(timer_output)), $(esc(label)), $(expr)))
+    return quote
+        local $to = $(esc(timer_output))
+        @trixi_timeit($to, $(esc(label)), $(expr))
+    end
 end
 
 # Compatibility shim for `AcceleratedKernels.mapreduce`, which takes the `backend` as
@@ -180,17 +190,14 @@ end
     ode_default_options()
 
 Return the default options for OrdinaryDiffEq's `solve`. Pass `ode_default_options()...` to `solve`
-to only return the solution at the final time and enable **MPI aware** error-based step size control,
-whenever MPI is used.
+to only return the solution at the final time and to use [`ode_norm`](@ref) and
+[`ode_unstable_check`](@ref) for error-based step size control and for checking for instabilities.
+These are aware of the parallelization approach used by Trixi.jl, e.g., MPI, multi-threading, or GPUs.
 For example, use `solve(ode, alg; ode_default_options()...)`.
 """
 function ode_default_options()
-    if mpi_isparallel()
-        return (; save_everystep = false, internalnorm = ode_norm,
-                unstable_check = ode_unstable_check)
-    else
-        return (; save_everystep = false)
-    end
+    return (; save_everystep = false, internalnorm = ode_norm,
+            unstable_check = ode_unstable_check)
 end
 
 # Print informative message at startup

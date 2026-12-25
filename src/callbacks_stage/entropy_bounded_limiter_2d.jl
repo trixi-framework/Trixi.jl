@@ -6,7 +6,8 @@
 #! format: noindent
 
 function limiter_entropy_bounded!(u, u_prev, exp_entropy_decrease_max,
-                                  mesh::AbstractMesh{2}, equations, dg::DGSEM, cache)
+                                  mesh::AbstractTensorProductMesh{2}, equations,
+                                  dg::DGSEM, cache)
     @threaded for element in eachelement(dg, cache)
         # Minimum exponentiated entropy within the current `element`
         # of the previous iterate `u_prev`

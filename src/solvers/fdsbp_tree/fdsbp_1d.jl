@@ -78,6 +78,8 @@ function calc_volume_integral!(backend, du, u,
     Q_split_base, row_ids, rows, vals = sparse_operator_data(Q_split)
 
     @threaded for element in eachelement(dg, cache)
+        set_zero_element!(du, element)
+
         for i in eachnode(dg)
             u_node = get_node_vars(u, equations, dg, i, element)
 
@@ -132,6 +134,8 @@ function calc_volume_integral!(backend::Nothing, du, u,
     # Use the tensor product structure to compute the discrete derivatives of
     # the fluxes line-by-line and add them to `du` for each element.
     @threaded for element in eachelement(dg, cache)
+        set_zero_element!(du, element)
+
         f_element = f_threaded[Threads.threadid()]
         u_element = view(u_vectors, :, element)
 
@@ -183,6 +187,8 @@ function calc_volume_integral!(backend::Nothing, du, u,
     # Use the tensor product structure to compute the discrete derivatives of
     # the fluxes line-by-line and add them to `du` for each element.
     @threaded for element in eachelement(dg, cache)
+        set_zero_element!(du, element)
+
         # f_minus_plus_element wraps the storage provided by f_minus_element and
         # f_plus_element such that we can use a single plain broadcasting below.
         # f_minus_element and f_plus_element are updated in broadcasting calls
@@ -264,88 +270,6 @@ end
 # Periodic FDSBP operators need to use a single element without boundaries
 function calc_surface_integral!(backend::Nothing, du, u, mesh::TreeMesh1D,
                                 equations, surface_integral::SurfaceIntegralWeakForm,
-                                dg::PeriodicFDSBP, cache)
-    @assert nelements(dg, cache) == 1
-    return nothing
-end
-
-# Specialized interface flux computation because the upwind solver does
-# not require a standard numerical flux (Riemann solver). The flux splitting
-# already separates the solution information into right-traveling and
-# left-traveling information. So we only need to compute the appropriate
-# flux information at each side of an interface.
-function calc_interface_flux!(surface_flux_values,
-                              mesh::TreeMesh{1},
-                              have_nonconservative_terms::False, equations,
-                              surface_integral::SurfaceIntegralUpwind,
-                              dg::FDSBP, cache)
-    @unpack splitting = surface_integral
-    @unpack u, neighbor_ids, orientations = cache.interfaces
-
-    @threaded for interface in eachinterface(dg, cache)
-        # Get neighboring elements
-        left_id = neighbor_ids[1, interface]
-        right_id = neighbor_ids[2, interface]
-
-        # Determine interface direction with respect to elements:
-        # orientation = 1: left -> 2, right -> 1
-        left_direction = 2 * orientations[interface]
-        right_direction = 2 * orientations[interface] - 1
-
-        # Pull the left and right solution data
-        u_ll, u_rr = get_surface_node_vars(u, equations, dg, interface)
-
-        # Compute the upwind coupling terms where right-traveling
-        # information comes from the left and left-traveling information
-        # comes from the right
-        flux_minus_rr = splitting(u_rr, Val{:minus}(), orientations[interface],
-                                  equations)
-        flux_plus_ll = splitting(u_ll, Val{:plus}(), orientations[interface], equations)
-
-        # Save the upwind coupling into the appropriate side of the elements
-        for v in eachvariable(equations)
-            surface_flux_values[v, left_direction, left_id] = flux_minus_rr[v]
-            surface_flux_values[v, right_direction, right_id] = flux_plus_ll[v]
-        end
-    end
-
-    return nothing
-end
-
-# Implementation of fully upwind SATs. The surface flux values are pre-computed
-# in the specialized `calc_interface_flux` routine. These SATs are still of
-# a strong form penalty type, except that the interior flux at a particular
-# side of the element are computed in the upwind direction.
-function calc_surface_integral!(backend::Nothing, du, u, mesh::TreeMesh{1},
-                                equations, surface_integral::SurfaceIntegralUpwind,
-                                dg::FDSBP, cache)
-    inv_weight_left = inv(left_boundary_weight(dg.basis))
-    inv_weight_right = inv(right_boundary_weight(dg.basis))
-    @unpack surface_flux_values = cache.elements
-    @unpack splitting = surface_integral
-
-    @threaded for element in eachelement(dg, cache)
-        # surface at -x
-        u_node = get_node_vars(u, equations, dg, 1, element)
-        f_node = splitting(u_node, Val{:plus}(), 1, equations)
-        f_num = get_node_vars(surface_flux_values, equations, dg, 1, element)
-        multiply_add_to_node_vars!(du, inv_weight_left, -(f_num - f_node),
-                                   equations, dg, 1, element)
-
-        # surface at +x
-        u_node = get_node_vars(u, equations, dg, nnodes(dg), element)
-        f_node = splitting(u_node, Val{:minus}(), 1, equations)
-        f_num = get_node_vars(surface_flux_values, equations, dg, 2, element)
-        multiply_add_to_node_vars!(du, inv_weight_right, +(f_num - f_node),
-                                   equations, dg, nnodes(dg), element)
-    end
-
-    return nothing
-end
-
-# Periodic FDSBP operators need to use a single element without boundaries
-function calc_surface_integral!(backend::Nothing, du, u, mesh::TreeMesh1D,
-                                equations, surface_integral::SurfaceIntegralUpwind,
                                 dg::PeriodicFDSBP, cache)
     @assert nelements(dg, cache) == 1
     return nothing

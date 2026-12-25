@@ -53,6 +53,15 @@ function create_cache_hyperbolic(mesh::P4estMeshView, equations::AbstractEquatio
                                         elements_parent)
     mortars_parent = init_mortars(mesh.parent, equations, dg.basis, elements_parent)
 
+    # The view uses the mortar container of the parent mesh unchanged, i.e., its
+    # `neighbor_ids` refer to elements of the parent mesh, while all element arrays of
+    # the view are indexed by the elements of the view. This is only consistent if
+    # there are no mortars.
+    if nmortars(mortars_parent) > 0
+        throw(ArgumentError("`P4estMeshView` requires a conforming parent mesh, " *
+                            "but the parent mesh has $(nmortars(mortars_parent)) mortars"))
+    end
+
     # Extract data for views.
     elements, interfaces, boundaries, mortars, neighbor_ids_parent = extract_p4est_mesh_view(elements_parent,
                                                                                              interfaces_parent,

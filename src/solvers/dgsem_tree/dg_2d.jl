@@ -37,7 +37,7 @@ function create_cache_hyperbolic(mesh::Union{TreeMesh{2}, TreeMesh{3}}, equation
     return cache
 end
 
-function create_f_threaded(mesh::AbstractMesh{2}, equations,
+function create_f_threaded(mesh::AbstractTensorProductMesh{2}, equations,
                            dg::DG, uEltype)
     A3d = Array{uEltype, 3}
 
@@ -74,7 +74,7 @@ end
 # we assume in the inner loops of Trixi.jl.
 function check_axes_f_threaded(f1_L_threaded, f1_R_threaded,
                                f2_L_threaded, f2_R_threaded,
-                               mesh::AbstractMesh{2}, equations, dg::DG)
+                               mesh::AbstractTensorProductMesh{2}, equations, dg::DG)
     f1_axes = (eachvariable(equations), Base.OneTo(nnodes(dg) + 1), eachnode(dg))
     f2_axes = (eachvariable(equations), eachnode(dg), Base.OneTo(nnodes(dg) + 1))
     check_axes_threaded(f1_L_threaded, f1_axes)
@@ -141,11 +141,6 @@ function rhs_hyperbolic!(backend::Nothing,
                          equations,
                          boundary_conditions, source_terms::Source,
                          dg::DG, cache) where {Source}
-    # Reset du
-    @trixi_timeit timer() "reset ∂u/∂t" begin
-        set_zero!(du, dg, cache)
-    end
-
     # Calculate volume integral
     @trixi_timeit timer() "volume integral" begin
         calc_volume_integral!(backend, du, u, mesh,
@@ -1554,8 +1549,8 @@ function calc_sources!(backend::Nothing, du, u, t, source_terms::Nothing,
 end
 
 # The type parameter `Source` forces Julia to specialize on `source_terms`. Otherwise,
-# Julia v1.10 cannot infer the call of `source_terms` with the splatted auxiliary variables
-# below, which allocates.
+# Julia v1.10 and v1.11 cannot infer the call of `source_terms` with the splatted auxiliary
+# variables below, which allocates (see JuliaLang/julia#58070).
 function calc_sources!(backend::Nothing, du, u, t, source_terms::Source,
                        equations::AbstractEquations{2}, dg::DG, cache) where {Source}
     @unpack node_coordinates = cache.elements

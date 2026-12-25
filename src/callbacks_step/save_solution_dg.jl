@@ -124,7 +124,7 @@ function save_solution_file(u, time, dt, timestep,
 
     # Convert to different set of variables if requested.
     if solution_variables === cons2cons
-        data = u
+        data = parent(u)
         n_vars = nvariables(equations)
     else
         data = map(u_node -> solution_variables(u_node, equations), parent(u))
@@ -147,6 +147,7 @@ function save_solution_file(u, time, dt, timestep,
 
         attributes(file)["element_type"] = dg.basis.element_type |> typeof |> nameof |>
                                            string
+        attributes(file)["approximation_type"] = get_approximation_type_string(dg.basis.approximation_type)
         attributes(file)["n_vars"] = n_vars
         attributes(file)["n_elements"] = nelements(dg, cache)
         attributes(file)["dof_per_elem"] = length(dg.basis.r)

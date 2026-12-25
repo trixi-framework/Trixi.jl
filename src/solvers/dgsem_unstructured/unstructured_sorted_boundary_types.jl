@@ -145,6 +145,31 @@ function reinit!(boundary_types_container::UnstructuredSortedBoundaryTypes,
     return boundary_types_container
 end
 
-# @eval due to @muladd
-@eval Adapt.@adapt_structure(UnstructuredSortedBoundaryTypes)
+# `init_boundary_data` matches the entries of `boundary_conditions` and
+# `boundary_condition_types` via `===`. Thus, each unique boundary condition is adapted
+# only once and `boundary_conditions` is rebuilt from the adapted objects. Adapting both
+# fields independently would create distinct copies of boundary conditions containing
+# mutable data (e.g., arrays), so that `reinit!` would not find any boundary indices.
+function Adapt.adapt_structure(to,
+                               boundary_types_container::UnstructuredSortedBoundaryTypes)
+    @unpack boundary_condition_types, boundary_indices, boundary_conditions,
+    boundary_symbol_indices = boundary_types_container
+
+    boundary_condition_types_adapted = map(boundary_condition -> adapt(to,
+                                                                       boundary_condition),
+                                           boundary_condition_types)
+    boundary_conditions_adapted = map(boundary_conditions) do boundary_condition
+        j = findfirst(bc -> bc === boundary_condition, boundary_condition_types)
+        if j === nothing
+            error("Boundary condition $boundary_condition is not contained in " *
+                  "the unique boundary condition types $boundary_condition_types.")
+        end
+        return boundary_condition_types_adapted[j]
+    end
+
+    return UnstructuredSortedBoundaryTypes(boundary_condition_types_adapted,
+                                           adapt(to, boundary_indices),
+                                           boundary_conditions_adapted,
+                                           adapt(to, boundary_symbol_indices))
+end
 end # @muladd

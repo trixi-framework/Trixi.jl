@@ -30,7 +30,8 @@ end
 # Check whether the thread-local storage of `indicator_hg` has the axes we assume in
 # `calc_indicator_hennemann_gassner!`. The size of this storage is determined by the
 # basis passed when constructing the indicator, which may differ from the one of `dg`.
-function check_axes_indicator_hennemann_gassner(indicator_hg, mesh::AbstractMesh{2},
+function check_axes_indicator_hennemann_gassner(indicator_hg,
+                                                mesh::AbstractTensorProductMesh{2},
                                                 dg)
     @unpack indicator_threaded, modal_threaded, modal_tmp1_threaded = indicator_hg.cache
     expected_axes = (eachnode(dg), eachnode(dg))
@@ -52,7 +53,8 @@ end
 # e.g., via `Base.@propagate_inbounds`, can make the threaded loop calling this kernel
 # slower.
 @inline function calc_indicator_hennemann_gassner!(indicator_hg, threshold, parameter_s,
-                                                   u, element, mesh::AbstractMesh{2},
+                                                   u, element,
+                                                   mesh::AbstractTensorProductMesh{2},
                                                    equations, dg, cache)
     @unpack alpha_max, alpha_min, alpha_smooth, variable = indicator_hg
     @unpack alpha, alpha_tmp, indicator_threaded, modal_threaded,
@@ -128,7 +130,7 @@ end
 function apply_smoothing!(mesh::Union{TreeMesh{2}, P4estMesh{2}, T8codeMesh{2}}, alpha,
                           alpha_tmp, dg,
                           cache)
-    # Copy alpha values such that smoothing is indpedenent of the element access order
+    # Copy alpha values such that smoothing is independent of the element access order
     alpha_tmp .= alpha
 
     # Explicit bounds check, which allows us to assume inbounds access below.

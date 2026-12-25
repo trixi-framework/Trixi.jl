@@ -81,6 +81,25 @@ end
     return degrees
 end
 
+# Total polynomial degrees of the orthonormal modal basis functions on tetrahedra, in
+# the order used by NodesAndModes.jl. As for triangles, this order is *not* hierarchical.
+@inline function simplex_mode_degrees(N, ::Tet)
+    degrees = Vector{Int}(undef, nmodes(N, Tet()))
+    mode = 1
+    # Same loop structure as `NodesAndModes.basis(::Tet, N, r, s, t)`:
+    # The basis function with index `mode` has degrees `i`, `j`, and `k` in the
+    # collapsed coordinates `a`, `b`, and `c`, respectively.
+    for i in 0:N
+        for j in 0:(N - i)
+            for k in 0:(N - i - j)
+                degrees[mode] = i + j + k
+                mode += 1
+            end
+        end
+    end
+    return degrees
+end
+
 # calculates the inverse of the Vandermonde matrix for shock capturing purposes (only!).
 # This version is for nodal simplicial SBP elements. Note that the inverse Vandermonde
 # matrix first projects from solution values at SBP nodes to degree N polynomials,
@@ -89,9 +108,9 @@ end
 # functions, so that the first `nmodes(k, element_type)` coefficients are the ones of
 # the L2 projection onto polynomials of degree `k`.
 function calc_inverse_vandermonde(basis::DGMultiBasis{NDIMS, <:Union{Tri, Tet}, <:SBP}) where {NDIMS}
-    (; N, element_type, r, s, VDM, wq) = basis
+    (; N, element_type, rst, VDM, wq) = basis
 
-    interp_matrix_to_quad_points = StartUpDG.vandermonde(element_type, N, r, s) /
+    interp_matrix_to_quad_points = StartUpDG.vandermonde(element_type, N, rst...) /
                                    VDM
 
     # note that this mass matrix is not necessarily diagonal
@@ -219,6 +238,15 @@ function (indicator_hg::IndicatorHennemannGassner)(u, mesh::DGMultiMesh,
     threshold = 0.5f0 * 10^(-1.8 * (dg.basis.N + 1)^0.25)
     parameter_s = log((1 - 0.0001) / 0.0001)
 
+    # The sizes and index ranges of the modal coefficients are the same for all elements.
+    # They are computed outside of the threaded loop, since `NDIMS` is not a compile-time
+    # constant inside the closure of `@threaded`, resulting in type instabilities and
+    # allocations with more than one thread.
+    # `Returns(x)` is equivalent to `_ -> x`, with possibly fewer allocations.
+    modal_size = ntuple(Returns(dg.basis.N + 1), NDIMS)
+    clip_1_ranges = ntuple(Returns(Base.OneTo(dg.basis.N)), NDIMS)
+    clip_2_ranges = ntuple(Returns(Base.OneTo(dg.basis.N - 1)), NDIMS)
+
     @threaded for element in eachelement(mesh, dg)
         indicator = indicator_threaded[Threads.threadid()]
         modal_ = modal_threaded[Threads.threadid()]
@@ -232,24 +260,16 @@ function (indicator_hg::IndicatorHennemannGassner)(u, mesh::DGMultiMesh,
         # multiply by invVDM::SimpleKronecker
         LinearAlgebra.mul!(modal_, inverse_vandermonde, indicator)
 
-        # Create Returns functors to return the constructor args (e.g., Base.OneTo(dg.basis.N)) no matter what
-        # Returns(Base.OneTo(dg.basis.N)) equiv to _ -> Base.OneTo(dg.basis.N), with possibly fewer allocs
-        return_N_plus_one = Returns(dg.basis.N + 1)
-        return_to_N_minus_one = Returns(Base.OneTo(dg.basis.N - 1))
-        return_to_N = Returns(Base.OneTo(dg.basis.N))
-
         # As of Julia 1.9, Base.ReshapedArray does not produce allocations when setting values.
         # Thus, Base.ReshapedArray should be used if you are setting values in the array.
         # `reshape` is fine if you are only accessing values.
         # Here, we reshape modal coefficients to expose the tensor product structure.
 
-        modal = Base.ReshapedArray(modal_, ntuple(return_N_plus_one, NDIMS), ())
+        modal = Base.ReshapedArray(modal_, modal_size, ())
 
         # Calculate total energies for all modes, all modes minus the highest mode, and
         # all modes without the two highest modes
         total_energy = sum(abs2, modal)
-        clip_1_ranges = ntuple(return_to_N, NDIMS)
-        clip_2_ranges = ntuple(return_to_N_minus_one, NDIMS)
         # These splattings do not seem to allocate as of Julia 1.9.0?
         total_energy_clip1 = sum(abs2, view(modal, clip_1_ranges...))
         total_energy_clip2 = sum(abs2, view(modal, clip_2_ranges...))
