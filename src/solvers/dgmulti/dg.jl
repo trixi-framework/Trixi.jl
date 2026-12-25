@@ -430,15 +430,13 @@ end
 function max_dt(u, t, mesh::DGMultiMesh,
                 constant_diffusivity::False, equations,
                 equations_parabolic::AbstractEquationsParabolic,
-                dg::DGMulti{NDIMS},
-                cache) where {NDIMS}
+                dg::DGMulti, cache)
     @unpack md = mesh
     rd = dg.basis
 
     dt_min = floatmax(typeof(t))
     @batch reduction=(min, dt_min) for e in eachelement(mesh, dg, cache)
         h_e = StartUpDG.estimate_h(e, rd, md)
-        # `NDIMS` is not a compile-time constant inside of `@batch`, but `ndims(mesh)` is
         max_speeds = ntuple(Returns(nextfloat(zero(t))), Val(ndims(mesh)))
         for i in Base.OneTo(rd.Np) # loop over nodes
             lambda_i = max_abs_speeds(u[i, e], equations)
@@ -460,8 +458,7 @@ end
 function max_dt(u, t, mesh::DGMultiMesh,
                 constant_diffusivity::True, equations,
                 equations_parabolic::AbstractEquationsParabolic,
-                dg::DGMulti{NDIMS},
-                cache) where {NDIMS}
+                dg::DGMulti, cache)
     @unpack md = mesh
     rd = dg.basis
 
@@ -487,15 +484,13 @@ end
 
 # for the stepsize callback
 function max_dt(u, t, mesh::DGMultiMesh,
-                constant_speed::False, equations, dg::DGMulti{NDIMS},
-                cache) where {NDIMS}
+                constant_speed::False, equations, dg::DGMulti, cache)
     @unpack md = mesh
     rd = dg.basis
 
     dt_min = floatmax(typeof(t))
     @batch reduction=(min, dt_min) for e in eachelement(mesh, dg, cache)
         h_e = StartUpDG.estimate_h(e, rd, md)
-        # `NDIMS` is not a compile-time constant inside of `@batch`, but `ndims(mesh)` is
         max_speeds = ntuple(Returns(nextfloat(zero(t))), Val(ndims(mesh)))
         for i in Base.OneTo(rd.Np) # loop over nodes
             lambda_i = max_abs_speeds(u[i, e], equations)
@@ -511,8 +506,7 @@ function max_dt(u, t, mesh::DGMultiMesh,
 end
 
 function max_dt(u, t, mesh::DGMultiMesh,
-                constant_speed::True, equations, dg::DGMulti{NDIMS},
-                cache) where {NDIMS}
+                constant_speed::True, equations, dg::DGMulti, cache)
     @unpack md = mesh
     rd = dg.basis
 
