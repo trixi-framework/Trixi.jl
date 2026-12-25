@@ -336,8 +336,7 @@ end
 function max_dt(u, t, mesh::DGMultiMesh,
                 constant_diffusivity::False, equations,
                 equations_parabolic::AbstractEquationsParabolic,
-                dg::DGMulti{NDIMS},
-                cache) where {NDIMS}
+                dg::DGMulti, cache)
     @unpack md = mesh
     rd = dg.basis
 
@@ -365,8 +364,7 @@ end
 function max_dt(u, t, mesh::DGMultiMesh,
                 constant_diffusivity::True, equations,
                 equations_parabolic::AbstractEquationsParabolic,
-                dg::DGMulti{NDIMS},
-                cache) where {NDIMS}
+                dg::DGMulti, cache)
     @unpack md = mesh
     rd = dg.basis
 
@@ -392,8 +390,7 @@ end
 
 # for the stepsize callback
 function max_dt(u, t, mesh::DGMultiMesh,
-                constant_speed::False, equations, dg::DGMulti{NDIMS},
-                cache) where {NDIMS}
+                constant_speed::False, equations, dg::DGMulti, cache)
     @unpack md = mesh
     rd = dg.basis
 
@@ -415,8 +412,7 @@ function max_dt(u, t, mesh::DGMultiMesh,
 end
 
 function max_dt(u, t, mesh::DGMultiMesh,
-                constant_speed::True, equations, dg::DGMulti{NDIMS},
-                cache) where {NDIMS}
+                constant_speed::True, equations, dg::DGMulti, cache)
     @unpack md = mesh
     rd = dg.basis
 
