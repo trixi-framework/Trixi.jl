@@ -5,10 +5,10 @@
 #! format: noindent
 
 # Sparse low-order operators for the subcell finite volume scheme on the Gauss nodes
-function create_cache_volume_integral(mesh::DGMultiMesh{NDIMS}, equations,
+function create_cache_volume_integral(mesh::DGMultiMesh, equations,
                                       volume_integral::VolumeIntegralShockCapturingHGType,
                                       dg::DGMultiFluxDiff{<:GaussSBP}, cache_containers,
-                                      uEltype) where {NDIMS}
+                                      uEltype)
     (; volume_integral_default, volume_integral_blend_high_order) = volume_integral
     @assert volume_integral_default isa VolumeIntegralFluxDifferencing "DGMulti is currently only compatible with `VolumeIntegralFluxDifferencing` as `volume_integral_default`"
     @assert volume_integral_blend_high_order isa VolumeIntegralFluxDifferencing "DGMulti is currently only compatible with `VolumeIntegralFluxDifferencing` as `volume_integral_blend_high_order`"

@@ -20,11 +20,11 @@
 # Creates the sparse low order SBP operators and their joint sparsity pattern. The kernel
 # below additionally reads `cache.dxidxhatj` and `cache.du_local_threaded`, which the
 # caches of flux differencing solvers (`DGMultiFluxDiffSBP`) provide.
-function create_cache_volume_integral(mesh::DGMultiMesh{NDIMS}, equations,
+function create_cache_volume_integral(mesh::DGMultiMesh, equations,
                                       volume_integral::Union{VolumeIntegralShockCapturingHGType,
                                                              VolumeIntegralPureLGLFiniteVolume},
                                       dg::DGMultiSBP, cache_containers,
-                                      uEltype) where {NDIMS}
+                                      uEltype)
     element_to_element_connectivity = build_element_to_element_connectivity(mesh, dg)
 
     # create skew-symmetric parts of sparse hybridized operators for low order scheme.
