@@ -1569,7 +1569,7 @@ end
     @test max_abs_rhs_parabolic(semi) < 1.0e-9
 end
 
-@testitem "Parabolic2D: TreeMesh2D/P4estMesh2D/DGMulti: Neumann and adiabatic wall BCs (linear solution)" setup=[
+@testitem "Parabolic2D: TreeMesh2D/P4estMesh2D/DGMulti: Neumann, adiabatic, and radiative wall BCs (linear solution)" setup=[
     Setup,
     Parabolic2D
 ] tags=[:parabolic_part1] begin
@@ -1753,6 +1753,78 @@ end
                                boundary_condition_slip_wall)
         du = reshape(du_ode, nvariables(equations), :)
         @test maximum(abs, du .- SVector(0, 0, 0, mu * (0.4 + 0.2)^2)) < 1.0e-9
+    end
+
+    # Fluid at rest with a linear temperature in x-direction and radiative-adiabatic
+    # walls at x = -1 and x = 0. The far-field temperatures are chosen such that the
+    # radiated heat fluxes balance the conductive heat fluxes `kappa * dT/dn` of the
+    # linear solution, i.e., `kappa * dT/dn = -eps_times_sigma * (T_w^4 - T_far^4)`.
+    # This requires the temperature at the wall in the `Divergence` stage, i.e., it
+    # checks that the solvers pass the transformed solution as `u_inner` there.
+    temperature_x(x) = 2 + 0.3 * x[1]
+    function initial_condition_rest_x(x, t, equations)
+        return prim2cons(SVector(1, 0, 0, R * temperature_x(x)), equations)
+    end
+    emissivity = 0.5
+    stefan_boltzmann = 1.0
+    eps_times_sigma = emissivity * stefan_boltzmann
+    function radiative_wall(T_wall, normal_heat_flux)
+        T_far_field = (T_wall^4 + normal_heat_flux / eps_times_sigma)^(1 / 4)
+        heat_bc = RadiativeAdiabatic(; emissivity, T_far_field, stefan_boltzmann)
+        return BoundaryConditionNavierStokesWall(NoSlip((x, t, equations) -> (0.0, 0.0)),
+                                                 heat_bc)
+    end
+    wall_left = radiative_wall(temperature_x((-1, 0)), -0.3 * kappa)
+    wall_right = radiative_wall(temperature_x((0, 0)), 0.3 * kappa)
+    wall_noslip = wall(NoSlip((x, t, equations) -> (0.0, 0.0)), 0.0)
+
+    # Only with the primitive gradient variables (default), the gradients of a linear
+    # temperature are computed exactly. The entropy variables are nonlinear in the
+    # temperature, i.e., the parabolic terms do not vanish exactly for them. Both
+    # gradient variables are tested in "Unit: RadiativeAdiabatic wall boundary condition".
+    boundary_conditions_parabolic = (; x_neg = wall_left, x_pos = wall_right,
+                                     y_neg = wall_noslip, y_pos = wall_noslip)
+    @test max_abs_rhs_parabolic(mesh_p4est, solver_p4est, equations,
+                                equations_parabolic,
+                                initial_condition_rest_x,
+                                boundary_conditions_parabolic,
+                                boundary_condition_slip_wall) < 1.0e-9
+
+    boundary_conditions_parabolic = (; left = wall_left, right = wall_right,
+                                     bottom = wall_noslip, top = wall_noslip)
+    @test max_abs_rhs_parabolic(mesh_dgmulti, solver_dgmulti, equations,
+                                equations_parabolic,
+                                initial_condition_rest_x,
+                                boundary_conditions_parabolic,
+                                boundary_condition_slip_wall) < 1.0e-9
+
+    # On the `TreeMesh`, the radiative-adiabatic walls are tested for both orientations.
+    # This checks that the solution at the correct boundary node is passed as `u_inner`
+    # in the `Divergence` stage. Without boundary nodes, the solution is interpolated to
+    # the boundary for the Gauss-Legendre basis.
+    for solver_tree in solvers_tree, orientation in 1:2
+        temperature_linear(x) = 2 + 0.3 * x[orientation]
+        function initial_condition_rest_linear(x, t, equations)
+            return prim2cons(SVector(1, 0, 0, R * temperature_linear(x)), equations)
+        end
+        # Boundaries of the domain [-1, 0] x [-0.5, 0.5] in the direction `orientation`
+        x_min = orientation == 1 ? SVector(-1.0, 0.0) : SVector(0.0, -0.5)
+        x_max = orientation == 1 ? SVector(0.0, 0.0) : SVector(0.0, 0.5)
+        walls = ntuple(4) do direction
+            if direction == 2 * orientation - 1
+                return radiative_wall(temperature_linear(x_min), -0.3 * kappa)
+            elseif direction == 2 * orientation
+                return radiative_wall(temperature_linear(x_max), 0.3 * kappa)
+            else
+                return wall_noslip
+            end
+        end
+        boundary_conditions_parabolic = NamedTuple{(:x_neg, :x_pos, :y_neg, :y_pos)}(walls)
+        @test max_abs_rhs_parabolic(mesh_tree, solver_tree, equations,
+                                    equations_parabolic,
+                                    initial_condition_rest_linear,
+                                    boundary_conditions_parabolic,
+                                    boundary_condition_slip_wall) < 1.0e-9
     end
 end
 
@@ -2264,6 +2336,31 @@ end
                         # errors are pure roundoff noise that is not reproduced bitwise.
                         # Thus, relax the error tolerances.
                         atol=1e-10)
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
+end
+
+@testitem "Parabolic2D: P4estMesh2D: elixir_navierstokes_cylinder_bowshock_radiation.jl" setup=[
+    Setup,
+    Parabolic2D
+] tags=[:parabolic_part2] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "p4est_2d_dgsem",
+                                 "elixir_navierstokes_cylinder_bowshock_radiation.jl"),
+                        tspan=(0.0, 1e-6),
+                        l2=[
+                            0.00026638671971830873,
+                            0.10327651685629116,
+                            0.17260199277191254,
+                            497.7477217220675
+                        ],
+                        linf=[
+                            0.019213400892182382,
+                            6.998794928372237,
+                            10.587211149307953,
+                            33673.90921421821
+                        ])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)

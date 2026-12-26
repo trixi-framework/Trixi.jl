@@ -1860,6 +1860,108 @@ end
     end
 end
 
+@testitem "Unit: RadiativeAdiabatic wall boundary condition" setup=[Setup, UnitTests] tags=[:misc_part1] begin
+    # Defaults: black body radiating to surroundings at 0 K, Stefan-Boltzmann constant in SI units
+    heat_bc = RadiativeAdiabatic()
+    @test heat_bc isa RadiativeAdiabatic{Float64}
+    @test heat_bc.eps_times_sigma == 5.670374419e-8
+    @test iszero(heat_bc.T_far_field4)
+
+    heat_bc = RadiativeAdiabatic(emissivity = 0.85, T_far_field = 250)
+    @test heat_bc isa RadiativeAdiabatic{Float64}
+    @test heat_bc.eps_times_sigma ≈ 0.85 * 5.670374419e-8
+    @test heat_bc.T_far_field4 == 250.0^4
+
+    heat_bc = RadiativeAdiabatic(emissivity = 0.5f0, T_far_field = 2.0f0,
+                                 stefan_boltzmann = 3.0f0)
+    @test heat_bc isa RadiativeAdiabatic{Float32}
+
+    # The default value of the Stefan-Boltzmann constant is promoted as well
+    heat_bc = RadiativeAdiabatic(emissivity = 0.5f0, T_far_field = 2.0f0)
+    @test heat_bc isa RadiativeAdiabatic{Float64}
+
+    # `trixi_adapt` converts the real type of the parameters of the wall
+    boundary_condition = BoundaryConditionNavierStokesWall(NoSlip((x, t, equations) -> (0.0,
+                                                                                        0.0)),
+                                                           RadiativeAdiabatic(emissivity = 0.85,
+                                                                              T_far_field = 250))
+    boundary_condition_32 = Trixi.trixi_adapt(Array, Float32, boundary_condition)
+    @test boundary_condition_32 isa BoundaryConditionNavierStokesWall
+    @test boundary_condition_32.boundary_condition_heat_flux isa RadiativeAdiabatic{Float32}
+    @test boundary_condition_32.boundary_condition_heat_flux.eps_times_sigma ≈
+          0.85f0 * 5.670374419f-8
+    @test boundary_condition_32.boundary_condition_heat_flux.T_far_field4 ≈ 250.0f0^4
+    @test boundary_condition_32.boundary_condition_velocity ===
+          boundary_condition.boundary_condition_velocity
+
+    # Moving wall to check also the work of the viscous stresses
+    equations = CompressibleEulerEquations2D(1.4)
+    velocity_bc = NoSlip((x, t, equations) -> SVector(1.0, 2.0))
+    heat_bc = RadiativeAdiabatic(emissivity = 0.5, T_far_field = 1.0,
+                                 stefan_boltzmann = 3.0)
+    boundary_condition = BoundaryConditionNavierStokesWall(velocity_bc, heat_bc)
+    boundary_condition_adiabatic = BoundaryConditionNavierStokesWall(velocity_bc,
+                                                                     Adiabatic((x, t, equations) -> 0.0))
+    x = SVector(0.1, 0.2)
+    t = 0.0
+    normal = SVector(3.0, 4.0) # not normalized
+    flux_inner = SVector(0.0, 0.5, 0.25, 7.0)
+    u = prim2cons(SVector(1.2, 0.3, -0.4, 2.0), equations)
+
+    for gradient_variables in (GradientVariablesPrimitive(), GradientVariablesEntropy())
+        equations_parabolic = CompressibleNavierStokesDiffusion2D(equations, mu = 0.01,
+                                                                  Prandtl = 0.72, R = 0.5;
+                                                                  gradient_variables)
+        u_inner = Trixi.gradient_variable_transformation(equations_parabolic)(u,
+                                                                              equations_parabolic)
+
+        # The gradient computation is the same as for an adiabatic wall
+        @test boundary_condition(u_inner, u_inner, normal, x, t,
+                                 Trixi.Gradient(), equations_parabolic) ≈
+              boundary_condition_adiabatic(u_inner, u_inner, normal, x, t,
+                                           Trixi.Gradient(), equations_parabolic)
+
+        # The radiated heat flux is scaled by `norm(normal) = 5` and uses the temperature
+        # `T_wall = p / (R * rho)` of the fluid at the boundary node
+        T_wall = 2.0 / (0.5 * 1.2)
+        normal_heat_flux = -0.5 * 3.0 * (T_wall^4 - 1.0) * 5
+        @test boundary_condition(flux_inner, u_inner, normal, x, t,
+                                 Trixi.Divergence(), equations_parabolic) ≈
+              SVector(0.0, 0.5, 0.25, 1.0 * 0.5 + 2.0 * 0.25 + normal_heat_flux)
+    end
+
+    # Same in 3D
+    equations = CompressibleEulerEquations3D(1.4)
+    velocity_bc = NoSlip((x, t, equations) -> SVector(1.0, 2.0, -1.0))
+    boundary_condition = BoundaryConditionNavierStokesWall(velocity_bc, heat_bc)
+    boundary_condition_adiabatic = BoundaryConditionNavierStokesWall(velocity_bc,
+                                                                     Adiabatic((x, t, equations) -> 0.0))
+    x = SVector(0.1, 0.2, 0.3)
+    normal = SVector(2.0, 4.0, 4.0) # not normalized, `norm(normal) = 6`
+    flux_inner = SVector(0.0, 0.5, 0.25, 0.125, 7.0)
+    u = prim2cons(SVector(1.2, 0.3, -0.4, 0.1, 2.0), equations)
+
+    for gradient_variables in (GradientVariablesPrimitive(), GradientVariablesEntropy())
+        equations_parabolic = CompressibleNavierStokesDiffusion3D(equations, mu = 0.01,
+                                                                  Prandtl = 0.72, R = 0.5;
+                                                                  gradient_variables)
+        u_inner = Trixi.gradient_variable_transformation(equations_parabolic)(u,
+                                                                              equations_parabolic)
+
+        @test boundary_condition(u_inner, u_inner, normal, x, t,
+                                 Trixi.Gradient(), equations_parabolic) ≈
+              boundary_condition_adiabatic(u_inner, u_inner, normal, x, t,
+                                           Trixi.Gradient(), equations_parabolic)
+
+        T_wall = 2.0 / (0.5 * 1.2)
+        normal_heat_flux = -0.5 * 3.0 * (T_wall^4 - 1.0) * 6
+        @test boundary_condition(flux_inner, u_inner, normal, x, t,
+                                 Trixi.Divergence(), equations_parabolic) ≈
+              SVector(0.0, 0.5, 0.25, 0.125,
+                      1.0 * 0.5 + 2.0 * 0.25 - 1.0 * 0.125 + normal_heat_flux)
+    end
+end
+
 @testitem "Unit: Reproducing ideal gas with ThermallyPerfectGas9PolyFit" setup=[
     Setup,
     UnitTests
