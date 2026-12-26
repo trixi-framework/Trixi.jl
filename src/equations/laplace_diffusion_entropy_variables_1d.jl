@@ -7,8 +7,8 @@ end
 
 # Note that here, `u` should be the transformed entropy variables, and
 # not the conservative variables.
-@inline function flux(u, gradients, orientation::Integer,
+@inline function flux(u, gradients, orientation::Integer, diffusivity,
                       equations::LaplaceDiffusionEntropyVariables{1})
     dudx, = gradients # Extract first (and only) component from gradients
-    return equations.diffusivity * apply_jacobian_entropy2cons(dudx, u, equations)
+    return diffusivity * apply_jacobian_entropy2cons(dudx, u, equations)
 end

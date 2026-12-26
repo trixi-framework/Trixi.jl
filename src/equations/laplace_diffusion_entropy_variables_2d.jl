@@ -5,14 +5,14 @@ function LaplaceDiffusionEntropyVariables2D(diffusivity, equations_hyperbolic)
                                                                  equations_hyperbolic)
 end
 
-@inline function flux(u, gradients, orientation::Integer,
+@inline function flux(u, gradients, orientation::Integer, diffusivity,
                       equations::LaplaceDiffusionEntropyVariables{2})
     dudx, dudy = gradients
     if orientation == 1
-        return equations.diffusivity *
+        return diffusivity *
                apply_jacobian_entropy2cons(dudx, u, equations)
     else # if orientation == 2
-        return equations.diffusivity *
+        return diffusivity *
                apply_jacobian_entropy2cons(dudy, u, equations)
     end
 end
