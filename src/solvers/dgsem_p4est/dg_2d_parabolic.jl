@@ -28,9 +28,15 @@ which works on `TreeMesh`es.
 =#
 function rhs_parabolic!(backend::Nothing, du, u, t,
                         mesh::Union{P4estMesh{2}, P4estMesh{3}},
-                        equations_parabolic::AbstractEquationsParabolic,
+                        equations_model::AbstractEquationsParabolic,
                         boundary_conditions_parabolic, source_terms_parabolic,
                         dg::DG, parabolic_scheme, cache, cache_parabolic)
+    # Diffusion models only enter the computation of their model variables and of the
+    # parabolic fluxes. Everything else (e.g., the variable transformation and the
+    # boundary conditions) uses the equations they wrap. For all other parabolic
+    # equations, `equations_parabolic` and `equations_model` are the same.
+    equations_parabolic = base_equations(equations_model)
+
     @unpack parabolic_container = cache_parabolic
     @unpack u_transformed, gradients, flux_parabolic = parabolic_container
 
@@ -47,10 +53,13 @@ function rhs_parabolic!(backend::Nothing, du, u, t,
                        dg, parabolic_scheme, cache)
     end
 
+    # Compute the variables of diffusion models (e.g., artificial viscosities), if any
+    calc_model_vars!(cache, u, u_transformed, gradients, t, mesh, equations_model, dg)
+
     # Compute and store the parabolic fluxes
     @trixi_timeit timer() "calculate parabolic fluxes" begin
         calc_parabolic_fluxes!(flux_parabolic, gradients, u_transformed, mesh,
-                               equations_parabolic, dg, cache)
+                               equations_model, dg, cache)
     end
 
     # The remainder of this function is essentially a regular RHS evaluation for parabolic

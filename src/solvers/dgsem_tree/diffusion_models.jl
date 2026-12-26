@@ -1,0 +1,173 @@
+# By default, Julia/LLVM does not use fused multiply-add operations (FMAs).
+# Since these FMAs can increase the performance of many numerical algorithms,
+# we need to opt-in explicitly.
+# See https://ranocha.de/blog/Optimizing_EC_Trixi for further details.
+@muladd begin
+#! format: noindent
+
+# This file contains the parts of diffusion models (see `AbstractDiffusionModel`)
+# depending on the solver: the storage of the model variables, the stage of
+# `rhs_parabolic!` computing them, and the parameters of artificial viscosities.
+
+@doc raw"""
+    ViscosityIndicatorWithScaling(equations, indicator;
+                                  viscosity_scaling,
+                                  scaling_function = Returns(1))
+
+Artificial kinematic viscosity
+```math
+\nu = \alpha \, c \, \lambda_{\max} \frac{h}{N} \, s(u, \nabla u).
+```
+Here, ``\alpha \in [0, 1]`` is the value of `indicator` in the element, ``c`` is the
+constant `viscosity_scaling`, ``\lambda_{\max}`` is the maximum wave speed of the hyperbolic
+`equations` in the element, ``h`` is the length of the element, and ``N`` is the
+polynomial degree. It is passed to a diffusion model such as
+[`DiffusionModelLaplacian`](@ref) or [`DiffusionModelNavierStokes`](@ref).
+
+`indicator` can be any indicator returning one value in ``[0, 1]`` per element, e.g.,
+[`IndicatorHennemannGassner`](@ref). It must be constructed with `alpha_max = 1`;
+otherwise, the viscosity is capped at `alpha_max` times its maximum value.
+
+The pointwise function `scaling_function(u, gradients, equations_parabolic)` computes
+the factor ``s`` at each node from the gradient variables `u` of the parabolic equations
+`equations_parabolic` wrapped by the diffusion model and from the tuple `gradients` of
+their derivatives in each coordinate direction, e.g., the Ducros sensor
+[`scaling_ducros`](@ref). By default, ``s = 1``, i.e., the viscosity is constant in
+each element.
+
+The scaling of the viscosity follows
+- Persson, Peraire (2006)
+  Sub-cell shock capturing for discontinuous Galerkin methods
+  [DOI: 10.2514/6.2006-112](https://doi.org/10.2514/6.2006-112)
+
+and its combination with the Ducros sensor follows
+- Chapelier, Marchal (2026)
+  Computers & Fluids 312, 107053
+
+!!! warning "Experimental implementation"
+    This is an experimental feature and may change in future releases.
+"""
+struct ViscosityIndicatorWithScaling{Equations, Indicator, RealT <: Real,
+                                     ScalingFunction}
+    equations::Equations
+    indicator::Indicator
+    viscosity_scaling::RealT
+    scaling_function::ScalingFunction
+end
+
+function ViscosityIndicatorWithScaling(equations::AbstractEquations, indicator;
+                                       viscosity_scaling,
+                                       scaling_function = Returns(1))
+    return ViscosityIndicatorWithScaling(equations, indicator, viscosity_scaling,
+                                         scaling_function)
+end
+
+# The model variables of a diffusion model are stored as an array
+# `cache.model_vars[v, i, j, element]`, which is only created for diffusion models.
+# Note that these are variables of the diffusion model, which may carry information on
+# the mesh and the discretization, and not necessarily viscosity coefficients.
+# The model variables are initialized with zeros and computed in `rhs_parabolic!`.
+# Thus, they are zero before the first evaluation of the parabolic right-hand side
+# and contain the values of the last evaluation afterward.
+# TODO: The model variables are stored at each node, although some diffusion models
+# only need one value per element.
+function create_cache_diffusion_model(mesh, equations_parabolic, solver, cache, uEltype)
+    return NamedTuple()
+end
+
+function create_cache_diffusion_model(mesh, equations_parabolic::AbstractDiffusionModel,
+                                      solver, cache, uEltype)
+    throw(ArgumentError("Diffusion models such as `$(nameof(typeof(equations_parabolic)))` " *
+                        "are only implemented for the DGSEM solver on serial " *
+                        "`TreeMesh{2}` and `P4estMesh{2}`."))
+end
+
+function create_cache_diffusion_model(mesh::Union{TreeMeshSerial{2},
+                                                  P4estMeshSerial{2}},
+                                      equations_parabolic::AbstractDiffusionModel,
+                                      dg::DGSEM, cache, uEltype)
+    model_vars = create_model_vars(equations_parabolic, nnodes(dg),
+                                   nelements(dg, cache), uEltype)
+    return (; model_vars)
+end
+
+function create_model_vars(equations::AbstractDiffusionModel, n_nodes, n_elements,
+                           uEltype)
+    return zeros(uEltype, nmodelvars(equations), n_nodes, n_nodes, n_elements)
+end
+
+# Since the `cache` is a `NamedTuple`, the check is resolved at compile time.
+@inline function get_model_vars(cache)
+    return haskey(cache, :model_vars) ? cache.model_vars : nothing
+end
+
+# The model variables at a node are returned as a tuple containing an `SVector` that is
+# splatted when calling the parabolic flux as
+# `flux(u_node, gradients_node, model_vars_node..., orientation, equations_parabolic)`.
+# The tuple is empty if the `cache` does not store any model variables, so that this
+# reduces to `flux(u_node, gradients_node, orientation, equations_parabolic)`.
+@inline get_model_node_vars(::Nothing, equations, ::DG, indices...) = ()
+
+Base.@propagate_inbounds function get_model_node_vars(model_vars::AbstractArray,
+                                                      equations::AbstractDiffusionModel,
+                                                      dg::DG, indices...)
+    # Explicit bounds check, which can be removed by calling this function with `@inbounds`
+    @boundscheck checkbounds(model_vars, Base.OneTo(nmodelvars(equations)), indices...)
+    # Assume inbounds access now
+    model_vars_node = SVector(ntuple(@inline(v->@inbounds model_vars[v, indices...]),
+                                     Val(nmodelvars(equations))))
+    return (model_vars_node,)
+end
+
+# Compute the model variables of a diffusion model. This is called once per evaluation
+# of the parabolic right-hand side after computing the gradients and before computing
+# the parabolic fluxes. Nothing needs to be done for other parabolic equations.
+@inline function calc_model_vars!(cache, u, u_transformed, gradients, t, mesh,
+                                  equations_parabolic::AbstractEquationsParabolic, dg)
+    return nothing
+end
+
+function calc_model_vars!(cache, u, u_transformed, gradients, t, mesh,
+                          equations_parabolic::AbstractDiffusionModel, dg)
+    model_vars = get_model_vars(cache)
+    # TODO: The model variables are not resized when the mesh is adapted
+    if size(model_vars, ndims(model_vars)) != nelements(dg, cache)
+        throw(ArgumentError("Diffusion models do not support adaptive mesh refinement."))
+    end
+
+    @trixi_timeit timer() "diffusion model variables" begin
+        calc_model_vars!(model_vars, u, u_transformed, gradients, t,
+                         equations_parabolic, mesh, dg, cache)
+    end
+
+    return nothing
+end
+
+# Length of an element used to scale artificial viscosities
+@inline function element_length(element, mesh::TreeMesh, dg, cache)
+    # The elements are mapped from the reference element with side length 2
+    return 2 / cache.elements.inverse_jacobian[element]
+end
+
+@inline function element_length(element, mesh::P4estMesh{2}, dg, cache)
+    @unpack weights = dg.basis
+    @unpack inverse_jacobian = cache.elements
+
+    # Square root of the area of the element
+    area = zero(eltype(inverse_jacobian))
+    for j in eachnode(dg), i in eachnode(dg)
+        area += weights[i] * weights[j] / inverse_jacobian[i, j, element]
+    end
+    return sqrt(area)
+end
+
+# The first model variable of a diffusion model (e.g., the artificial viscosity)
+# can be saved by passing `extra_node_variables = (:diffusion_model,)` to the
+# `SaveSolutionCallback`.
+function get_node_variable(::Val{:diffusion_model}, u, mesh, equations, dg, cache,
+                           equations_parabolic::AbstractDiffusionModel,
+                           cache_parabolic)
+    model_vars = get_model_vars(cache)
+    return model_vars[1, :, :, :]
+end
+end # @muladd
