@@ -413,35 +413,15 @@ function (indicator_mavriplis::IndicatorMavriplis)(u, mesh, equations, dg::DGSEM
     return alpha
 end
 
-# Temporary storage required by `multiply_scalar_dimensionwise!`
-@inline modal_tmp(cache, ::AbstractTensorProductMesh{1}) = ()
-@inline function modal_tmp(cache, ::AbstractTensorProductMesh{2})
-    return (cache.modal_tmp1_threaded[Threads.threadid()],)
-end
-@inline function modal_tmp(cache, ::AbstractTensorProductMesh{3})
-    return (cache.modal_tmp1_threaded[Threads.threadid()],
-            cache.modal_tmp2_threaded[Threads.threadid()])
-end
-
 # Function barrier, see the comments on `calc_indicator_hennemann_gassner!`
 @inline function calc_indicator_mavriplis!(indicator_mavriplis, u, element, mesh,
                                            equations, dg, cache)
     @unpack variable = indicator_mavriplis
-    @unpack alpha, indicator_threaded, modal_threaded = indicator_mavriplis.cache
+    @unpack alpha = indicator_mavriplis.cache
 
-    indicator = indicator_threaded[Threads.threadid()]
-    modal = modal_threaded[Threads.threadid()]
-
-    # Calculate indicator variables at Gauss-Lobatto nodes
-    for node in CartesianIndices(indicator)
-        u_local = @inbounds get_node_vars(u, equations, dg, Tuple(node)..., element)
-        indicator[node] = variable(u_local, equations)
-    end
-
-    # Convert to modal representation
-    multiply_scalar_dimensionwise!(modal, dg.basis.inverse_vandermonde_legendre,
-                                   indicator,
-                                   modal_tmp(indicator_mavriplis.cache, mesh)...)
+    modal = calc_modal_coefficients!(indicator_mavriplis.cache, variable, u, element,
+                                     mesh,
+                                     equations, dg)
 
     # The Legendre polynomials are orthonormal. Thus, the squares of the coefficients are
     # the contributions of the modes to the squared L2 norm.
