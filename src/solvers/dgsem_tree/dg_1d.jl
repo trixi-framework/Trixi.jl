@@ -177,15 +177,20 @@ Base.@propagate_inbounds function flux_differencing_kernel!(du, u,
         # of the `volume_flux` to save half of the possible two-point flux
         # computations.
 
+        # Accumulate the contributions to the current node in a local variable to
+        # avoid loading from and storing to `du` for each volume flux.
+        du_node = get_node_vars(du, equations, dg, i, element)
+
         # x direction
         for ii in (i + 1):nnodes(dg)
             u_node_ii = get_node_vars(u, equations, dg, ii, element)
             flux1 = volume_flux(u_node, u_node_ii, 1, equations)
-            multiply_add_to_node_vars!(du, alpha * derivative_split[i, ii], flux1,
-                                       equations, dg, i, element)
+            du_node = du_node + (alpha * derivative_split[i, ii]) * flux1
             multiply_add_to_node_vars!(du, alpha * derivative_split[ii, i], flux1,
                                        equations, dg, ii, element)
         end
+
+        set_node_vars!(du, du_node, equations, dg, i, element)
     end
 end
 
