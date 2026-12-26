@@ -406,6 +406,51 @@ function (indicator_mavriplis::IndicatorMavriplis)(u, mesh, equations, dg::DGSEM
     return alpha
 end
 
+# Sum of the squares of all `modal` coefficients with index `m` in the given `direction`
+@inline function modal_energy(modal, direction, m)
+    energy = zero(eltype(modal))
+    for mode in CartesianIndices(modal)
+        if mode[direction] == m
+            energy += modal[mode]^2
+        end
+    end
+    return energy
+end
+
+# Slope of the linear least squares fit of the logarithm of the modal `energies` over the
+# modes `0, 1, ..., polydeg`.
+# Strictly speaking, this is not the decay rate `sigma` but its negative,
+# i.e., the fit is `w_m = c * exp(slope * m)` with `slope = -sigma`.
+# It is nonpositive since the cumulative maxima used in the fit are monotone.
+@inline function modal_energy_slope(energies)
+    RealT = eltype(energies)
+    polydeg = length(energies) - 1
+    total_energy = sum(energies)
+    # Contributions below this level are considered as rounding errors
+    w_min = eps(RealT)^2
+
+    # A vanishing solution is resolved exactly
+    if iszero(total_energy)
+        return log(w_min) # => eps^2 after being piped through exp(slope)
+    end
+
+    # Linear least squares fit of `log(w_m) = log(c) + slope * m`
+    mean_mode = convert(RealT, polydeg) / 2 # Does not need to be an integer
+    numerator = zero(RealT)
+    denominator = zero(RealT)
+    w_max = w_min # start with the minimum contribution to avoid log(0)
+    for m in polydeg:-1:0
+        w_max = max(w_max, energies[m + 1] / total_energy)
+
+        dm = m - mean_mode
+        numerator += dm * log(w_max)
+        denominator += dm^2
+    end
+
+    # Ratio is the slope of the linear least squares fit of `log(w_m)` over `m`.
+    return numerator / denominator
+end
+
 # Function barrier, see the comments on `calc_indicator_hennemann_gassner!`
 @inline function calc_indicator_mavriplis!(indicator_mavriplis, u, element, mesh,
                                            equations, dg, cache)
@@ -418,56 +463,16 @@ end
 
     # The Legendre polynomials are orthonormal. Thus, the squares of the coefficients are
     # the contributions of the modes to the squared L2 norm.
-    decay_rate = typemax(eltype(modal))
+    # The direction with the largest slope has the slowest decay.
+    slope = typemin(eltype(modal))
     for direction in 1:ndims(mesh)
         energies = SVector(ntuple(m -> modal_energy(modal, direction, m),
                                   Val(nnodes(dg))))
-        decay_rate = min(decay_rate, modal_decay_rate(energies))
+        slope = max(slope, modal_energy_slope(energies))
     end
 
-    @inbounds alpha[element] = exp(-decay_rate)
+    @inbounds alpha[element] = exp(slope)
     return nothing
-end
-
-# Sum of the squares of all `modal` coefficients with index `m` in the given `direction`
-@inline function modal_energy(modal, direction, m)
-    energy = zero(eltype(modal))
-    for mode in CartesianIndices(modal)
-        if mode[direction] == m
-            energy += modal[mode]^2
-        end
-    end
-    return energy
-end
-
-# Decay rate of the modal `energies` of the modes `0, 1, ..., polydeg`. It is nonnegative
-# since the cumulative maxima used in the fit are monotone.
-@inline function modal_decay_rate(energies)
-    RealT = eltype(energies)
-    polydeg = length(energies) - 1
-    total_energy = sum(energies)
-    # Contributions below this level are considered as rounding errors
-    w_min = eps(RealT)^2
-
-    # A vanishing solution is resolved exactly
-    if iszero(total_energy)
-        return -log(w_min)
-    end
-
-    # Linear least squares fit of `log(w_m) = log(c) - sigma * m`
-    mean_mode = convert(RealT, polydeg) / 2
-    numerator = zero(RealT)
-    denominator = zero(RealT)
-    w_max = w_min
-    for m in polydeg:-1:0
-        w_max = max(w_max, energies[m + 1] / total_energy)
-
-        dm = m - mean_mode
-        numerator += dm * log(w_max)
-        denominator += dm^2
-    end
-
-    return -numerator / denominator # Note negative sign since the slope is negative
 end
 
 @doc raw"""
