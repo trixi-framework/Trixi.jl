@@ -1551,6 +1551,56 @@ end
         @test_throws MethodError DiffusionModelNavierStokes(model, viscosity)
     end
 
+    @testset "DiffusionModelSmagorinsky" begin
+        model = @inferred DiffusionModelSmagorinsky(equations_navier_stokes)
+        @test model.C_s == 0.17
+        @test model.Prandtl_turbulent == 0.9
+        @test base_equations(model) === equations_navier_stokes
+        @test nmodelvars(model) == 1
+
+        # The eddy viscosity `rho (C_s Delta)^2 |S|` and the eddy conductivity are
+        # added. The model variable is the filter width `Delta`.
+        u_transformed = Trixi.cons2prim_temperature(u, equations_navier_stokes)
+        mu, kappa = diffusivities(u_transformed, equations_navier_stokes)
+        filter_width = 0.3
+        model_vars = SVector(filter_width)
+        # The density is 1 and the derivatives of the velocities are the second and
+        # third components of the derivatives of the primitive variables
+        mu_t = (0.17 * filter_width)^2 *
+               Trixi.strain_rate_magnitude(gradients[1][2:3], gradients[2][2:3])
+        @test mu_t > 0
+        for orientation in 1:2
+            @test @inferred(flux(u_transformed, gradients, model_vars, orientation,
+                                 model)) ≈
+                  flux(u_transformed, gradients, orientation,
+                       SVector(mu + mu_t, kappa + mu_t * 3.5 / 0.9),
+                       equations_navier_stokes)
+        end
+
+        # The density is also computed from entropy variables
+        equations_entropy = CompressibleNavierStokesDiffusion2D(equations;
+                                                                mu = 0.01,
+                                                                Prandtl = 0.72,
+                                                                gradient_variables = GradientVariablesEntropy())
+        @test Trixi.convert_transformed_to_density(u_transformed,
+                                                   equations_navier_stokes) == u[1]
+        @test @inferred(Trixi.convert_transformed_to_density(cons2entropy(u,
+                                                                          equations),
+                                                             equations_entropy)) ≈ u[1]
+
+        @test_throws MethodError DiffusionModelSmagorinsky(equations_laplace)
+
+        # Simple shear `v1 = y` and uniform compression `v = -x`
+        @test Trixi.strain_rate_magnitude(SVector(0.0, 0.0), SVector(1.0, 0.0)) ≈ 1
+        @test Trixi.strain_rate_magnitude(SVector(-1.0, 0.0), SVector(0.0, -1.0)) ≈ 2
+        @test Trixi.strain_rate_magnitude(SVector(0.0, 0.0, 0.0),
+                                          SVector(1.0, 0.0, 0.0),
+                                          SVector(0.0, 0.0, 0.0)) ≈ 1
+        @test Trixi.strain_rate_magnitude(SVector(-1.0, 0.0, 0.0),
+                                          SVector(0.0, -1.0, 0.0),
+                                          SVector(0.0, 0.0, -1.0)) ≈ sqrt(6)
+    end
+
     @testset "velocity derivatives" begin
         # Derivatives of the gradient variables corresponding to the same derivative
         # of the conservative variables

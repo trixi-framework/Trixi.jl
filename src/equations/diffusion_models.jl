@@ -22,7 +22,7 @@ right-hand side from the solution and its gradients, and are passed to the parab
 flux of the diffusion model. Diffusion models cannot be nested.
 
 Diffusion models are currently only implemented for the `DGSEM` solver on serial
-`TreeMesh{2}` and `P4estMesh{2}` without adaptive mesh refinement, and require a
+`TreeMesh`es and `P4estMesh`es in 2D and 3D without adaptive mesh refinement, and require a
 [`SemidiscretizationHyperbolicParabolic`](@ref). Auxiliary variables are not supported.
 The time step restriction of the modified diffusion coefficients is not taken into
 account by the [`StepsizeCallback`](@ref), which only uses the diffusion coefficients
@@ -86,12 +86,13 @@ function flux(u, gradients, orientation::Integer,
               equations_parabolic::AbstractDiffusionModel)
     throw(ArgumentError("The parabolic flux of `$(nameof(typeof(equations_parabolic)))` " *
                         "requires its model variables, which are only available for " *
-                        "the DGSEM solver on serial `TreeMesh{2}` and `P4estMesh{2}` " *
+                        "the DGSEM solver on serial `TreeMesh`es and `P4estMesh`es in 2D and 3D " *
                         "with a `SemidiscretizationHyperbolicParabolic`."))
 end
 
 # Derivatives of the velocities computed from the derivatives `gradient` of the gradient
-# variables `u` in one coordinate direction. This is used by `scaling_ducros`.
+# variables `u` in one coordinate direction. This is used by `scaling_ducros`
+# and `DiffusionModelSmagorinsky`.
 @inline function convert_derivative_to_velocity(u, gradient,
                                                 equations::CompressibleNavierStokesDiffusion2D)
     _, dv1, dv2, _ = convert_derivative_to_primitive(u, gradient, equations)
@@ -158,3 +159,4 @@ end # @muladd
 # implemented in `solvers/dgsem_tree/diffusion_models.jl`.
 include("diffusion_model_laplacian.jl")
 include("diffusion_model_navier_stokes.jl")
+include("diffusion_model_smagorinsky.jl")

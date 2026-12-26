@@ -80,36 +80,34 @@ end
 # wrapped equations, and `gradients` are their gradients.
 function calc_model_vars!(model_vars, u, u_transformed, gradients, t,
                           model::DiffusionModelNavierStokes,
-                          mesh::Union{TreeMesh{2}, P4estMesh{2}}, dg, cache)
+                          mesh, dg, cache)
     @unpack equations, indicator, viscosity_scaling, scaling_function = model.viscosity
     equations_parabolic = base_equations(model)
-    gradients_x, gradients_y = gradients
 
     alpha = indicator(u, mesh, equations, dg, cache)
 
     @threaded for element in eachelement(dg, cache)
         max_speed = zero(eltype(u))
-        for j in eachnode(dg), i in eachnode(dg)
-            u_node = get_node_vars(u, equations, dg, i, j, element)
+        for node in eachnodeindex(mesh, dg)
+            u_node = get_node_vars(u, equations, dg, Tuple(node)..., element)
             max_speed = max(max_speed, maximum(max_abs_speeds(u_node, equations)))
         end
 
         h = element_length(element, mesh, dg, cache)
         viscosity_element = alpha[element] * viscosity_scaling * max_speed * h /
                             polydeg(dg)
-        for j in eachnode(dg), i in eachnode(dg)
+        for node in eachnodeindex(mesh, dg)
             u_transformed_node = get_node_vars(u_transformed, equations_parabolic, dg,
-                                               i, j, element)
-            gradients_1_node = get_node_vars(gradients_x, equations_parabolic, dg,
-                                             i, j, element)
-            gradients_2_node = get_node_vars(gradients_y, equations_parabolic, dg,
-                                             i, j, element)
+                                               Tuple(node)..., element)
+            gradients_node = map(gradients) do gradients_direction
+                return get_node_vars(gradients_direction, equations_parabolic, dg,
+                                     Tuple(node)..., element)
+            end
             viscosity = viscosity_element *
-                        scaling_function(u_transformed_node,
-                                         (gradients_1_node, gradients_2_node),
+                        scaling_function(u_transformed_node, gradients_node,
                                          equations_parabolic)
-            u_node = get_node_vars(u, equations, dg, i, j, element)
-            model_vars[1, i, j, element] = density(u_node, equations) * viscosity
+            u_node = get_node_vars(u, equations, dg, Tuple(node)..., element)
+            model_vars[1, node, element] = density(u_node, equations) * viscosity
         end
     end
 
