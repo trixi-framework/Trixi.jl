@@ -65,6 +65,9 @@ for human readability.
 - The experimental solver `CGSEM` now supports auxiliary variables of the hyperbolic
   terms, passed via the keyword argument `aux_field` of `SemidiscretizationHyperbolic`
   ([#3516]).
+- The `GlmSpeedCallback` can now be used without a `StepsizeCallback`, i.e., with adaptive,
+  error-based time stepping for the GLM-MHD equations. Before, the time integration
+  failed with `NaN`s.
 
 #### Changed
 - Parabolic boundary conditions now receive the transformed solution at the boundary
