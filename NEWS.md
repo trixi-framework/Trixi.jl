@@ -67,6 +67,12 @@ for human readability.
   ([#3516]).
 
 #### Changed
+- Parabolic boundary conditions now receive the transformed solution at the boundary
+  node as `u_inner` also in the `Divergence` stage on all meshes, as on `DGMultiMesh`es,
+  in addition to the normal parabolic flux passed as `flux_inner`. This allows
+  prescribing state-dependent normal fluxes, e.g., Robin-type boundary conditions.
+  Previously, `P4estMesh`es passed the normal parabolic flux and `TreeMesh`es passed
+  `nothing` as `u_inner`.
 - A periodic `UnstructuredMesh2D` now stores each periodic connection as a single
   interface instead of two. Previously, two interfaces wrote the surface fluxes of the
   same element sides, which made multithreaded runs nondeterministic at round-off level ([#3541]).
