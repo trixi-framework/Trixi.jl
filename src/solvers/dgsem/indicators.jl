@@ -455,6 +455,8 @@ end
     # Start from the highest mode such that `w_max` is the maximum of `w_k` over all `k >= m`.
     # Thus, single vanishing modes do not pretend a fast decay.
     for m in polydeg:-1:0
+        # This is the modification described in the note in the docstring:
+        # Use the maximum of `w_k` over all `k >= m` instead of `w_m` as in the references.
         w_max = max(w_max, energy_per_mode[m + 1] / total_energy)
 
         dm = m - mean_mode
