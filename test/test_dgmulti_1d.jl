@@ -37,6 +37,26 @@ end
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
 end
 
+@testitem "DGMulti1D: elixir_euler_leblanc_limiter_zhang_shu.jl" setup=[Setup, DGMulti1D] tags=[:unstructured_dgmulti] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR,
+                                 "elixir_euler_leblanc_limiter_zhang_shu.jl"),
+                        cells_per_dimension=(64,),
+                        l2=[
+                            0.21330052054709434,
+                            0.0593585856844498,
+                            0.02488495167192542
+                        ],
+                        linf=[
+                            0.5789197021524293,
+                            0.10546581621674093,
+                            0.06313714365830195
+                        ])
+    # The positivity-preserving limiter keeps density and pressure above the thresholds
+    u = Trixi.wrap_array(sol.u[end], semi)
+    @test minimum(u_node -> Trixi.density(u_node, equations), u) >= 1.0e-12
+    @test minimum(u_node -> pressure(u_node, equations), u) >= 1.0e-12
+end
+
 @testitem "DGMulti1D: elixir_euler_flux_diff.jl " setup=[Setup, DGMulti1D] tags=[:unstructured_dgmulti] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_euler_flux_diff.jl"),
                         cells_per_dimension=(16,),

@@ -184,8 +184,11 @@ function step!(integrator::SimpleIntegratorSSP)
     limit_dt!(integrator, t_end)
 
     (; u, u_tmp, du, dt) = integrator
-    @threaded for i in eachindex(u)
-        u_tmp[i] = u[i]
+    u_update = array_for_updates(u)
+    u_tmp_update = array_for_updates(u_tmp)
+    du_update = array_for_updates(du)
+    @threaded for i in eachindex(u_update)
+        u_tmp_update[i] = u_update[i]
     end
     for stage in eachindex(alg.c)
         t_stage = integrator.t + dt * alg.c[stage]
@@ -193,8 +196,8 @@ function step!(integrator::SimpleIntegratorSSP)
         integrator.f(du, u, integrator.p, t_stage)
 
         # perform forward Euler step
-        @threaded for i in eachindex(integrator.u)
-            u[i] = u[i] + dt * du[i]
+        @threaded for i in eachindex(u_update)
+            u_update[i] = u_update[i] + dt * du_update[i]
         end
 
         for stage_callback in alg.stage_callbacks
@@ -208,8 +211,8 @@ function step!(integrator::SimpleIntegratorSSP)
         if !iszero(a)
             b = numerator_b[stage]
             d = denominator[stage]
-            @threaded for i in eachindex(integrator.u)
-                u[i] = (a * u_tmp[i] + b * u[i]) / d
+            @threaded for i in eachindex(u_update)
+                u_update[i] = (a * u_tmp_update[i] + b * u_update[i]) / d
             end
         end
     end
