@@ -333,9 +333,10 @@ The indicator value is ``\exp(-\sigma) \in (0, 1]``, i.e., the average ratio of 
 contributions of successive modes.
 It is small if the solution is well-resolved and close to one if it is under-resolved.
 
-In contrast to the references, ``w_m`` is replaced by ``\max_{k \geq m} w_k`` in the fit.
-Otherwise, single vanishing modes, e.g., due to symmetries of the solution in an element,
-could pretend a fast decay.
+!!! note "Difference to the references"
+    In contrast to the references, ``w_m`` is replaced by ``\max_{k \geq m} w_k`` in the fit.
+    Otherwise, single vanishing modes, e.g., due to symmetries of the solution in an element,
+    could pretend a fast decay.
 
 `variable` is a function such as `density` called as `variable(u, equations)`.
 The indicator is relative to the size of `variable` in each element.
@@ -411,7 +412,7 @@ end
 @inline function modal_energy(modal, direction, m)
     energy = zero(eltype(modal))
     for mode in CartesianIndices(modal)
-        # See eq. (33) in Mossier et al. for the definition of the modes.
+        # See eq. (33) in Mossier et al. (2025) for the definition of the modes.
         # Restrict to modes with index `m` in the given `direction`
         if mode[direction] == m
             energy += modal[mode]^2
@@ -475,12 +476,14 @@ end
         energy_per_mode = SVector(ntuple(m -> modal_energy(modal, direction, m),
                                          Val(nnodes(dg))))
         # The direction with the slowest decay determines the indicator per cell.
-        # We take the maximum of the slopes instead of the minimum (compare to eq. (35) of Mossier et al.)
-        # of the decay rates since `slope = -sigma`.
+        # We take the maximum of the slopes instead of the minimum of the decay rates
+        # (compare to eq. (35) of Mossier et al. (2025)) since `slope = -sigma`.
         slope = max(slope, modal_energy_slope(energy_per_mode))
     end
 
     # Map the slope to (0, 1] for consistency with the other smoothness indicators
+    # Strongly negative slope => low  indicator value (well  resolved);
+    # Slope close to zero     => high indicator value (under resolved).
     @inbounds alpha[element] = exp(slope)
     return nothing
 end

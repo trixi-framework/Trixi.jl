@@ -8949,7 +8949,7 @@ end
     @test Trixi.modal_energy_slope([3 * exp(-1.5 * m) for m in 0:5]) ≈ -1.5
     @test Trixi.modal_energy_slope(zeros(6)) == log(eps()^2)
     # A single vanishing mode does not pretend a fast decay
-    @test Trixi.modal_energy_slope([1.0, 0.0, 1.0]) == 0
+    @test Trixi.modal_energy_slope([1.0, 1.0, 0.0, 1.0]) == 0
 
     # The slowest decay of all directions is used
     ratios = (0.1, 0.3, 0.2)
