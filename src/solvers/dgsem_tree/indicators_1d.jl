@@ -38,12 +38,6 @@ end
 # Evaluate `variable` at the nodes of `element` and return its modal Legendre coefficients.
 # They are stored in the thread-local storage of `indicator_cache`, see
 # `create_cache_indicator` for `IndicatorHennemannGassner`.
-#
-# The caller checks the axes of `u` and of the thread-local storage. Thus, `u` is accessed
-# with `@inbounds`. The thread-local storage has a static size, so the compiler proves that
-# the accesses to it are in bounds. Annotating these accesses with `@inbounds` as well,
-# e.g., via `Base.@propagate_inbounds`, can make the threaded loop calling this function
-# slower.
 @inline function calc_modal_coefficients!(indicator_cache, variable, u, element,
                                           mesh::AbstractTensorProductMesh{1},
                                           equations, dg)
