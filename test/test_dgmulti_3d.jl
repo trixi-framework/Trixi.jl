@@ -465,3 +465,12 @@ end
     # The shock capturing is active, i.e., the low-order method is used
     @test maximum(indicator_sc.cache.alpha) > 0
 end
+
+@testitem "DGMulti3D: elixir_advection_t8code_cubed_sphere.jl" setup=[Setup, DGMulti3D] tags=[:unstructured_dgmulti] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_advection_t8code_cubed_sphere.jl"),
+                        l2=[0.001148660043132953],
+                        linf=[0.010612428128612184])
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+end
