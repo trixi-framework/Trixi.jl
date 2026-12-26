@@ -8,6 +8,8 @@ for human readability.
 ## Changes in the v0.18 lifecycle
 
 #### Added
+- New indicator `IndicatorMavriplis` for adaptive mesh refinement, which is based on the decay
+  rate of the modal Legendre coefficients.
 - `DGMulti` solvers accept now also a single boundary condition instead of a `NamedTuple` (for
   hyperbolic and parabolic boundary conditions), which is then applied to all tagged
   boundaries of the `DGMultiMesh`. Moreover,

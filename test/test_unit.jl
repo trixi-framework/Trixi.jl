@@ -8943,3 +8943,67 @@ end
         end
     end
 end
+
+@testitem "Unit: IndicatorMavriplis" setup=[Setup, UnitTests] tags=[:misc_part1] begin
+    # Exact decay rate of modes decaying exponentially
+    @test Trixi.modal_decay_rate([3 * exp(-1.5 * m) for m in 0:5]) ≈ 1.5
+    @test Trixi.modal_decay_rate(zeros(6)) == -log(eps()^2)
+    # A single vanishing mode does not pretend a fast decay
+    @test Trixi.modal_decay_rate([1.0, 0.0, 1.0]) == 0
+
+    # The slowest decay of all directions is used
+    ratios = (0.1, 0.3, 0.2)
+    for (ndims_, equations) in ((1, LinearScalarAdvectionEquation1D(1.0)),
+                                (2, LinearScalarAdvectionEquation2D(1.0, 1.0)),
+                                (3, LinearScalarAdvectionEquation3D(1.0, 1.0, 1.0)))
+        mesh = TreeMesh(ntuple(_ -> -1.0, ndims_), ntuple(_ -> 1.0, ndims_),
+                        initial_refinement_level = 1, periodicity = true)
+        solver = DGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs)
+        semi = SemidiscretizationHyperbolic(mesh, equations,
+                                            initial_condition_constant, solver;
+                                            boundary_conditions = boundary_condition_periodic)
+        indicator = IndicatorMavriplis(semi, variable = first)
+        @test_nowarn show(devnull, indicator)
+        @test_nowarn show(devnull, MIME"text/plain"(), indicator)
+
+        u_ode = Trixi.compute_coefficients(0.0, semi)
+        u = Trixi.wrap_array_native(u_ode, semi)
+        vandermonde, _ = Trixi.vandermonde_legendre(Trixi.get_nodes(solver.basis))
+        factors = [vandermonde * [ratio^m for m in 0:3] for ratio in ratios]
+        for node in CartesianIndices(size(u)[2:(end - 1)])
+            u[1, node, 1] = prod(factors[d][node[d]] for d in 1:ndims_)
+        end
+        alpha = indicator(u, mesh, equations, solver, semi.cache)
+        @test alpha[1] ≈ maximum(ratios[1:ndims_])^2
+        # The constant solution in the other elements is resolved
+        @test all(alpha[2:end] .< 1.0e-5)
+
+        function allocations(indicator, u, mesh, equations, solver, cache)
+            @allocated indicator(u,
+                                 mesh,
+                                 equations,
+                                 solver,
+                                 cache)
+        end
+        allocations(indicator, u, mesh, equations, solver, semi.cache)
+        @test allocations(indicator, u, mesh, equations, solver, semi.cache) < 1000
+    end
+
+    # On curved elements, a constant solution is resolved but a discontinuity is not
+    equations = LinearScalarAdvectionEquation2D(1.0, 1.0)
+    mapping(xi, eta) = SVector(xi + 0.15 * cospi(xi / 2) * cospi(1.5 * eta),
+                               eta + 0.15 * cospi(1.5 * xi) * cospi(eta / 2))
+    mesh = P4estMesh((2, 2); polydeg = 3, mapping, initial_refinement_level = 2,
+                     periodicity = true)
+    solver = DGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs)
+    for (jump, is_resolved) in ((0.0, true), (1.0, false))
+        initial_condition = (x, t, equations) -> SVector(1.0 + jump * (x[1] > 0.1))
+        semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition, solver;
+                                            boundary_conditions = boundary_condition_periodic)
+        u = Trixi.wrap_array(Trixi.compute_coefficients(0.0, semi), semi)
+        indicator = IndicatorMavriplis(semi, variable = first)
+        alpha = indicator(u, mesh, equations, solver, semi.cache)
+        @test (maximum(alpha) < 1.0e-5) == is_resolved
+        @test (maximum(alpha) > 0.1) == !is_resolved
+    end
+end

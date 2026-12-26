@@ -316,6 +316,188 @@ function Base.show(io::IO, ::MIME"text/plain", indicator::IndicatorMax)
 end
 
 @doc raw"""
+    IndicatorMavriplis(semi::AbstractSemidiscretization; variable)
+
+Smoothness indicator for adaptive mesh refinement (AMR) based on the decay rate of the modal
+Legendre coefficients ``\hat{u}_m`` of `variable`, following the a posteriori error estimators
+of Mavriplis.
+
+In each element with polynomial degree ``N``, the contributions
+```math
+w_m = \frac{\hat{u}_m^2}{\sum_{k = 0}^N \hat{u}_k^2}, \quad m = 0, \dots, N,
+```
+of the modes are fitted to ``w_m = c \exp(-\sigma m)`` by a linear least squares fit of ``\log(w_m)``.
+In multiple dimensions, this is done for each direction by summing over the
+modes of the other directions, and the smallest decay rate ``\sigma`` is used.
+The indicator value is ``\exp(-\sigma) \in (0, 1]``, i.e., the average ratio of the
+contributions of successive modes.
+It is small if the solution is well-resolved and close to one if it is under-resolved.
+
+In contrast to the references, ``w_m`` is replaced by ``\max_{k \geq m} w_k`` in the fit.
+Otherwise, single vanishing modes, e.g., due to symmetries of the solution in an element,
+could pretend a fast decay.
+
+`variable` is a function such as `density` called as `variable(u, equations)`.
+The indicator is relative to the size of `variable` in each element.
+Thus, elements in which `variable` is almost zero can be marked as under-resolved.
+
+## References
+
+- Mavriplis (1990)
+  "A posteriori error estimators for adaptive spectral element techniques"
+  Proceedings of the Eighth GAMM-Conference on Numerical Methods in Fluid Mechanics
+- Mossier, Munz, Beck (2022)
+  "A p-adaptive discontinuous Galerkin method with hp-shock capturing"
+  [DOI: 10.1007/s10915-022-01770-6](https://doi.org/10.1007/s10915-022-01770-6)
+- Mossier, Oestringer, Keim, Mavriplis, Beck, Munz (2025)
+  "Tackling Compressible Turbulent Multi-Component Flows with Dynamic hp-Adaptation"
+  [arXiv: 2502.19342](https://arxiv.org/abs/2502.19342)
+"""
+struct IndicatorMavriplis{Variable, Cache <: NamedTuple} <: AbstractIndicator
+    variable::Variable
+    cache::Cache
+end
+
+# this method is used when the indicator is constructed as for AMR
+function IndicatorMavriplis(semi::AbstractSemidiscretization; variable)
+    cache = create_cache_indicator(IndicatorMavriplis, semi)
+    return IndicatorMavriplis{typeof(variable), typeof(cache)}(variable, cache)
+end
+
+# The storage required for the transformation to modal coefficients is the same
+function create_cache_indicator(::Type{IndicatorMavriplis},
+                                equations::AbstractEquations,
+                                basis::LobattoLegendreBasis)
+    return create_cache_indicator(IndicatorHennemannGassner, equations, basis)
+end
+
+function Base.show(io::IO, indicator::IndicatorMavriplis)
+    @nospecialize indicator # reduce precompilation time
+
+    print(io, "IndicatorMavriplis(")
+    print(io, "variable=", indicator.variable, ")")
+    return nothing
+end
+
+function Base.show(io::IO, ::MIME"text/plain", indicator::IndicatorMavriplis)
+    @nospecialize indicator # reduce precompilation time
+
+    if get(io, :compact, false)
+        show(io, indicator)
+    else
+        setup = [
+            "indicator variable" => indicator.variable
+        ]
+        summary_box(io, "IndicatorMavriplis", setup)
+    end
+end
+
+# Valid for all dimensions
+function (indicator_mavriplis::IndicatorMavriplis)(u, mesh, equations, dg::DGSEM, cache;
+                                                   kwargs...)
+    @assert nnodes(dg)>=2 "IndicatorMavriplis only works for nnodes >= 2 (polydeg > 0)"
+    @unpack alpha = indicator_mavriplis.cache
+    resize!(alpha, nelements(dg, cache))
+
+    # Explicit bounds check, which allows us to assume inbounds access in the kernel
+    @boundscheck begin
+        check_axes(u, mesh, equations, dg, cache)
+        check_axes_indicator_hennemann_gassner(indicator_mavriplis, mesh, dg)
+    end
+
+    @threaded for element in eachelement(dg, cache)
+        calc_indicator_mavriplis!(indicator_mavriplis, u, element, mesh,
+                                  equations, dg, cache)
+    end
+
+    return alpha
+end
+
+# Temporary storage required by `multiply_scalar_dimensionwise!`
+@inline modal_tmp(cache, ::AbstractTensorProductMesh{1}) = ()
+@inline function modal_tmp(cache, ::AbstractTensorProductMesh{2})
+    return (cache.modal_tmp1_threaded[Threads.threadid()],)
+end
+@inline function modal_tmp(cache, ::AbstractTensorProductMesh{3})
+    return (cache.modal_tmp1_threaded[Threads.threadid()],
+            cache.modal_tmp2_threaded[Threads.threadid()])
+end
+
+# Function barrier, see the comments on `calc_indicator_hennemann_gassner!`
+@inline function calc_indicator_mavriplis!(indicator_mavriplis, u, element, mesh,
+                                           equations, dg, cache)
+    @unpack variable = indicator_mavriplis
+    @unpack alpha, indicator_threaded, modal_threaded = indicator_mavriplis.cache
+
+    indicator = indicator_threaded[Threads.threadid()]
+    modal = modal_threaded[Threads.threadid()]
+
+    # Calculate indicator variables at Gauss-Lobatto nodes
+    for node in CartesianIndices(indicator)
+        u_local = @inbounds get_node_vars(u, equations, dg, Tuple(node)..., element)
+        indicator[node] = variable(u_local, equations)
+    end
+
+    # Convert to modal representation
+    multiply_scalar_dimensionwise!(modal, dg.basis.inverse_vandermonde_legendre,
+                                   indicator,
+                                   modal_tmp(indicator_mavriplis.cache, mesh)...)
+
+    # The Legendre polynomials are orthonormal. Thus, the squares of the coefficients are
+    # the contributions of the modes to the squared L2 norm.
+    decay_rate = typemax(eltype(modal))
+    for direction in 1:ndims(mesh)
+        energies = SVector(ntuple(m -> modal_energy(modal, direction, m),
+                                  Val(nnodes(dg))))
+        decay_rate = min(decay_rate, modal_decay_rate(energies))
+    end
+
+    @inbounds alpha[element] = exp(-decay_rate)
+    return nothing
+end
+
+# Sum of the squares of all `modal` coefficients with index `m` in the given `direction`
+@inline function modal_energy(modal, direction, m)
+    energy = zero(eltype(modal))
+    for mode in CartesianIndices(modal)
+        if mode[direction] == m
+            energy += modal[mode]^2
+        end
+    end
+    return energy
+end
+
+# Decay rate of the modal `energies` of the modes `0, 1, ..., polydeg`. It is nonnegative
+# since the cumulative maxima used in the fit are monotone.
+@inline function modal_decay_rate(energies)
+    RealT = eltype(energies)
+    polydeg = length(energies) - 1
+    total_energy = sum(energies)
+    # Contributions below this level are considered as rounding errors
+    w_min = eps(RealT)^2
+
+    # A vanishing solution is resolved exactly
+    if iszero(total_energy)
+        return -log(w_min)
+    end
+
+    # Linear least squares fit of `log(w_m) = log(c) - sigma * m`
+    mean_mode = convert(RealT, polydeg) / 2
+    numerator = zero(RealT)
+    denominator = zero(RealT)
+    w_max = w_min
+    for m in polydeg:-1:0
+        w_max = max(w_max, energies[m + 1] / total_energy)
+
+        dm = m - mean_mode
+        numerator += dm * log(w_max)
+        denominator += dm^2
+    end
+
+    return -numerator / denominator # Note negative sign since the slope is negative
+end
+
+@doc raw"""
     IndicatorEntropyChange(; maximum_entropy_increase::Real = 0.0)
 
 This indicator checks the difference in mathematical [`entropy`](@ref) (``S``) due to the application
