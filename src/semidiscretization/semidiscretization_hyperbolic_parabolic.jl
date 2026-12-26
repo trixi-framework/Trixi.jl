@@ -108,6 +108,8 @@ function SemidiscretizationHyperbolicParabolic(mesh, equations::Tuple,
                             "$(nauxvariables(equations)), see `nauxvariables`"))
     end
 
+    check_subgrid_model(subgrid_model(equations_parabolic), mesh, solver)
+
     boundary_conditions, boundary_conditions_parabolic = boundary_conditions
 
     cache = create_cache_hyperbolic(mesh, equations, solver, RealT, uEltype)

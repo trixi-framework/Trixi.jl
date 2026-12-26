@@ -8943,3 +8943,83 @@ end
         end
     end
 end
+
+@testitem "Unit: CompressibleNavierStokesDiffusion3D with Smagorinsky" setup=[
+    Setup,
+    UnitTests
+] tags=[:misc_part1] begin
+    gamma, R = 1.4, 287.0
+    mu, Prandtl, Prandtl_turbulent, C_s = 1.8e-5, 0.72, 0.9, 0.17
+    c_p = gamma * R / (gamma - 1)
+    euler = CompressibleEulerEquations3D(gamma)
+    subgrid_model = Smagorinsky(; C_s, Prandtl_turbulent)
+    @test Trixi.subgrid_model(LaplaceDiffusion3D(1.0, euler)) === nothing
+
+    # Strain rate tensor `(S11, S22, S33, S12, S13, S23)` for distinct velocity gradients
+    @test Trixi.strain_rate(SVector(1.0, 2.0, 3.0), SVector(4.0, 5.0, 6.0),
+                            SVector(7.0, 8.0, 9.0)) ==
+          SVector(1.0, 5.0, 9.0, 3.0, 5.0, 7.0)
+
+    # Strain rate magnitude of a simple shear and a uniform compression
+    @test Trixi.strain_rate_magnitude(SVector(0.0, 0.0, 0.0), SVector(3.0, 0.0, 0.0),
+                                      SVector(0.0, 0.0, 0.0)) ≈ 3
+    @test Trixi.strain_rate_magnitude(SVector(-2.0, 0.0, 0.0), SVector(0.0, -2.0, 0.0),
+                                      SVector(0.0, 0.0, -2.0)) ≈ 2 * sqrt(6)
+
+    prim_vars = SVector(1.2, 30.0, -20.0, 10.0, 1.0e5)
+    # Derivatives of the primitive variables in each coordinate direction
+    prim_directions = (SVector(0.1, -5.0, 3.0, 4.0, 2.0e4),
+                       SVector(-0.2, 1.0, 2.0, -3.0, 1.0e4),
+                       SVector(0.3, 7.0, -1.0, 6.0, -3.0e4))
+    velocity_gradients = map(d -> d[SVector(2, 3, 4)], prim_directions)
+    coefficient = (C_s * 0.01)^2
+    mu_t = prim_vars[1] * coefficient * Trixi.strain_rate_magnitude(velocity_gradients...)
+
+    for gradient_variables in (GradientVariablesPrimitive(), GradientVariablesEntropy())
+        equations = CompressibleNavierStokesDiffusion3D(euler; mu, Prandtl, R,
+                                                        gradient_variables, subgrid_model)
+        @test equations isa CompressibleLES3D
+        @test equations ===
+              CompressibleLES3D(euler; mu, Prandtl, R, gradient_variables, subgrid_model)
+        @test similar(equations, Float64) === equations
+        equations_dns = CompressibleNavierStokesDiffusion3D(euler; mu, Prandtl, R,
+                                                            gradient_variables)
+        @test !(equations_dns isa CompressibleLES3D)
+
+        transformation = Trixi.gradient_variable_transformation(equations)
+        function w(s, direction)
+            transformation(prim2cons(prim_vars + s * direction, euler),
+                           equations)
+        end
+        u_transformed = w(0.0, first(prim_directions))
+        gradients = map(d -> ForwardDiff.derivative(s -> w(s, d), 0.0), prim_directions)
+
+        # The eddy viscosity does not depend on the gradient variables
+        @test Trixi.convert_transformed_to_density(u_transformed, equations) ≈ prim_vars[1]
+        @test Trixi.eddy_viscosity(u_transformed, gradients, coefficient, subgrid_model,
+                                   equations) ≈ mu_t
+
+        # The eddy conductivity uses the turbulent Prandtl number
+        diffusivities = Trixi.diffusivities(u_transformed, mu_t, equations)
+        @test diffusivities ≈
+              SVector(mu + mu_t, c_p * (mu / Prandtl + mu_t / Prandtl_turbulent))
+
+        for orientation in 1:3
+            # Without eddy viscosity, the flux is the one without a subgrid-scale model
+            @test flux(u_transformed, gradients, orientation,
+                       Trixi.diffusivities(u_transformed, 0.0, equations), equations) ≈
+                  flux(u_transformed, gradients, orientation, equations_dns)
+            # For equal Prandtl numbers, the flux is the one with the total viscosity
+            equations_equal = CompressibleLES3D(euler; mu, Prandtl, R, gradient_variables,
+                                                subgrid_model = Smagorinsky(; C_s,
+                                                                            Prandtl_turbulent = Prandtl))
+            equations_total = CompressibleNavierStokesDiffusion3D(euler; mu = mu + mu_t,
+                                                                  Prandtl, R,
+                                                                  gradient_variables)
+            @test flux(u_transformed, gradients, orientation,
+                       Trixi.diffusivities(u_transformed, mu_t, equations_equal),
+                       equations_equal) ≈
+                  flux(u_transformed, gradients, orientation, equations_total)
+        end
+    end
+end

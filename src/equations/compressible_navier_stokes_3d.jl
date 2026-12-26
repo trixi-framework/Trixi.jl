@@ -7,7 +7,8 @@
 
 @doc raw"""
     CompressibleNavierStokesDiffusion3D(equations; mu, Prandtl, R=1,
-                                        gradient_variables=GradientVariablesPrimitive())
+                                        gradient_variables=GradientVariablesPrimitive(),
+                                        subgrid_model=nothing)
 
 Contains the diffusion (i.e. parabolic) terms applied
 to mass, momenta, and total energy together with the advective terms from
@@ -20,6 +21,9 @@ the [`CompressibleEulerEquations3D`](@ref).
 - `gradient_variables`: which variables the gradients are taken with respect to.
                         Defaults to [`GradientVariablesPrimitive()`](@ref).
                         For an entropy stable formulation, use [`GradientVariablesEntropy()`](@ref).
+- `subgrid_model`: subgrid-scale model for large eddy simulations such as
+                   [`Smagorinsky`](@ref) (defaults to `nothing`, i.e., no model),
+                   see also [`CompressibleLES3D`](@ref).
 
 Fluid properties such as the specific gas constant ``R`` and the dynamic viscosity
 ``\mu`` can be provided in any consistent unit system, e.g.,
@@ -89,7 +93,8 @@ w_2 = \frac{\rho v_1}{p},\, w_3 = \frac{\rho v_2}{p},\, w_4 = \frac{\rho v_3}{p}
 ```
 """
 struct CompressibleNavierStokesDiffusion3D{GradientVariables, RealT <: Real, Mu,
-                                           E <: AbstractCompressibleEulerEquations{3}} <:
+                                           E <: AbstractCompressibleEulerEquations{3},
+                                           SubgridModel} <:
        AbstractCompressibleNavierStokesDiffusion{3, 5, GradientVariables}
     # TODO: parabolic
     # Add NGRADS as a type parameter here and in AbstractEquationsParabolic, add `ngradients(...)` accessor function
@@ -102,12 +107,14 @@ struct CompressibleNavierStokesDiffusion3D{GradientVariables, RealT <: Real, Mu,
 
     equations_hyperbolic::E # `CompressibleEulerEquations3D`
     gradient_variables::GradientVariables # `GradientVariablesPrimitive` or `GradientVariablesEntropy`
+    subgrid_model::SubgridModel # subgrid-scale model for LES or `nothing`
 end
 
 # default to primitive gradient variables
 function CompressibleNavierStokesDiffusion3D(equations::CompressibleEulerEquations3D;
                                              mu, Prandtl, R = 1,
-                                             gradient_variables = GradientVariablesPrimitive())
+                                             gradient_variables = GradientVariablesPrimitive(),
+                                             subgrid_model = nothing)
     @unpack gamma, inv_gamma_minus_one = equations
 
     Pr = promote_type(typeof(gamma), typeof(Prandtl), typeof(R))(Prandtl)
@@ -126,11 +133,13 @@ function CompressibleNavierStokesDiffusion3D(equations::CompressibleEulerEquatio
 
     return CompressibleNavierStokesDiffusion3D{typeof(gradient_variables),
                                                typeof(Pr), typeof(mu),
-                                               typeof(equations)}(R, mu, Pr,
-                                                                  kappa_over_mu,
-                                                                  max_visc_cond,
-                                                                  equations,
-                                                                  gradient_variables)
+                                               typeof(equations),
+                                               typeof(subgrid_model)}(R, mu, Pr,
+                                                                      kappa_over_mu,
+                                                                      max_visc_cond,
+                                                                      equations,
+                                                                      gradient_variables,
+                                                                      subgrid_model)
 end
 
 # Together with our specialization of `Adapt.adapt_structure`,
@@ -146,7 +155,8 @@ function Base.similar(equations::CompressibleNavierStokesDiffusion3D,
                                                Prandtl = convert(NewRealT,
                                                                  equations.Pr),
                                                R = convert(NewRealT, equations.R),
-                                               gradient_variables = equations.gradient_variables)
+                                               gradient_variables = equations.gradient_variables,
+                                               subgrid_model = equations.subgrid_model)
 end
 
 # TODO: parabolic
@@ -186,6 +196,28 @@ end
 # where one sets the magnetic field components equal to 0.
 @inline function flux(u, gradients, orientation::Integer,
                       equations::CompressibleNavierStokesDiffusion3D)
+    # In the simplest cases, the user passed in `mu` or `mu()`
+    # (which returns just a constant) but
+    # more complex functions like Sutherland's law are possible.
+    # `dynamic_viscosity` is a helper function that handles both cases
+    # by dispatching on the type of `equations.mu`.
+    mu = dynamic_viscosity(u, equations)
+
+    # Thermal conductivity kappa = gamma μ R / ((gamma-1) Pr)
+    # Note, the gas constant R cancels mathematically in this formulation. However,
+    # it is included in both `kappa_over_mu` and the temperature gradient since the
+    # gradient variables and boundary conditions use the temperature T = p / (R rho).
+    kappa = equations.kappa_over_mu * mu
+
+    return flux(u, gradients, orientation, SVector(mu, kappa), equations)
+end
+
+# Parabolic flux for the given `diffusivities`, i.e., the viscosity and the thermal
+# conductivity, which may include the eddy viscosity and conductivity of a subgrid-scale
+# model, see `diffusivities` in `compressible_les_3d.jl`
+@inline function flux(u, gradients, orientation::Integer, diffusivities,
+                      equations::CompressibleNavierStokesDiffusion3D)
+    mu, kappa = diffusivities
     # Here, `u` is assumed to be the "transformed" variables specified by `gradient_variable_transformation`.
     v1, v2, v3, _ = convert_transformed_to_velocity_temperature(u, equations)
     # Here `gradients` is assumed to contain the gradients of the primitive variables (rho, v1, v2, v3, T)
@@ -219,21 +251,10 @@ end
     # ((v2)_z + (v3)_y)
     tau_23 = dv2dz + dv3dy # = tau_32
 
-    # Fourier's law q = -kappa * grad(T) = -kappa * grad(p / (R rho))
-    # with thermal conductivity constant kappa = gamma μ R / ((gamma-1) Pr)
-    # Note, the gas constant R cancels mathematically in this formulation. However,
-    # it is included in both `kappa_over_mu` and the temperature gradient since the
-    # gradient variables and boundary conditions use the temperature T = p / (R rho).
-    q1 = equations.kappa_over_mu * dTdx
-    q2 = equations.kappa_over_mu * dTdy
-    q3 = equations.kappa_over_mu * dTdz
-
-    # In the simplest cases, the user passed in `mu` or `mu()`
-    # (which returns just a constant) but
-    # more complex functions like Sutherland's law are possible.
-    # `dynamic_viscosity` is a helper function that handles both cases
-    # by dispatching on the type of `equations.mu`.
-    mu = dynamic_viscosity(u, equations)
+    # Fourier's law q = -kappa * grad(T)
+    q1 = kappa * dTdx
+    q2 = kappa * dTdy
+    q3 = kappa * dTdz
 
     if orientation == 1
         # parabolic flux components in the x-direction
@@ -241,7 +262,7 @@ end
         f2 = tau_11 * mu
         f3 = tau_12 * mu
         f4 = tau_13 * mu
-        f5 = (v1 * tau_11 + v2 * tau_12 + v3 * tau_13 + q1) * mu
+        f5 = (v1 * tau_11 + v2 * tau_12 + v3 * tau_13) * mu + q1
 
         return SVector(f1, f2, f3, f4, f5)
     elseif orientation == 2
@@ -251,7 +272,7 @@ end
         g2 = tau_12 * mu # tau_21 * mu
         g3 = tau_22 * mu
         g4 = tau_23 * mu
-        g5 = (v1 * tau_12 + v2 * tau_22 + v3 * tau_23 + q2) * mu
+        g5 = (v1 * tau_12 + v2 * tau_22 + v3 * tau_23) * mu + q2
 
         return SVector(g1, g2, g3, g4, g5)
     else # if orientation == 3
@@ -261,7 +282,7 @@ end
         h2 = tau_13 * mu # tau_31 * mu
         h3 = tau_23 * mu # tau_32 * mu
         h4 = tau_33 * mu
-        h5 = (v1 * tau_13 + v2 * tau_23 + v3 * tau_33 + q3) * mu
+        h5 = (v1 * tau_13 + v2 * tau_23 + v3 * tau_33) * mu + q3
 
         return SVector(h1, h2, h3, h4, h5)
     end
@@ -384,6 +405,18 @@ end
 @inline function convert_transformed_to_velocity_temperature(u_transformed,
                                                              equations::CompressibleNavierStokesDiffusion3D{GradientVariablesEntropy})
     return entropy2velocity_temperature(u_transformed, equations)
+end
+
+# Density from the transformed variables, e.g., for subgrid-scale models
+# such as `Smagorinsky`
+@inline function convert_transformed_to_density(u_transformed,
+                                                equations::CompressibleNavierStokesDiffusion3D{GradientVariablesPrimitive})
+    return u_transformed[1]
+end
+
+@inline function convert_transformed_to_density(w,
+                                                equations::CompressibleNavierStokesDiffusion3D{GradientVariablesEntropy})
+    return entropy2cons(w, equations)[1]
 end
 
 # Takes the solution values `u` and gradient of the entropy variables (w_2, w_3, w_4, w_5) and
