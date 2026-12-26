@@ -344,9 +344,10 @@ Thus, elements in which `variable` is almost zero can be marked as under-resolve
 
 ## References
 
-- Mavriplis (1990)
-  "A posteriori error estimators for adaptive spectral element techniques"
-  Proceedings of the Eighth GAMM-Conference on Numerical Methods in Fluid Mechanics
+- Mavriplis (1989)
+  "Nonconforming Discretizations and a Posteriori Error Estimators for Adaptive Spectral
+  Element Techniques"
+  [PhD thesis, Massachusetts Institute of Technology, Dept. of Aeronautics and Astronautics](https://dspace.mit.edu/bitstreams/152e074e-476b-484b-b236-5be042d3e06a/download)
 - Mossier, Munz, Beck (2022)
   "A p-adaptive discontinuous Galerkin method with hp-shock capturing"
   [DOI: 10.1007/s10915-022-01770-6](https://doi.org/10.1007/s10915-022-01770-6)
