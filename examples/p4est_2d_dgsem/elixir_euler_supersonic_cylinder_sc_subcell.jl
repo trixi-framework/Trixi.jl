@@ -108,8 +108,9 @@ surface_flux = FluxLaxFriedrichs(max_abs_speed_naive)
 polydeg = 3
 basis = LobattoLegendreBasis(polydeg)
 limiter_idp = SubcellLimiterIDP(equations, basis;
-                                local_twosided_variables_cons = ["rho"],
+                                positivity_variables_cons = ["rho"],
                                 positivity_variables_nonlinear = [pressure],
+                                local_twosided_variables_cons = ["rho"],
                                 local_onesided_variables_nonlinear = [(entropy_guermond_etal,
                                                                        min)],
                                 max_iterations_newton = 50) # Default value of 10 iterations is too low to fulfill bounds.
