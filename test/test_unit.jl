@@ -8966,8 +8966,8 @@ end
         @test_nowarn show(devnull, indicator)
         @test_nowarn show(devnull, MIME"text/plain"(), indicator)
 
-        u_ode = Trixi.compute_coefficients(0.0, semi)
-        u = Trixi.wrap_array_native(u_ode, semi)
+        u = ones(1, ntuple(_ -> nnodes(solver), ndims_)...,
+                 Trixi.nelements(solver, semi.cache))
         vandermonde, _ = Trixi.vandermonde_legendre(Trixi.get_nodes(solver.basis))
         factors = [vandermonde * [ratio^m for m in 0:3] for ratio in ratios]
         for node in CartesianIndices(size(u)[2:(end - 1)])
@@ -8996,14 +8996,11 @@ end
     mesh = P4estMesh((2, 2); polydeg = 3, mapping, initial_refinement_level = 2,
                      periodicity = true)
     solver = DGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs)
-    for (jump, is_resolved) in ((0.0, true), (1.0, false))
-        initial_condition = (x, t, equations) -> SVector(1.0 + jump * (x[1] > 0.1))
-        semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition, solver;
-                                            boundary_conditions = boundary_condition_periodic)
-        u = Trixi.wrap_array(Trixi.compute_coefficients(0.0, semi), semi)
-        indicator = IndicatorMavriplis(semi, variable = first)
-        alpha = indicator(u, mesh, equations, solver, semi.cache)
-        @test (maximum(alpha) < 1.0e-5) == is_resolved
-        @test (maximum(alpha) > 0.1) == !is_resolved
-    end
+    semi = SemidiscretizationHyperbolic(mesh, equations,
+                                        initial_condition_constant, solver;
+                                        boundary_conditions = boundary_condition_periodic)
+    indicator = IndicatorMavriplis(semi, variable = first)
+    x = semi.cache.elements.node_coordinates[1:1, :, :, :]
+    @test all(indicator(ones(size(x)), mesh, equations, solver, semi.cache) .< 1.0e-5)
+    @test maximum(indicator(1.0 .+ (x .> 0.1), mesh, equations, solver, semi.cache)) > 0.1
 end

@@ -419,9 +419,9 @@ end
     @unpack variable = indicator_mavriplis
     @unpack alpha = indicator_mavriplis.cache
 
+    # Convert to modal representation
     modal = calc_modal_coefficients!(indicator_mavriplis.cache, variable, u, element,
-                                     mesh,
-                                     equations, dg)
+                                     mesh, equations, dg)
 
     # The Legendre polynomials are orthonormal. Thus, the squares of the coefficients are
     # the contributions of the modes to the squared L2 norm.
