@@ -438,7 +438,14 @@ end
         return log(w_min) # => eps^2 after being piped through exp(slope)
     end
 
-    # Linear least squares fit of `log(w_m) = log(c) + slope * m`
+    # Linear least squares fit of `y_m = log(w_m)` by the line `log(c) + slope * m`:
+    # We minimize the sum of `(y_m - log(c) - slope * m)^2` over all modes `m = 0, ..., polydeg`.
+    # Setting the derivatives with respect to `log(c)` and `slope` to zero yields
+    #   log(c) = mean_y - slope * mean_mode
+    # which in turn gives then
+    #   slope = sum((m - mean_mode) * (y_m - mean_y)) / sum((m - mean_mode)^2).
+    # Since the differences `m - mean_mode` sum to zero, `mean_y` drops out and
+    #   slope = sum((m - mean_mode) * y_m) / sum((m - mean_mode)^2).
     # The intercept `log(c)` is not needed (only slope is of interest).
     mean_mode = convert(RealT, polydeg) / 2 # Does not need to be an integer
     numerator = zero(RealT)
@@ -450,7 +457,7 @@ end
         w_max = max(w_max, energy_per_mode[m + 1] / total_energy)
 
         dm = m - mean_mode
-        numerator += dm * log(w_max)
+        numerator += dm * log(w_max) # `y_m = log(w_max)`
         denominator += dm^2
     end
 
