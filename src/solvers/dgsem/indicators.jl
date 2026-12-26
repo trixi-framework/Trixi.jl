@@ -406,10 +406,13 @@ function (indicator_mavriplis::IndicatorMavriplis)(u, mesh, equations, dg::DGSEM
     return alpha
 end
 
-# Sum of the squares of all `modal` coefficients with index `m` in the given `direction`
+# Sum of the squares of all `modal` coefficients with index `m` in the given `direction`.
+# Note that `m` starts at 1 here, i.e., it belongs to the polynomial degree `m - 1`.
 @inline function modal_energy(modal, direction, m)
     energy = zero(eltype(modal))
     for mode in CartesianIndices(modal)
+        # See eq. (33) in Mossier et al. for the definition of the modes.
+        # Restrict to modes with index `m` in the given `direction`
         if mode[direction] == m
             energy += modal[mode]^2
         end
@@ -417,15 +420,15 @@ end
     return energy
 end
 
-# Slope of the linear least squares fit of the logarithm of the modal `energies` over the
+# Slope of the linear least squares fit of the logarithm of the `energy_per_mode` over the
 # modes `0, 1, ..., polydeg`.
 # Strictly speaking, this is not the decay rate `sigma` but its negative,
 # i.e., the fit is `w_m = c * exp(slope * m)` with `slope = -sigma`.
 # It is nonpositive since the cumulative maxima used in the fit are monotone.
-@inline function modal_energy_slope(energies)
-    RealT = eltype(energies)
-    polydeg = length(energies) - 1
-    total_energy = sum(energies)
+@inline function modal_energy_slope(energy_per_mode)
+    RealT = eltype(energy_per_mode)
+    polydeg = length(energy_per_mode) - 1
+    total_energy = sum(energy_per_mode)
     # Contributions below this level are considered as rounding errors
     w_min = eps(RealT)^2
 
@@ -435,12 +438,15 @@ end
     end
 
     # Linear least squares fit of `log(w_m) = log(c) + slope * m`
+    # The intercept `log(c)` is not needed (only slope is of interest).
     mean_mode = convert(RealT, polydeg) / 2 # Does not need to be an integer
     numerator = zero(RealT)
     denominator = zero(RealT)
     w_max = w_min # start with the minimum contribution to avoid log(0)
+    # Start from the highest mode such that `w_max` is the maximum of `w_k` over all `k >= m`.
+    # Thus, single vanishing modes do not pretend a fast decay.
     for m in polydeg:-1:0
-        w_max = max(w_max, energies[m + 1] / total_energy)
+        w_max = max(w_max, energy_per_mode[m + 1] / total_energy)
 
         dm = m - mean_mode
         numerator += dm * log(w_max)
@@ -463,14 +469,18 @@ end
 
     # The Legendre polynomials are orthonormal. Thus, the squares of the coefficients are
     # the contributions of the modes to the squared L2 norm.
-    # The direction with the largest slope has the slowest decay.
     slope = typemin(eltype(modal))
     for direction in 1:ndims(mesh)
-        energies = SVector(ntuple(m -> modal_energy(modal, direction, m),
-                                  Val(nnodes(dg))))
-        slope = max(slope, modal_energy_slope(energies))
+        # Energy of each mode in this direction, summed over the modes of the others
+        energy_per_mode = SVector(ntuple(m -> modal_energy(modal, direction, m),
+                                         Val(nnodes(dg))))
+        # The direction with the slowest decay determines the indicator per cell.
+        # We take the maximum of the slopes instead of the minimum (compare to eq. (35) of Mossier et al.)
+        # of the decay rates since `slope = -sigma`.
+        slope = max(slope, modal_energy_slope(energy_per_mode))
     end
 
+    # Map the slope to (0, 1] for consistency with the other smoothness indicators
     @inbounds alpha[element] = exp(slope)
     return nothing
 end
