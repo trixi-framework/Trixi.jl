@@ -1071,6 +1071,52 @@ end
     end
 end
 
+@testitem "DGMulti2D: apply operators to all elements and to single elements" setup=[
+    Setup,
+    DGMulti2D
+] tags=[:unstructured_dgmulti] begin
+    # Operators are applied to all elements at once (multithreaded) or to a single element
+    # from within a threaded loop (serial). Both versions need to give the same results.
+    using LinearAlgebra: I
+    using SparseArrays: sparse
+    using Trixi: StructArray
+
+    allocate(n, m) = StructArray{SVector{2, Float64}}(ntuple(v -> [sinpi(0.1 * v * i +
+                                                                         0.3 * e)
+                                                                   for i in 1:n, e in 1:m],
+                                                             2))
+    n_elements = 5
+    A = [inv(i + j) for i in 1:4, j in 1:4]
+    A_sparse = sparse([0.0 1.0 0.0 0.0; 2.0 0.0 0.0 0.0; 0.0 0.0 0.0 3.0; 0.0 0.0 4.0 0.0])
+    x = allocate(4, n_elements)
+    for operator in (A, A_sparse, A_sparse', I)
+        dense = operator === I ? Matrix(I, 4, 4) : Matrix(operator)
+        reference = dense * x
+
+        out_all, out_single = allocate(4, n_elements), allocate(4, n_elements)
+        Trixi.apply_to_each_field(Trixi.mul_by!(operator), out_all, x)
+        for e in 1:n_elements
+            Trixi.apply_to_each_field(Trixi.mul_by!(operator),
+                                      view(out_single, :, e), view(x, :, e))
+        end
+        @test out_all ≈ reference
+        @test out_single ≈ reference
+    end
+
+    for operator in (A, A_sparse, I)
+        dense = operator === I ? Matrix(I, 4, 4) : Matrix(operator)
+        out_all, out_single = allocate(4, n_elements), allocate(4, n_elements)
+        reference = out_all + dense * x
+        Trixi.apply_to_each_field(Trixi.mul_by_accum!(operator), out_all, x)
+        for e in 1:n_elements
+            Trixi.apply_to_each_field(Trixi.mul_by_accum!(operator),
+                                      view(out_single, :, e), view(x, :, e))
+        end
+        @test out_all ≈ reference
+        @test out_single ≈ reference
+    end
+end
+
 @testitem "DGMulti2D: elixir_mhd_reflective_wall.jl (Quad)" setup=[Setup, DGMulti2D] tags=[:unstructured_dgmulti] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_mhd_reflective_wall.jl"),
                         cells_per_dimension=4,

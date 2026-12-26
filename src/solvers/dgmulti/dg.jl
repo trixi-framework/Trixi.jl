@@ -5,19 +5,45 @@
 @muladd begin
 #! format: noindent
 
-# out <- A*x
-mul_by!(A) = @inline (out, x) -> matmul!(out, A, x)
-mul_by!(A::T) where {T <: SimpleKronecker} = @inline (out, x) -> mul!(out, A, x)
-mul_by!(A::AbstractSparseMatrix) = @inline (out, x) -> mul!(out, A, x)
-function mul_by!(A::LinearAlgebra.AdjOrTrans{T, S}) where {T, S <: AbstractSparseMatrix}
-    @inline (out, x) -> mul!(out, A, x)
+# The operators below are applied in two different settings.
+# - `out` and `x` are matrices storing all elements, one element per column.
+#   These calls use multithreading.
+# - `out` and `x` are vectors storing a single element. These calls are made from within
+#   `@threaded` loops over all elements. Thus, they need to be serial. Otherwise, each call
+#   requests threads although all of them are already in use, which scales poorly.
+@inline function mul_elements!(out, A, x, scalars::Vararg{Any, N}) where {N}
+    return matmul!(out, A, x, scalars...)
+end
+@inline function mul_elements!(out::AbstractVector, A, x::AbstractVector,
+                               scalars::Vararg{Any, N}) where {N}
+    return matmul_serial!(out, A, x, scalars...)
 end
 
-#  out <- out + α * A * x
-mul_by_accum!(A, α) = @inline (out, x) -> matmul!(out, A, x, α, One())
-function mul_by_accum!(A::AbstractSparseMatrix, α)
-    @inline (out, x) -> mul!(out, A, x, α, One())
+# `mul!` is always serial for sparse matrices. These functors allow to dispatch on sparse
+# matrices in `apply_to_each_field`, which uses multithreading if `out` and `x` store all
+# elements. In contrast to closures applied to each field separately, this requires only
+# a single threaded loop updating all variables at once, which is faster.
+struct MulBySparseMatrix{MatrixType}
+    A::MatrixType
 end
+struct MulByAccumSparseMatrix{MatrixType, ScalarType}
+    A::MatrixType
+    scalar::ScalarType
+end
+@inline (f::MulBySparseMatrix)(out, x) = mul!(out, f.A, x)
+@inline (f::MulByAccumSparseMatrix)(out, x) = mul!(out, f.A, x, f.scalar, One())
+
+# out <- A*x
+mul_by!(A) = @inline (out, x) -> mul_elements!(out, A, x)
+mul_by!(A::T) where {T <: SimpleKronecker} = @inline (out, x) -> mul!(out, A, x)
+mul_by!(A::AbstractSparseMatrix) = MulBySparseMatrix(A)
+function mul_by!(A::LinearAlgebra.AdjOrTrans{T, S}) where {T, S <: AbstractSparseMatrix}
+    return MulBySparseMatrix(A)
+end
+
+#  out <- out + scalar * A * x
+mul_by_accum!(A, scalar) = @inline (out, x) -> mul_elements!(out, A, x, scalar, One())
+mul_by_accum!(A::AbstractSparseMatrix, scalar) = MulByAccumSparseMatrix(A, scalar)
 
 # out <- out + A * x
 mul_by_accum!(A) = mul_by_accum!(A, One())
@@ -33,13 +59,81 @@ mul_by_accum!(A::UniformScaling) = MulByAccumUniformScaling()
     return StructArrays.foreachfield(f, args...)
 end
 
+# Specialize for sparse matrices applied to all elements. Works for either
+# StructArray{SVector} or Matrix{SVector} solution storage formats.
+@inline function apply_to_each_field(f::MulBySparseMatrix, out::AbstractMatrix,
+                                     x::AbstractMatrix)
+    (; A) = f
+    @threaded for element in axes(out, 2)
+        for i in axes(out, 1)
+            out[i, element] = zero(eltype(out))
+        end
+        mul_accum_sparse!(out, A, x, One(), element)
+    end
+    return out
+end
+@inline function apply_to_each_field(f::MulByAccumSparseMatrix, out::AbstractMatrix,
+                                     x::AbstractMatrix)
+    (; A, scalar) = f
+    @threaded for element in axes(out, 2)
+        mul_accum_sparse!(out, A, x, scalar, element)
+    end
+    return out
+end
+
+# out[:, element] <- out[:, element] + scalar * A * x[:, element]
+# We do not use `mul!` since it allocates when it is called with views of a single element.
+@inline function mul_accum_sparse!(out, A::AbstractSparseMatrix, x, scalar, element)
+    rows, vals = rowvals(A), nonzeros(A)
+    for j in axes(A, 2)
+        scalar_x_j = scalar * x[j, element]
+        @inbounds for id in nzrange(A, j)
+            i = rows[id]
+            out[i, element] = out[i, element] + vals[id] * scalar_x_j
+        end
+    end
+    return nothing
+end
+@inline function mul_accum_sparse!(out, A::LinearAlgebra.AdjOrTrans, x, scalar, element)
+    # The columns of the (real) sparse matrix `A_base` are the rows of `A`
+    A_base = parent(A)
+    cols, vals = rowvals(A_base), nonzeros(A_base)
+    for i in axes(A, 1)
+        out_i = zero(eltype(out))
+        @inbounds for id in nzrange(A_base, i)
+            out_i = out_i + vals[id] * x[cols[id], element]
+        end
+        out[i, element] = out[i, element] + scalar * out_i
+    end
+    return nothing
+end
+
 # specialize for UniformScaling types: works for either StructArray{SVector} or Matrix{SVector}
-# solution storage formats.
+# solution storage formats. As above, the versions for a single element need to be serial.
 @inline apply_to_each_field(f::MulByUniformScaling, out, x, args...) = copy!(out, x)
+@inline function apply_to_each_field(f::MulByUniformScaling, out::AbstractMatrix,
+                                     x::AbstractMatrix, args...)
+    @threaded for element in axes(out, 2)
+        for i in axes(out, 1)
+            out[i, element] = x[i, element]
+        end
+    end
+    return out
+end
 @inline function apply_to_each_field(f::MulByAccumUniformScaling, out, x, args...)
-    @threaded for i in eachindex(x)
+    for i in eachindex(x)
         out[i] = out[i] + x[i]
     end
+    return out
+end
+@inline function apply_to_each_field(f::MulByAccumUniformScaling, out::AbstractMatrix,
+                                     x::AbstractMatrix, args...)
+    @threaded for element in axes(out, 2)
+        for i in axes(out, 1)
+            out[i, element] = out[i, element] + x[i, element]
+        end
+    end
+    return out
 end
 
 @inline nelements(dg::DGMulti, cache) = size(cache.solution_container.u_values)[end]
@@ -523,8 +617,8 @@ function calc_volume_integral!(du, u, mesh::DGMultiMesh,
     # interpolate to quadrature points
     apply_to_each_field(mul_by!(rd.Vq), u_values, u)
 
-    @threaded for element in eachelement(mesh, dg, cache)
-        volume_integral_kernel!(du, u, element, mesh,
+    @threaded for e in eachelement(mesh, dg, cache)
+        volume_integral_kernel!(du, u, e, mesh,
                                 have_nonconservative_terms, equations,
                                 volume_integral, dg, cache)
     end
@@ -666,13 +760,14 @@ function calc_single_boundary_flux!(cache, t, ::BoundaryConditionPeriodic, bound
     return nothing
 end
 
-function calc_single_boundary_flux!(cache, t, boundary_condition, boundary_key, mesh,
+# The type parameter `BC` forces specialization on functions used as `boundary_condition`,
+# which are only passed on to the body of the `@threaded` loop
+function calc_single_boundary_flux!(cache, t, boundary_condition::BC, boundary_key,
+                                    mesh,
                                     have_nonconservative_terms::False, equations,
-                                    dg::DGMulti{NDIMS}) where {NDIMS}
+                                    dg::DGMulti{NDIMS}) where {BC, NDIMS}
     rd = dg.basis
     md = mesh.md
-    (; u_face_values, flux_face_values) = cache.solution_container
-    @unpack xyzf, nxyzJ, Jf = md
     @unpack surface_flux = dg.surface_integral
 
     # reshape face/normal arrays to have size = (num_points_on_face, num_faces_total).
@@ -688,13 +783,16 @@ function calc_single_boundary_flux!(cache, t, boundary_condition, boundary_key, 
     # https://github.com/JuliaLang/julia/issues/36313#issuecomment-782336300.
     reshape_by_face(u) = Base.ReshapedArray(u, (num_pts_per_face, num_faces_total), ())
 
-    u_face_values = reshape_by_face(u_face_values)
-    flux_face_values = reshape_by_face(flux_face_values)
-    Jf = reshape_by_face(Jf)
-    nxyzJ, xyzf = reshape_by_face.(nxyzJ), reshape_by_face.(xyzf) # broadcast over nxyzJ::NTuple{NDIMS,Matrix}
+    # Do not unpack first: reassigned variables can be boxed in `@threaded` (slow)
+    u_face_values = reshape_by_face(cache.solution_container.u_face_values)
+    flux_face_values = reshape_by_face(cache.solution_container.flux_face_values)
+    Jf = reshape_by_face(md.Jf)
+    nxyzJ, xyzf = reshape_by_face.(md.nxyzJ), reshape_by_face.(md.xyzf) # broadcast over nxyzJ::NTuple{NDIMS,Matrix}
 
     # loop through boundary faces, which correspond to columns of reshaped u_face_values, ...
-    for f in mesh.boundary_faces[boundary_key]
+    boundary_faces = mesh.boundary_faces[boundary_key]
+    @threaded for boundary_index in eachindex(boundary_faces)
+        f = boundary_faces[boundary_index]
         for i in Base.OneTo(num_pts_per_face)
             face_normal = SVector{NDIMS}(getindex.(nxyzJ, i, f)) / Jf[i, f]
             face_coordinates = SVector{NDIMS}(getindex.(xyzf, i, f))
@@ -712,9 +810,10 @@ function calc_single_boundary_flux!(cache, t, boundary_condition, boundary_key, 
     return nothing
 end
 
-function calc_single_boundary_flux!(cache, t, boundary_condition, boundary_key, mesh,
+function calc_single_boundary_flux!(cache, t, boundary_condition::BC, boundary_key,
+                                    mesh,
                                     have_nonconservative_terms::True, equations,
-                                    dg::DGMulti{NDIMS}) where {NDIMS}
+                                    dg::DGMulti{NDIMS}) where {BC, NDIMS}
     rd = dg.basis
     md = mesh.md
 
@@ -730,13 +829,16 @@ function calc_single_boundary_flux!(cache, t, boundary_condition, boundary_key, 
     # https://github.com/JuliaLang/julia/issues/36313#issuecomment-782336300.
     reshape_by_face(u) = Base.ReshapedArray(u, (num_pts_per_face, num_faces_total), ())
 
+    # Do not unpack first: reassigned variables can be boxed in `@threaded` (slow)
     u_face_values = reshape_by_face(cache.solution_container.u_face_values)
     flux_face_values = reshape_by_face(cache.solution_container.flux_face_values)
     Jf = reshape_by_face(md.Jf)
     nxyzJ, xyzf = reshape_by_face.(md.nxyzJ), reshape_by_face.(md.xyzf) # broadcast over nxyzJ::NTuple{NDIMS,Matrix}
 
     # loop through boundary faces, which correspond to columns of reshaped u_face_values, ...
-    for f in mesh.boundary_faces[boundary_key]
+    boundary_faces = mesh.boundary_faces[boundary_key]
+    @threaded for boundary_index in eachindex(boundary_faces)
+        f = boundary_faces[boundary_index]
         for i in Base.OneTo(num_pts_per_face)
             face_normal = SVector{NDIMS}(getindex.(nxyzJ, i, f)) / Jf[i, f]
             face_coordinates = SVector{NDIMS}(getindex.(xyzf, i, f))

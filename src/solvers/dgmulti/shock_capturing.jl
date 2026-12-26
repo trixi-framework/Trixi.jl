@@ -5,10 +5,10 @@
 #! format: noindent
 
 # Sparse low-order operators for the subcell finite volume scheme on the Gauss nodes
-function create_cache_volume_integral(mesh::DGMultiMesh{NDIMS}, equations,
+function create_cache_volume_integral(mesh::DGMultiMesh, equations,
                                       volume_integral::VolumeIntegralShockCapturingHGType,
                                       dg::DGMultiFluxDiff{<:GaussSBP}, cache_containers,
-                                      uEltype) where {NDIMS}
+                                      uEltype)
     (; volume_integral_default, volume_integral_blend_high_order) = volume_integral
     @assert volume_integral_default isa VolumeIntegralFluxDifferencing "DGMulti is currently only compatible with `VolumeIntegralFluxDifferencing` as `volume_integral_default`"
     @assert volume_integral_blend_high_order isa VolumeIntegralFluxDifferencing "DGMulti is currently only compatible with `VolumeIntegralFluxDifferencing` as `volume_integral_blend_high_order`"
@@ -24,10 +24,12 @@ function create_cache_volume_integral(mesh::DGMultiMesh{NDIMS}, equations,
 
     # Find the joint sparsity pattern of the entire matrix. We store the sparsity pattern as
     # an adjoint for faster iteration through the rows.
-    sparsity_pattern = sum(map(A -> abs.(A)', sparse_SBP_operators)) .>
+    sparsity_pattern = sum(map(Q -> abs.(Q)', sparse_SBP_operators)) .>
                        100 * eps()
+    sparse_operator_entries = get_sparse_operator_entries(sparse_SBP_operators,
+                                                          sparsity_pattern)
 
-    return (; sparse_SBP_operators, sparsity_pattern,
+    return (; sparse_SBP_operators, sparsity_pattern, sparse_operator_entries,
             element_to_element_connectivity)
 end
 
@@ -150,13 +152,13 @@ function (indicator_hg::IndicatorHennemannGassner)(u, mesh::DGMultiMesh,
     threshold = 0.5f0 * 10^(-1.8 * (N + 1)^0.25)
     parameter_s = log((1 - 0.0001) / 0.0001)
 
-    @threaded for element in eachelement(mesh, dg)
+    @threaded for e in eachelement(mesh, dg)
         indicator = indicator_threaded[Threads.threadid()]
         modal = modal_threaded[Threads.threadid()]
 
         # Calculate indicator variable at SBPnodes.
         for i in eachnode(dg)
-            indicator[i] = variable(u[i, element], equations)
+            indicator[i] = variable(u[i, e], equations)
         end
 
         # multiply by invVDM
@@ -209,7 +211,7 @@ function (indicator_hg::IndicatorHennemannGassner)(u, mesh::DGMultiMesh,
         end
 
         # Clip the maximum amount of FV allowed
-        alpha[element] = min(alpha_max, alpha_element)
+        alpha[e] = min(alpha_max, alpha_element)
     end
 
     # smooth element indices after they're all computed
@@ -247,14 +249,14 @@ function (indicator_hg::IndicatorHennemannGassner)(u, mesh::DGMultiMesh,
     clip_1_ranges = ntuple(Returns(Base.OneTo(dg.basis.N)), NDIMS)
     clip_2_ranges = ntuple(Returns(Base.OneTo(dg.basis.N - 1)), NDIMS)
 
-    @threaded for element in eachelement(mesh, dg)
+    @threaded for e in eachelement(mesh, dg)
         indicator = indicator_threaded[Threads.threadid()]
         modal_ = modal_threaded[Threads.threadid()]
 
         # Calculate indicator variable at interpolation (Lobatto) nodes.
         # TODO: calculate indicator variables at Gauss nodes or using `cache.entropy_projected_u_values`
         for i in eachnode(dg)
-            indicator[i] = variable(u[i, element], equations)
+            indicator[i] = variable(u[i, e], equations)
         end
 
         # multiply by invVDM::SimpleKronecker
@@ -301,7 +303,7 @@ function (indicator_hg::IndicatorHennemannGassner)(u, mesh::DGMultiMesh,
         end
 
         # Clip the maximum amount of FV allowed
-        alpha[element] = min(alpha_max, alpha_element)
+        alpha[e] = min(alpha_max, alpha_element)
     end
 
     # smooth element indices after they're all computed
@@ -319,11 +321,11 @@ function apply_smoothing!(mesh::DGMultiMesh, alpha, alpha_tmp, dg::DGMulti, cach
     alpha_tmp .= alpha
 
     # smooth alpha with its neighboring value
-    @threaded for element in eachelement(mesh, dg)
+    @threaded for e in eachelement(mesh, dg)
         for face in Base.OneTo(StartUpDG.num_faces(dg.basis.element_type))
-            neighboring_element = cache.element_to_element_connectivity[face, element]
+            neighboring_element = cache.element_to_element_connectivity[face, e]
             alpha_neighbor = alpha_tmp[neighboring_element]
-            alpha[element] = max(alpha[element], 0.5f0 * alpha_neighbor)
+            alpha[e] = max(alpha[e], 0.5f0 * alpha_neighbor)
         end
     end
 
@@ -346,25 +348,25 @@ function calc_volume_integral!(du, u, mesh::DGMultiMesh,
     RealT = eltype(alpha)
     atol = max(100 * eps(RealT), eps(RealT)^convert(RealT, 0.75f0))
 
-    @threaded for element in eachelement(mesh, dg)
-        alpha_element = alpha[element]
+    @threaded for e in eachelement(mesh, dg)
+        alpha_element = alpha[e]
         # Clip blending factor for values close to zero (-> pure DG)
         dg_only = isapprox(alpha_element, 0, atol = atol)
 
         if dg_only
-            volume_integral_kernel!(du, u, element, mesh,
+            volume_integral_kernel!(du, u, e, mesh,
                                     have_nonconservative_terms, equations,
                                     volume_integral_default,
                                     dg, cache)
         else
             # Calculate DG volume integral contribution
-            volume_integral_kernel!(du, u, element, mesh,
+            volume_integral_kernel!(du, u, e, mesh,
                                     have_nonconservative_terms, equations,
                                     volume_integral_blend_high_order,
                                     dg, cache, 1 - alpha_element)
 
             # Calculate "FV" low order volume integral contribution
-            volume_integral_kernel!(du, u, element, mesh,
+            volume_integral_kernel!(du, u, e, mesh,
                                     have_nonconservative_terms, equations,
                                     volume_integral_blend_low_order,
                                     dg, cache, alpha_element)
@@ -374,18 +376,13 @@ function calc_volume_integral!(du, u, mesh::DGMultiMesh,
     return nothing
 end
 
-function get_sparse_operator_entries(i, j, mesh::DGMultiMesh{1}, cache)
-    return SVector(cache.sparse_SBP_operators[1][i, j])
-end
-
-function get_sparse_operator_entries(i, j, mesh::DGMultiMesh{2}, cache)
-    Qr, Qs = cache.sparse_SBP_operators
-    return SVector(Qr[i, j], Qs[i, j])
-end
-
-function get_sparse_operator_entries(i, j, mesh::DGMultiMesh{3}, cache)
-    Qr, Qs, Qt = cache.sparse_SBP_operators
-    return SVector(Qr[i, j], Qs[i, j], Qt[i, j])
+# Collect the entries `(Q_1[i, j], Q_2[i, j], ...)` of the reference operators for all
+# nonzeros of the joint `sparsity_pattern`, in the order in which
+# `low_order_flux_differencing!` loops over them.
+function get_sparse_operator_entries(sparse_operators, sparsity_pattern)
+    A_base, row_ids, rows, _ = sparse_operator_data(sparsity_pattern)
+    return [SVector(map(Q -> Q[i, rows[id]], sparse_operators))
+            for i in row_ids for id in nzrange(A_base, i)]
 end
 
 function get_contravariant_matrix(element, mesh::DGMultiMesh{1}, cache)
@@ -429,21 +426,73 @@ function get_avg_contravariant_matrix(i, j, element, mesh::DGMultiMesh, cache)
             get_contravariant_matrix(j, element, mesh, cache))
 end
 
-# On affine meshes, the geometric matrix is constant over the element, so we compute it
-# once and reuse it for all node pairs (i, j). The compiler is expected to hoist this
-# out of the inner loop after inlining.
-@inline function get_low_order_geometric_matrix(i, j, element,
+# On affine meshes, the geometric matrix is constant over the element.
+# Thus, we compute it only once per element and reuse it for all node pairs (i, j).
+@inline function get_low_order_geometric_matrix(element,
                                                 mesh::DGMultiMesh{NDIMS, <:Affine},
                                                 cache) where {NDIMS}
     return get_contravariant_matrix(element, mesh, cache)
 end
+@inline get_low_order_geometric_matrix(element, mesh::DGMultiMesh, cache) = nothing
+
+@inline function get_low_order_geometric_matrix(i, j, element,
+                                                geometric_matrix::SMatrix, mesh, cache)
+    return geometric_matrix
+end
 
 # On non-affine meshes, we use the average of the geometric matrices at nodes i and j
 # for provably entropy-stable de-aliasing of the geometric terms.
-@inline function get_low_order_geometric_matrix(i, j, element,
-                                                mesh::DGMultiMesh,
-                                                cache)
+@inline function get_low_order_geometric_matrix(i, j, element, ::Nothing, mesh, cache)
     return get_avg_contravariant_matrix(i, j, element, mesh, cache)
+end
+
+# Accumulates the algebraic low order volume terms of `element` in `du_local`,
+# which is expected to be zero initially.
+#
+# The sparse reference operators are skew-symmetric with a symmetric sparsity pattern,
+# and the geometric matrix of the pair (i, j) is the same as for (j, i).
+# For numerical fluxes with `f(u_j, u_i, -n) == -f(u_i, u_j, n)`,
+# it suffices to compute the flux for j > i and to accumulate it for both nodes.
+@inline function low_order_flux_differencing!(du_local, u_local, element, mesh,
+                                              equations, volume_flux_fv, cache)
+    (; sparsity_pattern, sparse_operator_entries) = cache
+    A_base, row_ids, rows, _ = sparse_operator_data(sparsity_pattern)
+    geometric_matrix_element = get_low_order_geometric_matrix(element, mesh, cache)
+    for i in row_ids
+        u_i = u_local[i]
+        du_i = du_local[i]
+        # nonzero column indices for row i of the sparse operators,
+        # which are for SparseMatrixCSC efficient to access.
+        # We assume here that `sparsity_pattern` is symmetric
+        # (which holds ince the operators Q are skew-symmetric),
+        # so nonzero row indices are the same as nonzero column indices.
+        for id in nzrange(A_base, i)
+            j = rows[id]
+            if j > i
+                # compute (Q_1[i,j], Q_2[i,j], ...) where Q_i = ∑_j dxidxhatj * Q̂_j
+                geometric_matrix = get_low_order_geometric_matrix(i, j, element,
+                                                                  geometric_matrix_element,
+                                                                  mesh, cache)
+                normal_direction_ij = geometric_matrix * sparse_operator_entries[id]
+
+                # note that we do not need to normalize `normal_direction_ij` since
+                # it is typically normalized within the flux computation.
+                # The factor of 2 is for consistency:
+                # for example, if f_ij is the central flux,
+                # flux differencing with a differentiation matrix should recover the flux derivative via
+                #   \sum_j 2 * D_ij * f_ij = \sum_j 2 * D_ij * 0.5 * (f(u_i) + f(u_j))
+                #                          = f(u_i) \sum_j D_ij + \sum_j D_ij f(u_j)
+                #                          = 0 (since \sum_j D_ij = 0) + (D * f(u))_i
+                f_ij = 2 * volume_flux_fv(u_i, u_local[j], normal_direction_ij,
+                                      equations)
+                du_i = du_i + f_ij
+                du_local[j] = du_local[j] - f_ij
+            end
+        end
+        du_local[i] = du_i
+    end
+
+    return nothing
 end
 
 # Calculates the volume integral corresponding to an algebraic low order method.
@@ -456,44 +505,18 @@ function volume_integral_kernel!(du, u, element, mesh::DGMultiMesh,
     (; volume_flux_fv) = volume_integral
 
     # accumulates output from flux differencing
-    rhs_local = cache.rhs_local_threaded[Threads.threadid()]
-    fill!(rhs_local, zero(eltype(rhs_local)))
+    du_local = cache.du_local_threaded[Threads.threadid()]
+    fill!(du_local, zero(eltype(du_local)))
 
     u_local = view(cache.entropy_projected_u_values, :, element)
+    low_order_flux_differencing!(du_local, u_local, element, mesh, equations,
+                                 volume_flux_fv, cache)
 
-    (; sparsity_pattern) = cache
-    A_base, row_ids, rows, _ = sparse_operator_data(sparsity_pattern)
-    for i in row_ids
-        u_i = u_local[i]
-        du_i = zero(u_i)
-        for id in nzrange(A_base, i)
-            # nonzero column indices for row i of the sparse operator.
-            # note that because Julia uses SparseMatrixCSC, rows[id]
-            # are efficient to access. We assume here that `sparsity_pattern`
-            # is symmetric (which is true since A_base is skew-symmetric),
-            # so nonzero row indices are the same as nonzero column indices.
-            j = rows[id]
-            u_j = u_local[j]
-
-            # compute (Q_1[i,j], Q_2[i,j], ...) where Q_i = ∑_j dxidxhatj * Q̂_j
-            geometric_matrix = get_low_order_geometric_matrix(i, j, element,
-                                                              mesh, cache)
-            reference_operator_entries = get_sparse_operator_entries(i, j, mesh, cache)
-            normal_direction_ij = geometric_matrix * reference_operator_entries
-
-            # note that we do not need to normalize `normal_direction_ij` since
-            # it is typically normalized within the flux computation.
-            f_ij = volume_flux_fv(u_i, u_j, normal_direction_ij, equations)
-
-            # the factor of 2 is for consistency; for example, if f_ij is the central
-            # flux, flux differencing with a differentiation matrix should recover the
-            # flux derivative via
-            #   \sum_j 2 * D_ij * f_ij = \sum_j 2 * D_ij * 0.5 * (f(u_i) + f(u_j))
-            #                          = f(u_i) \sum_j D_ij + \sum_j D_ij f(u_j)
-            #                          = 0 (since \sum_j D_ij = 0) + (D * f(u))_i
-            du_i = du_i + 2 * f_ij
-        end
-        rhs_local[i] = du_i
+    # convert du_local::Vector{<:SVector} to StructArray{<:SVector} for faster
+    # apply_to_each_field performance.
+    rhs_local = cache.rhs_local_threaded[Threads.threadid()]
+    for i in eachindex(du_local)
+        rhs_local[i] = du_local[i]
     end
 
     # TODO: factor this out to avoid calling it twice during calc_volume_integral!
