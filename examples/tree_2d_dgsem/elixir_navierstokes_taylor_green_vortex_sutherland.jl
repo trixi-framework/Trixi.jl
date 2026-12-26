@@ -25,8 +25,10 @@ mu_ref() = 6.25e-4 # equivalent to Re = 1600 at the reference temperature
     T_ref = convert(RealT, temperature_ref())
     C_air = convert(RealT, sutherland_constant_air())
     _, _, _, T = u_prim_temperature
+    T_ratio = T / T_ref
 
-    return convert(RealT, mu_ref()) * (T_ref + C_air) / (T + C_air) * (T / T_ref)^1.5f0
+    return convert(RealT, mu_ref()) * (T_ref + C_air) / (T + C_air) *
+           T_ratio * sqrt(T_ratio) # faster than T_ratio^1.5f0
 end
 
 equations = CompressibleEulerEquations2D(1.4)
