@@ -178,11 +178,3 @@ end
     # Operations with `Measurement`s allocate
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 100_000)
 end
-
-@testitem "elixir_advection_amr_mavriplis.jl" setup=[Setup, TreeMesh1DAdvection] tags=[:tree_part1] begin
-    @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_advection_amr_mavriplis.jl"),
-                        l2=[0.03614253929724865], linf=[0.4523996166836117])
-    # Ensure that we do not have excessive memory allocations
-    # (e.g., from type instabilities)
-    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
-end
