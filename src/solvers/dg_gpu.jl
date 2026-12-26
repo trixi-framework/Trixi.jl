@@ -59,7 +59,8 @@ function check_flux_differencing_shared_memory(kernel::Union{HalfSweep, FullSwee
     volume_integral = semi.solver.volume_integral
 
     # Both kernels stage the solution and the auxiliary variables in shared memory.
-    # `HalfSweep` additionally stores the two-point fluxes there.
+    # `HalfSweep` also stages one two-point flux per node, so that each flux is computed
+    # only once for both nodes of the pair.
     nshared = nvariables(equations) + nauxvariables(equations)
     if kernel isa HalfSweep
         nshared += nvariables(equations)
