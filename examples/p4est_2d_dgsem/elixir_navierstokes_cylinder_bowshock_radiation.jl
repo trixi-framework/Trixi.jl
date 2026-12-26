@@ -145,7 +145,9 @@ mu_ref() = 1.716e-5 # [Pa * s]
     T_ref = convert(RealT, temperature_ref())
     C_air = convert(RealT, sutherland_constant_air())
     T = last(Trixi.convert_transformed_to_velocity_temperature(u, equations))
-    return convert(RealT, mu_ref()) * (T_ref + C_air) / (T + C_air) * (T / T_ref)^1.5f0
+    T_ratio = T / T_ref
+    return convert(RealT, mu_ref()) * (T_ref + C_air) / (T + C_air) *
+           T_ratio * sqrt(T_ratio)
 end
 
 # The Prandtl number is kept constant, i.e., the thermal conductivity
