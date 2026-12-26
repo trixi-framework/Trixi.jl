@@ -74,6 +74,7 @@ function rhs_parabolic!(backend::Backend, du, u, t,
     # boundary fluxes
     @trixi_timeit_ext backend timer() "prolong2boundaries + flux" begin
         calc_boundary_flux_divergence!(backend, cache, t, flux_parabolic,
+                                       u_transformed,
                                        boundary_conditions_parabolic, mesh,
                                        equations_parabolic, dg)
     end
@@ -600,6 +601,7 @@ function calc_boundary_flux_gradient!(backend::Backend, cache, t, u_transformed,
 end
 
 function calc_boundary_flux_divergence!(backend::Backend, cache, t, flux_parabolic,
+                                        u_transformed,
                                         boundary_conditions_parabolic::BoundaryConditionPeriodic,
                                         mesh::Union{P4estMesh{2}, P4estMesh{3}},
                                         equations_parabolic, dg::DG)
@@ -616,13 +618,14 @@ function calc_boundary_flux_gradient!(backend::Backend, cache, t, u_transformed,
     @boundscheck begin
         check_axes(u_transformed, mesh, equations_parabolic, dg, cache)
     end
-    calc_boundary_flux_by_type!(backend, cache, t, u_transformed,
+    calc_boundary_flux_by_type!(backend, cache, t, u_transformed, u_transformed,
                                 boundary_condition_types, boundary_indices,
                                 Gradient(), mesh, equations_parabolic, dg)
     return nothing
 end
 
 function calc_boundary_flux_divergence!(backend::Backend, cache, t, flux_parabolic,
+                                        u_transformed,
                                         boundary_conditions_parabolic::UnstructuredSortedBoundaryTypes,
                                         mesh::Union{P4estMesh{2}, P4estMesh{3}},
                                         equations_parabolic, dg::DG)
@@ -632,8 +635,9 @@ function calc_boundary_flux_divergence!(backend::Backend, cache, t, flux_parabol
         for flux_parabolic_i in flux_parabolic
             check_axes(flux_parabolic_i, mesh, equations_parabolic, dg, cache)
         end
+        check_axes(u_transformed, mesh, equations_parabolic, dg, cache)
     end
-    calc_boundary_flux_by_type!(backend, cache, t, flux_parabolic,
+    calc_boundary_flux_by_type!(backend, cache, t, flux_parabolic, u_transformed,
                                 boundary_condition_types, boundary_indices,
                                 Divergence(), mesh, equations_parabolic, dg)
     return nothing
@@ -643,7 +647,11 @@ end
 # in a type-stable way using "lispy tuple programming", launching one kernel
 # per boundary condition type. Thus, the kernels are specialized on the
 # boundary condition and do not need any dynamic dispatch.
+# `u_or_flux` is the transformed solution in the `Gradient` stage and the parabolic
+# flux in the `Divergence` stage. The transformed solution `u_transformed` is passed
+# to the boundary conditions as `u_inner` in both stages, as in the CPU version.
 function calc_boundary_flux_by_type!(backend::Backend, cache, t, u_or_flux,
+                                     u_transformed,
                                      BCs::Tuple{}, BC_indices::Tuple{},
                                      operator_type,
                                      mesh::Union{P4estMesh{2}, P4estMesh{3}},
@@ -652,6 +660,7 @@ function calc_boundary_flux_by_type!(backend::Backend, cache, t, u_or_flux,
 end
 
 function calc_boundary_flux_by_type!(backend::Backend, cache, t, u_or_flux,
+                                     u_transformed,
                                      BCs::Tuple{Any, Vararg{Any}},
                                      BC_indices::Tuple{AbstractVector{Int},
                                                        Vararg{AbstractVector{Int}}},
@@ -677,7 +686,8 @@ function calc_boundary_flux_by_type!(backend::Backend, cache, t, u_or_flux,
         end
         index_range = eachnode(dg)
         kernel! = calc_boundary_flux_KAkernel!(backend)
-        kernel!(surface_flux_values, u_or_flux, aux, boundary_condition_indices,
+        kernel!(surface_flux_values, u_or_flux, u_transformed, aux,
+                boundary_condition_indices,
                 neighbor_ids, node_indices, t, boundary_condition, operator_type,
                 index_range, typeof(mesh), equations_parabolic, dg,
                 node_coordinates, contravariant_vectors,
@@ -685,7 +695,7 @@ function calc_boundary_flux_by_type!(backend::Backend, cache, t, u_or_flux,
     end
 
     # Recursively call this method with the unprocessed boundary types
-    calc_boundary_flux_by_type!(backend, cache, t, u_or_flux,
+    calc_boundary_flux_by_type!(backend, cache, t, u_or_flux, u_transformed,
                                 Base.tail(BCs), Base.tail(BC_indices),
                                 operator_type, mesh, equations_parabolic, dg)
     return nothing
@@ -693,6 +703,7 @@ end
 
 @kernel inbounds=true function calc_boundary_flux_KAkernel!(surface_flux_values,
                                                             u_or_flux,
+                                                            u_transformed,
                                                             aux,
                                                             boundary_condition_indices,
                                                             neighbor_ids,
@@ -710,7 +721,8 @@ end
     # Use the local index to get the global boundary index from the pre-sorted list
     boundary = boundary_condition_indices[local_index]
 
-    calc_boundary_flux_per_node!(surface_flux_values, u_or_flux, aux, t,
+    calc_boundary_flux_per_node!(surface_flux_values, u_or_flux, u_transformed,
+                                 aux, t,
                                  boundary_condition, operator_type, MeshT,
                                  equations_parabolic, dg, boundary, neighbor_ids,
                                  node_indices_arr, index_range, node_coordinates,
@@ -718,7 +730,9 @@ end
 end
 
 Base.@propagate_inbounds function calc_boundary_flux_per_node!(surface_flux_values,
-                                                               u_or_flux, aux, t,
+                                                               u_or_flux,
+                                                               u_transformed,
+                                                               aux, t,
                                                                boundary_condition,
                                                                operator_type,
                                                                MeshT::Type{<:P4estMesh{2}},
@@ -747,14 +761,18 @@ Base.@propagate_inbounds function calc_boundary_flux_per_node!(surface_flux_valu
                                             i_node, j_node, element)
 
     # Prolong the inner value to the boundary node, which is stored in
-    # `boundaries.u` in the CPU version
-    u_inner = boundary_inner_value_parabolic(operator_type, u_or_flux,
-                                             normal_direction, equations_parabolic,
-                                             dg, i_node, j_node, element)
+    # `boundaries.u` in the CPU version.
+    # This interior trace is used directly as the inner value of the boundary numerical
+    # flux, which is consistent with BR1 and LDG.
+    flux_inner = boundary_inner_value_parabolic(operator_type, u_or_flux,
+                                                normal_direction, equations_parabolic,
+                                                dg, i_node, j_node, element)
 
-    # This assumes the gradient numerical flux at the boundary is the gradient variable,
-    # which is consistent with BR1, LDG.
-    flux_inner = u_inner
+    # The transformed solution at the boundary node is passed in both stages, e.g., for
+    # boundary conditions prescribing a state-dependent normal flux in the `Divergence`
+    # stage (e.g., Robin-type boundary conditions)
+    u_inner = get_node_vars(u_transformed, equations_parabolic, dg,
+                            i_node, j_node, element)
 
     # Coordinates at boundary node
     x = get_node_coords(node_coordinates, equations_parabolic, dg,
