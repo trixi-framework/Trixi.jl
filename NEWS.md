@@ -8,6 +8,10 @@ for human readability.
 ## Changes in the v0.18 lifecycle
 
 #### Added
+- Large eddy simulations with the Smagorinsky subgrid-scale model `Smagorinsky` on 3D
+  `P4estMesh`es (CPU only): The subgrid-scale model is passed as the keyword argument
+  `subgrid_model` to `CompressibleNavierStokesDiffusion3D`, which is also done by the
+  constructor `CompressibleLES3D`.
 - `DGMulti` solvers accept now also a single boundary condition instead of a `NamedTuple` (for
   hyperbolic and parabolic boundary conditions), which is then applied to all tagged
   boundaries of the `DGMultiMesh`. Moreover,
