@@ -58,16 +58,19 @@ computation of the diagonal terms. In addition, we use the symmetry of the
 `volume_flux` to save half of the possible two-point flux computations. Each flux
 is staged in shared memory, so that both nodes of the pair can use it. The half
 sweep is distributed cyclically over the threads, so that each of them evaluates
-the same number of two-point fluxes.
+the same number of two-point fluxes. As in [`FullSweep`](@ref), shared memory is
+also used to avoid repeated slow reads from the solution vector `u` and the
+auxiliary variables (see [`nauxvariables`](@ref)).
 
 On (recent) NVIDIA GPUs, this kernel should be faster than [`FullSweep`](@ref)
 and [`FullSweepGlobal`](@ref) for most configurations. [`FullSweep`](@ref) can
 be competitive for systems with few variables and high polynomial degrees, and
 for older-generation GPUs such as an AMD MI210.
 
-However, both [`HalfSweep`](@ref) and [`FullSweep`](@ref) use some local storage.
+However, both [`HalfSweep`](@ref) and [`FullSweep`](@ref) use shared memory, and
+[`HalfSweep`](@ref) needs more of it since it also stages the two-point fluxes.
 For systems with many variables and/or high polynomial degrees, this can exceed
-the available storage on current GPUs, and the resulting workgroup sizes may
+the available shared memory on current GPUs, and the resulting workgroup sizes may
 exceed limits on some systems. For this case, [`FullSweepGlobal`](@ref)
 provides a fallback option that is typically slower but should work for all
 configurations.
