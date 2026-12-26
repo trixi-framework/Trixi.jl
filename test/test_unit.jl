@@ -1011,6 +1011,19 @@ end
     println()
 end
 
+@testitem "Unit: GarbageCollectionCallback" setup=[Setup, UnitTests] tags=[:misc_part1] begin
+    # Printing of the garbage collection callback
+    callback = GarbageCollectionCallback(interval = 5)
+    @test_nowarn show(stdout, callback)
+    println()
+    @test_nowarn show(stdout, "text/plain", callback)
+    println()
+
+    @test_throws ArgumentError GarbageCollectionCallback(interval = 0)
+    @test_throws ArgumentError GarbageCollectionCallback(interval = 5,
+                                                         full_collection_growth = 0.5)
+end
+
 @testitem "Unit: Acoustic perturbation 2D varnames" setup=[Setup, UnitTests] tags=[:misc_part1] begin
     v_mean_global = (0.0, 0.0)
     c_mean_global = 1.0
