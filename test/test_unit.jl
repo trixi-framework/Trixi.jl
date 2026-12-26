@@ -8989,6 +8989,14 @@ end
         @test allocations(indicator, u, mesh, equations, solver, semi.cache) < 1000
     end
 
+    # A decay rate requires at least two modes
+    semi = SemidiscretizationHyperbolic(TreeMesh(-1.0, 1.0, initial_refinement_level = 1,
+                                                 periodicity = true),
+                                        LinearScalarAdvectionEquation1D(1.0),
+                                        initial_condition_constant, DGSEM(polydeg = 0);
+                                        boundary_conditions = boundary_condition_periodic)
+    @test_throws AssertionError IndicatorMavriplis(semi, variable = first)
+
     # On curved elements, a constant solution is resolved but a discontinuity is not
     equations = LinearScalarAdvectionEquation2D(1.0, 1.0)
     mapping(xi, eta) = SVector(xi + 0.15 * cospi(xi / 2) * cospi(1.5 * eta),

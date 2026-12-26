@@ -361,6 +361,8 @@ end
 
 # this method is used when the indicator is constructed as for AMR
 function IndicatorMavriplis(semi::AbstractSemidiscretization; variable)
+    _, _, solver, _ = mesh_equations_solver_cache(semi)
+    @assert nnodes(solver)>=2 "IndicatorMavriplis only works for nnodes >= 2 (polydeg > 0)"
     cache = create_cache_indicator(IndicatorMavriplis, semi)
     return IndicatorMavriplis{typeof(variable), typeof(cache)}(variable, cache)
 end
@@ -389,7 +391,6 @@ end
 # Valid for all dimensions
 function (indicator_mavriplis::IndicatorMavriplis)(u, mesh, equations, dg::DGSEM, cache;
                                                    kwargs...)
-    @assert nnodes(dg)>=2 "IndicatorMavriplis only works for nnodes >= 2 (polydeg > 0)"
     @unpack alpha = indicator_mavriplis.cache
     resize!(alpha, nelements(dg, cache))
 
