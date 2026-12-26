@@ -8943,3 +8943,72 @@ end
         end
     end
 end
+
+@testitem "Unit: IndicatorMavriplis" setup=[Setup, UnitTests] tags=[:misc_part1] begin
+    # Exact slope for modes decaying exponentially
+    @test Trixi.modal_energy_slope([3 * exp(-1.5 * m) for m in 0:5]) ≈ -1.5
+    @test Trixi.modal_energy_slope(zeros(6)) == log(eps()^2)
+    # A single vanishing mode does not pretend a fast decay
+    @test Trixi.modal_energy_slope([1.0, 1.0, 0.0, 1.0]) == 0
+
+    # The slowest decay of all directions is used
+    ratios = (0.1, 0.3, 0.2)
+    for (ndims_, equations) in ((1, LinearScalarAdvectionEquation1D(1.0)),
+                                (2, LinearScalarAdvectionEquation2D(1.0, 1.0)),
+                                (3, LinearScalarAdvectionEquation3D(1.0, 1.0, 1.0)))
+        mesh = TreeMesh(ntuple(_ -> -1.0, ndims_), ntuple(_ -> 1.0, ndims_),
+                        initial_refinement_level = 1, periodicity = true)
+        solver = DGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs)
+        semi = SemidiscretizationHyperbolic(mesh, equations,
+                                            initial_condition_constant, solver;
+                                            boundary_conditions = boundary_condition_periodic)
+        indicator = IndicatorMavriplis(semi, variable = first)
+        @test_nowarn show(devnull, indicator)
+        @test_nowarn show(devnull, MIME"text/plain"(), indicator)
+
+        u = ones(1, ntuple(_ -> nnodes(solver), ndims_)...,
+                 Trixi.nelements(solver, semi.cache))
+        vandermonde, _ = Trixi.vandermonde_legendre(Trixi.get_nodes(solver.basis))
+        factors = [vandermonde * [ratio^m for m in 0:3] for ratio in ratios]
+        for node in CartesianIndices(size(u)[2:(end - 1)])
+            u[1, node, 1] = prod(factors[d][node[d]] for d in 1:ndims_)
+        end
+        alpha = indicator(u, mesh, equations, solver, semi.cache)
+        @test alpha[1] ≈ maximum(ratios[1:ndims_])^2
+        # The constant solution in the other elements is resolved
+        @test all(alpha[2:end] .< 1.0e-5)
+
+        function allocations(indicator, u, mesh, equations, solver, cache)
+            @allocated indicator(u,
+                                 mesh,
+                                 equations,
+                                 solver,
+                                 cache)
+        end
+        allocations(indicator, u, mesh, equations, solver, semi.cache)
+        @test allocations(indicator, u, mesh, equations, solver, semi.cache) < 1000
+    end
+
+    # A decay rate requires at least two modes
+    semi = SemidiscretizationHyperbolic(TreeMesh(-1.0, 1.0, initial_refinement_level = 1,
+                                                 periodicity = true),
+                                        LinearScalarAdvectionEquation1D(1.0),
+                                        initial_condition_constant, DGSEM(polydeg = 0);
+                                        boundary_conditions = boundary_condition_periodic)
+    @test_throws AssertionError IndicatorMavriplis(semi, variable = first)
+
+    # On curved elements, a constant solution is resolved but a discontinuity is not
+    equations = LinearScalarAdvectionEquation2D(1.0, 1.0)
+    mapping(xi, eta) = SVector(xi + 0.15 * cospi(xi / 2) * cospi(1.5 * eta),
+                               eta + 0.15 * cospi(1.5 * xi) * cospi(eta / 2))
+    mesh = P4estMesh((2, 2); polydeg = 3, mapping, initial_refinement_level = 2,
+                     periodicity = true)
+    solver = DGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs)
+    semi = SemidiscretizationHyperbolic(mesh, equations,
+                                        initial_condition_constant, solver;
+                                        boundary_conditions = boundary_condition_periodic)
+    indicator = IndicatorMavriplis(semi, variable = first)
+    x = semi.cache.elements.node_coordinates[1:1, :, :, :]
+    @test all(indicator(ones(size(x)), mesh, equations, solver, semi.cache) .< 1.0e-5)
+    @test maximum(indicator(1.0 .+ (x .> 0.1), mesh, equations, solver, semi.cache)) > 0.1
+end
