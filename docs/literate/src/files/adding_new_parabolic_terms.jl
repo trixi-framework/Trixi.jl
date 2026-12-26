@@ -121,7 +121,8 @@ end
 
 # In the `Divergence` stage, the solution `u_inner` at the boundary node (in the gradient
 # variables, see below) is passed in addition to `flux_inner`. This allows prescribing a
-# state-dependent normal flux, see, e.g., [`RadiativeAdiabatic`](@ref).
+# state-dependent normal flux, e.g., a Robin-type boundary condition such as
+# [`RadiativeAdiabatic`](@ref).
 
 # ### A note on the choice of gradient variables
 #

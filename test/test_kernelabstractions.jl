@@ -687,6 +687,64 @@ end
     @test isapprox(dt, 0.005600668213814502, rtol = 1.0e-12)
 end
 
+@testitem "KernelAbstractions CPU 2D: Robin-type boundary conditions (linear solution)" setup=[
+    Setup,
+    KernelAbstractionsExamples
+] tags=[:kernelabstractions] begin
+    using LinearAlgebra: dot, norm
+
+    # Robin-type boundary conditions prescribing the state-dependent outward normal flux
+    # `diffusivity * du/dn = diffusivity * du_exact/dn - alpha * (u - u_exact)` with the
+    # linear solution `u_exact`, see the corresponding test in `test_parabolic_2d.jl`.
+    # The parabolic terms vanish only if the solution at the boundary node is passed as
+    # `u_inner` to the boundary conditions in the `Divergence` stage of the GPU code.
+    # The functions must not use non-constant global variables to be compiled as kernels.
+    initial_condition_linear(x, t, equations) = SVector(1 + 2 * x[1] + 3 * x[2])
+    function boundary_condition_robin(flux_inner, u_inner, normal_direction, x, t,
+                                      operator_type::Trixi.Gradient, equations_parabolic)
+        return u_inner
+    end
+    function boundary_condition_robin(flux_inner, u_inner, normal_direction, x, t,
+                                      operator_type::Trixi.Divergence, equations_parabolic)
+        (; diffusivity) = equations_parabolic
+        alpha = 5
+        u_exact = initial_condition_linear(x, t, equations_parabolic)
+        return (SVector(diffusivity * dot(SVector(2, 3), normal_direction)) -
+                alpha * (u_inner - u_exact) * norm(normal_direction))
+    end
+
+    # Curved mesh of the domain [-1, 0] x [-0.5, 0.5]
+    function mapping(xi, eta)
+        x = xi + 0.1 * sin(pi * xi) * sin(pi * eta)
+        y = eta + 0.1 * sin(pi * xi) * sin(pi * eta)
+        return SVector(0.5 * (1 + x) - 1, 0.5 * y)
+    end
+    mesh = P4estMesh((2, 3), polydeg = 3, mapping = mapping,
+                     initial_refinement_level = 1, periodicity = false)
+    solver = DGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs)
+    equations = LinearScalarAdvectionEquation2D(0.0, 0.0)
+    equations_parabolic = LaplaceDiffusion2D(0.7, equations)
+    boundary_condition = BoundaryConditionDirichlet(initial_condition_linear)
+    boundary_conditions = (; x_neg = boundary_condition, x_pos = boundary_condition,
+                           y_neg = boundary_condition, y_pos = boundary_condition)
+    boundary_conditions_parabolic = (; x_neg = boundary_condition_robin,
+                                     x_pos = boundary_condition_robin,
+                                     y_neg = boundary_condition_robin,
+                                     y_pos = boundary_condition_robin)
+    semi = SemidiscretizationHyperbolicParabolic(mesh, (equations, equations_parabolic),
+                                                 initial_condition_linear, solver;
+                                                 boundary_conditions = (boundary_conditions,
+                                                                        boundary_conditions_parabolic))
+    ode = semidiscretize(semi, (0.0, 0.0))
+    @test Trixi.trixi_backend(ode.u0) isa Trixi.KernelAbstractions.CPU
+
+    u_ode = copy(ode.u0)
+    du_ode = similar(u_ode)
+    fill!(du_ode, NaN)
+    Trixi.rhs_parabolic!(du_ode, u_ode, semi, 0.0)
+    @test maximum(abs, du_ode) < 1.0e-9
+end
+
 @testitem "KernelAbstractions CPU 2D: elixir_navierstokes_lid_driven_cavity.jl" setup=[
     Setup,
     KernelAbstractionsExamples

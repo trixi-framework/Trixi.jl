@@ -1183,7 +1183,6 @@ function calc_boundary_flux!(cache, u_transformed, t,
                 # is the transformed solution. In the `Divergence` stage, this is the
                 # parabolic flux dotted with the outward normal direction, see
                 # `prolong2boundaries!`.
-                # TODO: revisit if we want more general boundary treatments.
                 # This interior trace is used directly as the inner value of the
                 # boundary numerical flux, which is consistent with BR1 and LDG.
                 # In the `Gradient` stage, it thus equals `u_inner` below.
@@ -1192,7 +1191,7 @@ function calc_boundary_flux!(cache, u_transformed, t,
 
                 # The transformed solution at the boundary node is passed in both stages,
                 # e.g., for boundary conditions prescribing a state-dependent normal flux
-                # in the `Divergence` stage such as `RadiativeAdiabatic`.
+                # in the `Divergence` stage (e.g., Robin-type boundary conditions).
                 u_inner = get_node_vars(u_transformed, equations_parabolic, dg,
                                         i_node, j_node, element)
 

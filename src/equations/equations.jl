@@ -370,7 +370,15 @@ end
 # boundary is the gradient variable, which is consistent with BR1 and LDG.
 # `inner_flux_or_state` are the gradient variables, i.e., `u_inner`, in the `Gradient`
 # stage and the fluxes at the boundary, i.e., `flux_inner`, in the `Divergence` stage.
-# TODO: revisit if we want more general boundary treatments.
+# TODO: revisit if we want more general boundary treatments, such as
+#  - Penalization, e.g., adding `-tau * (u_inner - u_boundary)` to the normal flux in the
+#    `Divergence` stage for Dirichlet boundary conditions with `tau ~ diffusivity / h`.
+#  - Exterior states instead of/in addition to boundary fluxes, i.e., boundary conditions
+#    return the outer solution and flux, and the solver computes the numerical flux as at
+#    interior interfaces.
+#  - Implicit treatment of Robin-type boundary conditions, i.e., solving for the boundary
+#    value satisfying the boundary condition instead of evaluating the prescribed normal
+#    flux at `u_inner`.
 #
 # This version can be called by parabolic solvers passing a normal direction. It has the
 # same number of arguments as the versions with auxiliary variables above but a more

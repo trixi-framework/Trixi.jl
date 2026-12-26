@@ -8,11 +8,11 @@ end
 @doc raw"""
     entropy_math(u, equations::AbstractNonIdealCompressibleEulerEquations)
 
-Calculate mathematical entropy for a conservative state `cons` as
+Calculate mathematical entropy for a conservative state `u` as
 ```math
 S = -\rho s
 ```
-where `s` is the specific entropy determined by the equation of state.
+where ``s`` is the specific entropy determined by the equation of state.
 """
 @inline function entropy_math(u, equations::AbstractNonIdealCompressibleEulerEquations)
     eos = equations.equation_of_state

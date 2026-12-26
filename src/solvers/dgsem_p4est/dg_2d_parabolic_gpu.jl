@@ -762,7 +762,6 @@ Base.@propagate_inbounds function calc_boundary_flux_per_node!(surface_flux_valu
 
     # Prolong the inner value to the boundary node, which is stored in
     # `boundaries.u` in the CPU version.
-    # TODO: revisit if we want more general boundary treatments.
     # This interior trace is used directly as the inner value of the boundary numerical
     # flux, which is consistent with BR1 and LDG.
     flux_inner = boundary_inner_value_parabolic(operator_type, u_or_flux,
@@ -771,7 +770,7 @@ Base.@propagate_inbounds function calc_boundary_flux_per_node!(surface_flux_valu
 
     # The transformed solution at the boundary node is passed in both stages, e.g., for
     # boundary conditions prescribing a state-dependent normal flux in the `Divergence`
-    # stage such as `RadiativeAdiabatic`
+    # stage (e.g., Robin-type boundary conditions)
     u_inner = get_node_vars(u_transformed, equations_parabolic, dg,
                             i_node, j_node, element)
 

@@ -9,8 +9,8 @@ end
     @test_trixi_include(joinpath(EXAMPLES_DIR, "tree_1d_dgsem",
                                  "elixir_advection_diffusion.jl"),
                         initial_refinement_level=4, tspan=(0.0, 0.4), polydeg=3,
-                        l2=[8.40483031802723e-6],
-                        linf=[2.8990878868540015e-5])
+                        l2=[8.390649658996408e-6],
+                        linf=[2.8517427847984944e-5])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
@@ -67,8 +67,8 @@ end
 ] tags=[:parabolic_part1] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR, "tree_1d_dgsem",
                                  "elixir_advection_diffusion_restart.jl"),
-                        l2=[1.0679933947301556e-5],
-                        linf=[3.910500545667439e-5])
+                        l2=[1.068119836727418e-5],
+                        linf=[3.913755963289023e-5])
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
@@ -142,8 +142,8 @@ end
                 abstol = time_abs_tol, reltol = time_int_tol,
                 ode_default_options()..., callback = callbacks)
     l2_error, linf_error = analysis_callback(sol)
-    @test l2_error ≈ [6.487940740394583e-6]
-    @test linf_error ≈ [3.262867898701227e-5]
+    @test l2_error ≈ [6.551367209839249e-6]
+    @test linf_error ≈ [3.38347053217003e-5]
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
@@ -828,6 +828,31 @@ end
                                        x_pos = neumann(2 * diffusivity))
         du = rhs_parabolic(mesh, solver, equations, equations_parabolic,
                            initial_condition_linear, boundary_conditions_neumann)
+        @test maximum(abs, du) < 1.0e-9
+
+        # Robin-type boundary conditions prescribing the state-dependent outward normal flux
+        # `diffusivity * du/dn = diffusivity * du_exact/dn - alpha * (u - u_exact)` with the
+        # linear solution `u_exact`. They require the solution `u_inner` at the boundary node
+        # in the `Divergence` stage. The parabolic terms vanish only if the solution at the
+        # correct boundary node is passed (interpolated to the boundary for Gauss-Legendre
+        # bases).
+        function boundary_condition_robin(flux_inner, u_inner, orientation, direction,
+                                          x, t, operator_type::Trixi.Gradient,
+                                          equations_parabolic)
+            return u_inner
+        end
+        function boundary_condition_robin(flux_inner, u_inner, orientation, direction,
+                                          x, t, operator_type::Trixi.Divergence,
+                                          equations_parabolic)
+            alpha = 5
+            sign_normal = direction == 1 ? -1 : 1
+            u_exact = initial_condition_linear(x, t, equations_parabolic)
+            return SVector(sign_normal * 2 * diffusivity) - alpha * (u_inner - u_exact)
+        end
+        boundary_conditions_robin = (; x_neg = boundary_condition_robin,
+                                     x_pos = boundary_condition_robin)
+        du = rhs_parabolic(mesh, solver, equations, equations_parabolic,
+                           initial_condition_linear, boundary_conditions_robin)
         @test maximum(abs, du) < 1.0e-9
 
         # Constant density, linear velocity, and linear temperature; moving adiabatic

@@ -496,7 +496,6 @@ function calc_boundary_flux_by_direction_gradient!(surface_flux_values::Abstract
                     u_inner = u_rr
                 end
 
-                # TODO: revisit if we want more general boundary treatments.
                 # This assumes the gradient numerical flux at the boundary is the gradient variable,
                 # which is consistent with BR1, LDG.
                 flux_inner = u_inner
@@ -648,9 +647,12 @@ end
 # Transformed solution `u_transformed` at the boundary node `(i, j)` of `element`, which is
 # on side `neighbor_side` of a boundary with orientation `orientation`, passed as `u_inner`
 # to the parabolic boundary conditions in the `Divergence` stage, see the 1D version
-@inline function get_boundary_node_vars_parabolic(u_transformed, equations_parabolic,
-                                                  dg::DG, i, j, orientation,
-                                                  neighbor_side, element)
+Base.@propagate_inbounds function get_boundary_node_vars_parabolic(u_transformed,
+                                                                   equations_parabolic,
+                                                                   dg::DG, i, j,
+                                                                   orientation,
+                                                                   neighbor_side,
+                                                                   element)
     # Element on the left of the boundary => right/upper/front node, otherwise
     # left/lower/back node. The node indices `(i, j)` along the boundary are ordered
     # as in `prolong2boundaries!`.
