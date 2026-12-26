@@ -15,6 +15,11 @@ The `cfl` number should be set to the same value as for the time step size calcu
 As for standard [`StepsizeCallback`](@ref) `cfl` can be either set to a `Real` number or
 a function of time `t` returning a `Real` number.
 
+This callback can also be used with adaptive, error-based time stepping, i.e., without a
+[`StepsizeCallback`](@ref). In this case, `c_h` is computed from the CFL-based time step for the
+current solution instead of the time step chosen by the time integration method. Then, the
+value of `cfl` cancels out and does not affect `c_h`.
+
 The `glm_scale` ensures that the GLM wave speed is lower than the fastest physical waves in the MHD
 solution and should thus be set to a value within the interval [0,1]. Note that `glm_scale = 0`
 deactivates the divergence cleaning.
@@ -105,9 +110,24 @@ function update_cleaning_speed!(semi, glm_speed_callback, dt, t)
     return semi
 end
 
+# Time step of the complete MHD system used to scale the cleaning speed `c_h`
+function calc_dt_for_glm_scaling(integrator, glm_speed_callback)
+    if integrator.opts.adaptive
+        # The proposed time step is not available yet when the callback is initialized.
+        # Moreover, error-based time steps are not related to the fastest physical waves:
+        # a small time step would result in a large `c_h`, making the system stiffer.
+        # Thus, we use the time step the `StepsizeCallback` would choose. Parabolic
+        # terms are ignored since they do not affect the wave speeds.
+        return calculate_dt(integrator.u, integrator.t, glm_speed_callback.cfl,
+                            Returns(0), integrator.p)
+    else
+        return get_proposed_dt(integrator)
+    end
+end
+
 # This method is called as callback after the StepsizeCallback during the time integration.
 @inline function (glm_speed_callback::GlmSpeedCallback)(integrator)
-    dt = get_proposed_dt(integrator)
+    dt = calc_dt_for_glm_scaling(integrator, glm_speed_callback)
     semi = integrator.p
 
     # Call the appropriate update function (this indirection allows to specialize on,
