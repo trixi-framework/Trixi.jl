@@ -650,11 +650,19 @@ function flux_nonconservative_fjordholm_etal end
 
 A numerical flux `f(u_left, u_right) = f⁺(u_left) + f⁻(u_right)` based on
 flux vector splitting. For a `normal_direction`, the `splitting` is evaluated with the
-unit normal vector and the result is multiplied by `norm(normal_direction)`.
+unit normal vector and the result is multiplied by `norm(normal_direction)`, see
+Lampert, Winters, Ranocha (2026).
 
 [`SurfaceIntegralUpwind(splitting)`](@ref SurfaceIntegralUpwind) is a shortcut for
 the [`SurfaceIntegralStrongForm`](@ref) with `FluxUpwind(splitting)`
 as numerical flux.
+
+## References
+
+- Lampert, Winters, Ranocha (2026)
+  Scaling and free-stream preservation of upwind summation-by-parts methods on curved
+  meshes
+  [arXiv: 2612.39647](https://arxiv.org/abs/2612.39647)
 """
 struct FluxUpwind{Splitting}
     splitting::Splitting

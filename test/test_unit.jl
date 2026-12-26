@@ -4877,7 +4877,10 @@ end
     prandtl_number() = 0.72
     gamma = 1.4
 
-    sutherland(T) = mu_ref * (T_ref + C) / (T + C) * (T / T_ref)^1.5
+    function sutherland(T)
+        T_ratio = T / T_ref
+        return mu_ref * (T_ref + C) / (T + C) * T_ratio * sqrt(T_ratio)
+    end
 
     # The viscosity is called with the transformed variables, see
     # `gradient_variable_transformation`.
