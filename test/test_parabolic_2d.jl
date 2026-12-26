@@ -1573,7 +1573,7 @@ end
     Setup,
     Parabolic2D
 ] tags=[:parabolic_part1] begin
-    using LinearAlgebra: dot
+    using LinearAlgebra: dot, norm
 
     # The parabolic terms must vanish for a linear solution with the corresponding
     # nonzero fluxes in outward normal direction prescribed at the boundaries. Since the
@@ -1673,6 +1673,32 @@ end
                                 BoundaryConditionDirichlet(initial_condition_linear)) <
           1.0e-9
 
+    # Robin-type boundary conditions prescribing the state-dependent outward normal flux
+    # `diffusivity * du/dn = diffusivity * du_exact/dn - alpha * (u - u_exact)` with the
+    # linear solution `u_exact`, based on `boundary_condition_normal` above (and thus
+    # only for the `TreeMesh` and the `P4estMesh`). They require the solution `u_inner`
+    # at the boundary node in the `Divergence` stage. The parabolic terms vanish only if
+    # the solution at the correct boundary node is passed (interpolated to the boundary
+    # for Gauss-Legendre bases).
+    boundary_condition_robin(args...) = boundary_condition_normal(args...)
+    function boundary_condition_robin(flux_inner, u_inner, normal_direction, x, t,
+                                      operator_type::Trixi.Divergence, equations_parabolic)
+        alpha = 5
+        u_exact = initial_condition_linear(x, t, equations_parabolic)
+        return (boundary_condition_normal(flux_inner, u_inner, normal_direction, x, t,
+                                          operator_type, equations_parabolic) -
+                alpha * (u_inner - u_exact) * norm(normal_direction))
+    end
+    boundary_conditions_robin = map(_ -> boundary_condition_robin,
+                                    boundary_conditions_normal)
+    for (mesh, solver) in ((mesh_p4est, solver_p4est),
+                           map(s -> (mesh_tree, s), solvers_tree)...)
+        @test max_abs_rhs_parabolic(mesh, solver, equations, equations_parabolic,
+                                    initial_condition_linear, boundary_conditions_robin,
+                                    BoundaryConditionDirichlet(initial_condition_linear)) <
+              1.0e-9
+    end
+
     # Fluid at rest with constant density and linear temperature; adiabatic walls
     # prescribing the outward normal heat flux `kappa * dT/dn`
     equations = CompressibleEulerEquations2D(1.4)
@@ -1746,6 +1772,20 @@ end
     @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
     # Test `get_boundary_element`
     @test Trixi.get_boundary_element(semi.cache.boundaries, 1) == 1
+end
+
+@testitem "Parabolic2D: P4estMesh2D: elixir_advection_diffusion_robin_bc.jl" setup=[
+    Setup,
+    Parabolic2D
+] tags=[:parabolic_part1] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "p4est_2d_dgsem",
+                                 "elixir_advection_diffusion_robin_bc.jl"),
+                        l2=[507.2375026850025],
+                        linf=[623.021223393797])
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
 end
 
 @testitem "Parabolic2D: P4estMesh2D: elixir_advection_diffusion_nonperiodic_curved.jl (LDG)" setup=[
