@@ -364,13 +364,6 @@ function IndicatorMavriplis(semi::AbstractSemidiscretization; variable)
     return IndicatorMavriplis{typeof(variable), typeof(cache)}(variable, cache)
 end
 
-# The storage required for the transformation to modal coefficients is the same
-function create_cache_indicator(::Type{IndicatorMavriplis},
-                                equations::AbstractEquations,
-                                basis::LobattoLegendreBasis)
-    return create_cache_indicator(IndicatorHennemannGassner, equations, basis)
-end
-
 function Base.show(io::IO, indicator::IndicatorMavriplis)
     @nospecialize indicator # reduce precompilation time
 

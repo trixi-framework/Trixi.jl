@@ -7,7 +7,8 @@
 
 # this method is directly used when the indicator is constructed as for shock-capturing volume integrals
 # and by the dimension-independent method called for AMR
-function create_cache_indicator(::Type{IndicatorHennemannGassner},
+function create_cache_indicator(::Union{Type{IndicatorHennemannGassner},
+                                        Type{IndicatorMavriplis}},
                                 equations::AbstractEquations{3},
                                 basis::LobattoLegendreBasis)
     uEltype = real(basis)
@@ -48,7 +49,7 @@ end
 
 # Evaluate `variable` at the nodes of `element` and return its modal Legendre coefficients.
 # They are stored in the thread-local storage of `indicator_cache`, see
-# `create_cache_indicator` for `IndicatorHennemannGassner`.
+# `create_cache_indicator`.
 @inline function calc_modal_coefficients!(indicator_cache, variable, u, element,
                                           mesh::AbstractTensorProductMesh{3},
                                           equations, dg)
