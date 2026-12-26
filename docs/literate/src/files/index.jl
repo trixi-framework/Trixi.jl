@@ -116,6 +116,13 @@
 # We run two different simulations with different levels of refinement and compare the resulting errors.
 
 #src Note to developers: Use "{ index }" (but without spaces, see next line) to enable automatic indexing
+# ### [{index} Adding source terms](@ref adding_source_terms)
+#-
+# This tutorial explains how to add source terms to a balance law, using damped linear advection
+# and the compressible Euler equations with gravity as examples. Moreover, it shows how source terms
+# are used with the method of manufactured solutions to verify the order of convergence of a scheme.
+
+#src Note to developers: Use "{ index }" (but without spaces, see next line) to enable automatic indexing
 # ### [{index} Parabolic terms](@ref parabolic_terms)
 #-
 # This tutorial describes how parabolic terms are implemented in Trixi.jl, e.g.,
