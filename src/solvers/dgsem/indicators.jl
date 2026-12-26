@@ -409,7 +409,6 @@ function (indicator_mavriplis::IndicatorMavriplis)(u, mesh, equations, dg::DGSEM
 end
 
 # Sum of the squares of all `modal` coefficients with index `m` in the given `direction`.
-# Note that `m` starts at 1 here, i.e., it belongs to the polynomial degree `m - 1`.
 @inline function modal_energy(modal, direction, m)
     energy = zero(eltype(modal))
     for mode in CartesianIndices(modal)
