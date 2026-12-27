@@ -6,8 +6,8 @@ using Test: @test #src
 # \partial_t u(t,x) + \partial_x f(u(t,x)) = s(u(t,x), x, t),
 # ```
 # which model, e.g., reactions, damping, or gravity. This tutorial shows how to add
-# source terms to a simulation and how to use them to verify the order of accuracy of
-# a scheme with the method of manufactured solutions.
+# source terms to a simulation, using gravity in the compressible Euler equations
+# as example.
 
 # ## The interface of source terms
 
@@ -18,50 +18,60 @@ using Test: @test #src
 # `nvariables(equations)` entries, even for scalar equations. Trixi.jl evaluates it at every
 # node and adds the result to the right-hand side.
 
-# ## A physical source term: damped linear advection
+# ## Gravity in the compressible Euler equations
 
-# We consider linear advection with damping in the periodic domain $[-1, 1]$,
-# ```math
-# \partial_t u(t,x) + a \partial_x u(t,x) = -k u(t,x),
-# ```
-# with $a = 1$ and $k = 0.5$. For $u(0,x) = \sin(\pi x)$, the exact solution is
-# $u(t,x) = \exp(-k t) \sin(\pi (x - a t))$.
+# We consider a column of air of height $1\,\mathrm{km}$ in SI units, where the coordinate
+# $x$ is the height. Gravity with acceleration $g = 9.81\,\mathrm{m/s^2}$ acts in negative
+# $x$-direction and adds the source terms $(0, -\rho g, -\rho v g)$ to the equations for
+# the conserved variables $(\rho, \rho v, \rho e)$.
 
 using OrdinaryDiffEqLowStorageRK
 using Trixi
 
-advection_velocity = 1.0
-equations = LinearScalarAdvectionEquation1D(advection_velocity)
+equations = CompressibleEulerEquations1D(1.4)
 
-# The [`AnalysisCallback`](@ref) uses the initial condition as reference solution,
-# so we implement the exact solution for all times $t$.
+const gravitational_acceleration = 9.81 # m/s^2
 
-const damping_coefficient = 0.5
-
-function initial_condition_damped_wave(x, t, equations::LinearScalarAdvectionEquation1D)
-    a = equations.advection_velocity[1]
-    return SVector(exp(-damping_coefficient * t) * sinpi(x[1] - a * t))
+function source_terms_gravity(u, x, t, equations::CompressibleEulerEquations1D)
+    rho, rho_v1, _ = u
+    g = gravitational_acceleration
+    return SVector(zero(rho), -rho * g, -rho_v1 * g)
 end
 
-# We make `damping_coefficient` a constant, since non-constant globals cause type
+# We make `gravitational_acceleration` a constant, since non-constant globals cause type
 # instabilities; a [closure](https://docs.julialang.org/en/v1/manual/functions/#Anonymous-Functions)
 # works as well.
 
-function source_terms_damping(u, x, t, equations::LinearScalarAdvectionEquation1D)
-    return SVector(-damping_coefficient * u[1])
+# As initial condition, we use an isothermal atmosphere at rest with temperature
+# $T = 288\,\mathrm{K}$ and specific gas constant $R = 287\,\mathrm{J/(kg\,K)}$. It is in
+# hydrostatic equilibrium, i.e., the pressure gradient balances gravity, so the exact
+# solution does not change in time.
+
+const gas_constant = 287.0 # J/(kg K)
+const temperature = 288.0 # K
+
+function initial_condition_isothermal_atmosphere(x, t,
+                                                 equations::CompressibleEulerEquations1D)
+    rho0 = 1.225 # kg/m^3, density at x = 0
+    rho = rho0 * exp(-gravitational_acceleration * x[1] / (gas_constant * temperature))
+    p = rho * gas_constant * temperature
+    return prim2cons(SVector(rho, 0.0, p), equations)
 end
 
 # The rest of the setup is standard; only the keyword argument `source_terms` is new.
+# At the bottom and top, we impose the exact solution with Dirichlet boundary conditions.
 
-mesh = TreeMesh(-1.0, 1.0, initial_refinement_level = 4, periodicity = true)
+mesh = TreeMesh(0.0, 1000.0, initial_refinement_level = 4, periodicity = false)
 solver = DGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs)
 
-semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition_damped_wave,
-                                    solver;
-                                    source_terms = source_terms_damping,
-                                    boundary_conditions = boundary_condition_periodic)
+boundary_conditions = BoundaryConditionDirichlet(initial_condition_isothermal_atmosphere)
 
-tspan = (0.0, 2.0)
+semi = SemidiscretizationHyperbolic(mesh, equations,
+                                    initial_condition_isothermal_atmosphere, solver;
+                                    source_terms = source_terms_gravity,
+                                    boundary_conditions)
+
+tspan = (0.0, 10.0) # s
 ode = semidiscretize(semi, tspan)
 
 analysis_callback = AnalysisCallback(semi, interval = 100)
@@ -72,96 +82,33 @@ sol = solve(ode, CarpenterKennedy2N54(williamson_condition = false);
             dt = 1.0, # overwritten by the `stepsize_callback`
             ode_default_options()..., callback = callbacks);
 
-# The error is small, and the maximum has decayed to about $\exp(-k t) \approx 0.37$.
+# The atmosphere stays at rest up to round-off errors: the maximum velocity (in m/s) is tiny.
 
-error_damped = analysis_callback(sol).l2 |> first
-@test error_damped < 1.0e-4 #src
-#-
-maximum(sol.u[end])
-@test isapprox(maximum(sol.u[end]), exp(-0.5 * 2.0), rtol = 1.0e-2) #src
+pd = PlotData1D(sol; solution_variables = cons2prim)
+max_velocity = maximum(abs, pd.data[:, 2])
+@test max_velocity < 1.0e-6 #src
 
-# ## Source terms for systems of equations
+# Without the source terms, nothing balances the pressure gradient and the air
+# starts to move with velocities of several m/s.
 
-# For systems, the `SVector` has one entry per conserved variable. Constant gravity $g$
-# in negative $x$-direction adds $(0, -\rho g, -\rho v g)$ to the 1D compressible Euler
-# equations.
+semi_no_gravity = SemidiscretizationHyperbolic(mesh, equations,
+                                               initial_condition_isothermal_atmosphere,
+                                               solver; boundary_conditions)
+ode_no_gravity = semidiscretize(semi_no_gravity, tspan)
+sol_no_gravity = solve(ode_no_gravity, CarpenterKennedy2N54(williamson_condition = false);
+                       dt = 1.0, ode_default_options()...,
+                       callback = StepsizeCallback(cfl = 0.8));
 
-const gravitational_acceleration = 1.0
-
-function source_terms_gravity(u, x, t, equations::CompressibleEulerEquations1D)
-    rho, rho_v1, _ = u
-    g = gravitational_acceleration
-    return SVector(zero(rho), -rho * g, -rho_v1 * g)
-end
-
-equations_euler = CompressibleEulerEquations1D(1.4)
-u = prim2cons(SVector(2.0, 0.5, 1.0), equations_euler)
-source_terms_gravity(u, SVector(0.0), 0.0, equations_euler)
-s_gravity = source_terms_gravity(u, SVector(0.0), 0.0, equations_euler) #src
-@test isapprox(s_gravity, SVector(0.0, -2.0, -1.0)) #src
-
-# Pre-defined source terms such as [`source_terms_convergence_test`](@ref) are listed in
-# the [API reference](@ref "Trixi.jl API").
-
-# ## The method of manufactured solutions
-
-# To verify a scheme, we choose a smooth function $u_*$ and define the source term as the
-# residual $s = \partial_t u_* + \partial_x f(u_*)$, so that $u_*$ is an exact solution.
-# Note that $s$ depends only on `x` and `t`, not on the numerical solution `u`.
-# For Burgers' equation with $u_*(t,x) = 2 + \sin(2 \pi (x - t))$, this gives
-# ```math
-# s(x, t) = 2 \pi \cos(2 \pi (x - t)) \bigl(1 + \sin(2 \pi (x - t))\bigr).
-# ```
-
-equations_burgers = InviscidBurgersEquation1D()
-
-function initial_condition_manufactured(x, t, equations::InviscidBurgersEquation1D)
-    return SVector(2 + sinpi(2 * (x[1] - t)))
-end
-
-function source_terms_manufactured(u, x, t, equations::InviscidBurgersEquation1D)
-    s = 2 * pi * cospi(2 * (x[1] - t)) * (1 + sinpi(2 * (x[1] - t)))
-    return SVector(s)
-end
-
-# For polynomials of degree $N$, the error should decrease with order $N + 1$.
-# We compute the errors on a sequence of refined meshes.
-
-function compute_error_manufactured(initial_refinement_level; polydeg = 3)
-    mesh = TreeMesh(0.0, 1.0; initial_refinement_level, periodicity = true)
-    solver = DGSEM(; polydeg, surface_flux = flux_lax_friedrichs)
-    semi = SemidiscretizationHyperbolic(mesh, equations_burgers,
-                                        initial_condition_manufactured, solver;
-                                        source_terms = source_terms_manufactured,
-                                        boundary_conditions = boundary_condition_periodic)
-    ode = semidiscretize(semi, (0.0, 0.5))
-
-    analysis_callback = AnalysisCallback(semi, interval = 1000)
-    stepsize_callback = StepsizeCallback(cfl = 0.8)
-    callbacks = CallbackSet(analysis_callback, stepsize_callback)
-
-    sol = solve(ode, CarpenterKennedy2N54(williamson_condition = false); dt = 1.0,
-                ode_default_options()..., callback = callbacks)
-    return first(analysis_callback(sol).l2)
-end
-
-errors = [compute_error_manufactured(level) for level in 2:5]
-
-# Each refinement halves the mesh size, so the experimental order of convergence (EOC)
-# is the base-2 logarithm of consecutive error ratios. It approaches $N + 1 = 4$.
-# If the source term were wrong, the errors would stagnate instead.
-
-eocs = log2.(errors[1:(end - 1)] ./ errors[2:end])
-@test all(eocs .> 3.5) #src
-
-# [`convergence_test`](@ref) automates such studies for elixirs, e.g.,
-# `convergence_test(joinpath(examples_dir(), "tree_1d_dgsem", "elixir_euler_source_terms.jl"), 3)`.
-# Many elixirs with `source_terms` or `convergence` in their names use this approach.
-# For non-periodic domains, impose the manufactured solution with
-# [`BoundaryConditionDirichlet`](@ref).
+pd_no_gravity = PlotData1D(sol_no_gravity; solution_variables = cons2prim)
+max_velocity_no_gravity = maximum(abs, pd_no_gravity.data[:, 2])
+@test max_velocity_no_gravity > 1 #src
 
 # ## Further reading
 
+# - Pre-defined source terms such as [`source_terms_convergence_test`](@ref) are listed in
+#   the [API reference](@ref "Trixi.jl API"). Together with
+#   [`initial_condition_convergence_test`](@ref), they define manufactured solutions used
+#   to verify the order of accuracy with [`convergence_test`](@ref).
 # - Gradient-dependent source terms: [parabolic source terms](@ref parabolic_source_terms).
 # - Coupling additional equations: [custom semidiscretizations](@ref custom_semidiscretization).
 
