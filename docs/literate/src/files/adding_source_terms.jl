@@ -1,5 +1,5 @@
 #src # Adding source terms
-using Test: @test #src
+using Test: @test
 
 # Balance laws extend conservation laws by a right-hand side, the *source terms*,
 # ```math
@@ -30,37 +30,38 @@ using Trixi
 
 equations = CompressibleEulerEquations1D(1.4)
 
-const gravitational_acceleration = 9.81 # m/s^2
+gravitational_acceleration() = 9.81 # m/s^2
 
 function source_terms_gravity(u, x, t, equations::CompressibleEulerEquations1D)
     rho, rho_v1, _ = u
-    g = gravitational_acceleration
+    g = gravitational_acceleration()
     return SVector(zero(rho), -rho * g, -rho_v1 * g)
 end
 
-# We make `gravitational_acceleration` a constant, since non-constant globals cause type
-# instabilities; a [closure](https://docs.julialang.org/en/v1/manual/functions/#Anonymous-Functions)
-# works as well.
+# We define physical parameters as functions instead of non-constant globals, which cause
+# type instabilities, or `const`s, which cannot be redefined when the file is included again.
 
 # As initial condition, we use an isothermal atmosphere at rest with temperature
 # $T = 288\,\mathrm{K}$ and specific gas constant $R = 287\,\mathrm{J/(kg\,K)}$. It is in
 # hydrostatic equilibrium, i.e., the pressure gradient balances gravity, so the exact
 # solution does not change in time.
 
-const gas_constant = 287.0 # J/(kg K)
-const temperature = 288.0 # K
+gas_constant() = 287.0 # J/(kg K)
+temperature() = 288.0 # K
 
 function initial_condition_isothermal_atmosphere(x, t,
                                                  equations::CompressibleEulerEquations1D)
     rho0 = 1.225 # kg/m^3, density at x = 0
-    rho = rho0 * exp(-gravitational_acceleration * x[1] / (gas_constant * temperature))
-    p = rho * gas_constant * temperature
+    rho = rho0 *
+          exp(-gravitational_acceleration() * x[1] / (gas_constant() * temperature()))
+    p = rho * gas_constant() * temperature()
     return prim2cons(SVector(rho, 0.0, p), equations)
 end
 
 # The rest of the setup is standard; only the keyword argument `source_terms` is new.
 # At the bottom and top, we impose the exact solution with Dirichlet boundary conditions.
 
+# dimensions in meter
 mesh = TreeMesh(0.0, 1000.0, initial_refinement_level = 4, periodicity = false)
 solver = DGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs)
 
@@ -86,7 +87,7 @@ sol = solve(ode, CarpenterKennedy2N54(williamson_condition = false);
 
 pd = PlotData1D(sol; solution_variables = cons2prim)
 max_velocity = maximum(abs, pd.data[:, 2])
-@test max_velocity < 1.0e-6 #src
+@test max_velocity < 1.0e-6
 
 # Without the source terms, nothing balances the pressure gradient and the air
 # starts to move with velocities of several m/s.
@@ -101,7 +102,7 @@ sol_no_gravity = solve(ode_no_gravity, CarpenterKennedy2N54(williamson_condition
 
 pd_no_gravity = PlotData1D(sol_no_gravity; solution_variables = cons2prim)
 max_velocity_no_gravity = maximum(abs, pd_no_gravity.data[:, 2])
-@test max_velocity_no_gravity > 1 #src
+@test max_velocity_no_gravity > 1
 
 # ## Further reading
 
