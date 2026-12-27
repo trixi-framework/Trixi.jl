@@ -122,6 +122,10 @@ Base.@propagate_inbounds function flux_differencing_kernel!(du, u,
         # of the `volume_flux` to save half of the possible two-point flux
         # computations.
 
+        # Accumulate the contributions to the current node in a local variable to
+        # avoid loading from and storing to `du` for each volume flux.
+        du_node = get_node_vars(du, equations, dg, i, j, element)
+
         # x direction
         for ii in (i + 1):nnodes(dg)
             u_node_ii = get_node_vars(u, equations, dg, ii, j, element)
@@ -137,8 +141,7 @@ Base.@propagate_inbounds function flux_differencing_kernel!(du, u,
             fluxtilde1 = volume_flux(u_node, u_node_ii,
                                      aux_node..., aux_node_ii...,
                                      Ja1_avg, equations)
-            multiply_add_to_node_vars!(du, alpha * derivative_split[i, ii], fluxtilde1,
-                                       equations, dg, i, j, element)
+            du_node = du_node + (alpha * derivative_split[i, ii]) * fluxtilde1
             multiply_add_to_node_vars!(du, alpha * derivative_split[ii, i], fluxtilde1,
                                        equations, dg, ii, j, element)
         end
@@ -158,11 +161,12 @@ Base.@propagate_inbounds function flux_differencing_kernel!(du, u,
             fluxtilde2 = volume_flux(u_node, u_node_jj,
                                      aux_node..., aux_node_jj...,
                                      Ja2_avg, equations)
-            multiply_add_to_node_vars!(du, alpha * derivative_split[j, jj], fluxtilde2,
-                                       equations, dg, i, j, element)
+            du_node = du_node + (alpha * derivative_split[j, jj]) * fluxtilde2
             multiply_add_to_node_vars!(du, alpha * derivative_split[jj, j], fluxtilde2,
                                        equations, dg, i, jj, element)
         end
+
+        set_node_vars!(du, du_node, equations, dg, i, j, element)
     end
 
     return nothing
@@ -302,6 +306,10 @@ Base.@propagate_inbounds function flux_differencing_kernel!(du, u,
         # of the `volume_flux` to save half of the possible two-point flux
         # computations.
 
+        # Accumulate the contributions to the current node in a local variable to
+        # avoid loading from and storing to `du` for each volume flux.
+        du_node = get_node_vars(du, equations, dg, i, j, element)
+
         # x direction
         for ii in (i + 1):nnodes(dg)
             u_node_ii = get_node_vars(u, equations, dg, ii, j, element)
@@ -318,9 +326,7 @@ Base.@propagate_inbounds function flux_differencing_kernel!(du, u,
                                                             aux_node...,
                                                             aux_node_ii...,
                                                             Ja1_avg, equations)
-            multiply_add_to_node_vars!(du, alpha * derivative_split[i, ii],
-                                       fluxtilde1_left,
-                                       equations, dg, i, j, element)
+            du_node = du_node + (alpha * derivative_split[i, ii]) * fluxtilde1_left
             multiply_add_to_node_vars!(du, alpha * derivative_split[ii, i],
                                        fluxtilde1_right,
                                        equations, dg, ii, j, element)
@@ -342,13 +348,13 @@ Base.@propagate_inbounds function flux_differencing_kernel!(du, u,
                                                             aux_node...,
                                                             aux_node_jj...,
                                                             Ja2_avg, equations)
-            multiply_add_to_node_vars!(du, alpha * derivative_split[j, jj],
-                                       fluxtilde2_left,
-                                       equations, dg, i, j, element)
+            du_node = du_node + (alpha * derivative_split[j, jj]) * fluxtilde2_left
             multiply_add_to_node_vars!(du, alpha * derivative_split[jj, j],
                                        fluxtilde2_right,
                                        equations, dg, i, jj, element)
         end
+
+        set_node_vars!(du, du_node, equations, dg, i, j, element)
     end
 
     return nothing

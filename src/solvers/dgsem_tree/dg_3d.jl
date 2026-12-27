@@ -212,12 +212,15 @@ Base.@propagate_inbounds function flux_differencing_kernel!(du, u, element,
         # of the `volume_flux` to save half of the possible two-point flux
         # computations.
 
+        # Accumulate the contributions to the current node in a local variable to
+        # avoid loading from and storing to `du` for each volume flux.
+        du_node = get_node_vars(du, equations, dg, i, j, k, element)
+
         # x direction
         for ii in (i + 1):nnodes(dg)
             u_node_ii = get_node_vars(u, equations, dg, ii, j, k, element)
             flux1 = volume_flux(u_node, u_node_ii, 1, equations)
-            multiply_add_to_node_vars!(du, alpha * derivative_split[i, ii], flux1,
-                                       equations, dg, i, j, k, element)
+            du_node = du_node + (alpha * derivative_split[i, ii]) * flux1
             multiply_add_to_node_vars!(du, alpha * derivative_split[ii, i], flux1,
                                        equations, dg, ii, j, k, element)
         end
@@ -226,8 +229,7 @@ Base.@propagate_inbounds function flux_differencing_kernel!(du, u, element,
         for jj in (j + 1):nnodes(dg)
             u_node_jj = get_node_vars(u, equations, dg, i, jj, k, element)
             flux2 = volume_flux(u_node, u_node_jj, 2, equations)
-            multiply_add_to_node_vars!(du, alpha * derivative_split[j, jj], flux2,
-                                       equations, dg, i, j, k, element)
+            du_node = du_node + (alpha * derivative_split[j, jj]) * flux2
             multiply_add_to_node_vars!(du, alpha * derivative_split[jj, j], flux2,
                                        equations, dg, i, jj, k, element)
         end
@@ -236,11 +238,12 @@ Base.@propagate_inbounds function flux_differencing_kernel!(du, u, element,
         for kk in (k + 1):nnodes(dg)
             u_node_kk = get_node_vars(u, equations, dg, i, j, kk, element)
             flux3 = volume_flux(u_node, u_node_kk, 3, equations)
-            multiply_add_to_node_vars!(du, alpha * derivative_split[k, kk], flux3,
-                                       equations, dg, i, j, k, element)
+            du_node = du_node + (alpha * derivative_split[k, kk]) * flux3
             multiply_add_to_node_vars!(du, alpha * derivative_split[kk, k], flux3,
                                        equations, dg, i, j, kk, element)
         end
+
+        set_node_vars!(du, du_node, equations, dg, i, j, k, element)
     end
 
     return nothing
