@@ -116,8 +116,9 @@ function calc_dt_for_glm_scaling(integrator, glm_speed_callback)
         # The proposed time step is not available yet when the callback is initialized.
         # Moreover, error-based time steps are not related to the fastest physical waves:
         # a small time step would result in a large `c_h`, making the system stiffer.
-        # Thus, we use the time step the `StepsizeCallback` would choose. Parabolic
-        # terms are ignored since they do not affect the wave speeds.
+        # Thus, we compute a CFL-based time step here, which is only used to scale `c_h`.
+        # This does not require a `StepsizeCallback`. Parabolic terms are ignored since
+        # they do not affect the wave speeds.
         return calculate_dt(integrator.u, integrator.t, glm_speed_callback.cfl,
                             Returns(0), integrator.p)
     else
