@@ -5,7 +5,15 @@
 @muladd begin
 #! format: noindent
 
-function calc_error_norms(func::Func, u, t, analyzer,
+function calc_error_norms(func, u, t, analyzer,
+                          mesh::Union{P4estMeshParallel{3}, T8codeMeshParallel{3}},
+                          equations,
+                          initial_condition, dg::DGSEM, cache, cache_analysis)
+    return calc_error_norms(func, trixi_backend(u), u, t, analyzer, mesh, equations,
+                            initial_condition, dg, cache, cache_analysis)
+end
+
+function calc_error_norms(func::Func, ::Nothing, u, t, analyzer,
                           mesh::Union{P4estMeshParallel{3}, T8codeMeshParallel{3}},
                           equations,
                           initial_condition, dg::DGSEM, cache,
@@ -16,23 +24,8 @@ function calc_error_norms(func::Func, u, t, analyzer,
     @unpack aux_local, aux_tmp1, aux_tmp2 = cache_analysis
     # `nothing` if the equations do not have auxiliary variables
     aux = get_aux_vars(cache)
-
-    # Calculate error norms on the CPU, to ensure the order of summation is the same.
-    if trixi_backend(u) !== nothing
-        node_coordinates = Array(node_coordinates)
-        inverse_jacobian = Array(inverse_jacobian)
-        u = Array(u)
-        if aux !== nothing
-            aux = Array(aux)
-        end
-    end
-
     # Set up data structures
-    if aux === nothing
-        aux_types = ()
-    else
-        aux_types = (SVector{nauxvariables(equations), eltype(aux)},)
-    end
+    aux_types = aux_vars_type(aux, equations)
     l2_error = zero_return_type(func, SVector{nvariables(equations), eltype(u)},
                                 aux_types..., typeof(equations))
     linf_error = copy(l2_error)
@@ -71,6 +64,18 @@ function calc_error_norms(func::Func, u, t, analyzer,
             volume += weights[i] * weights[j] * weights[k] * abs_jacobian_local_ijk
         end
     end
+
+    return reduce_error_norms_mpi(l2_error, linf_error, volume)
+end
+
+# GPU version: first, reduce over the elements of this MPI rank, then over all MPI ranks
+function calc_error_norms(func, backend::Backend, u, t, analyzer,
+                          mesh::Union{P4estMeshParallel{3}, T8codeMeshParallel{3}},
+                          equations,
+                          initial_condition, dg::DGSEM, cache, cache_analysis)
+    l2_error, linf_error, volume = calc_error_norms_local(func, backend, u, t, analyzer,
+                                                          mesh, equations,
+                                                          initial_condition, dg, cache)
 
     return reduce_error_norms_mpi(l2_error, linf_error, volume)
 end
