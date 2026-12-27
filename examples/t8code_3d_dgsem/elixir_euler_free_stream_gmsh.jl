@@ -7,13 +7,12 @@ polydeg = 3
 solver = DGSEM(polydeg = polydeg, surface_flux = flux_hllc,
                volume_integral = VolumeIntegralWeakForm())
 
-# Unstructured mesh of the cube [-1, 1]^3 consisting of 48 hexahedra. This is the mesh
-# `cube_unstructured_2.inp` used in, e.g.,
-# `examples/p4est_3d_dgsem/elixir_advection_amr_unstructured_curved.jl`,
-# converted from Abaqus to Gmsh format.
-# t8code only reads ASCII files of mesh file version 4.x, thus the mesh is written with `Mesh.MshFileVersion = 4.1`.
-mesh_file = Trixi.download("https://gist.githubusercontent.com/DanielDoehring/6982e56e21fdf5a40a9dfe358c0fe607/raw/83668b04ae76bac771502d402223c19523fdedf5/cube_unstructured_2.msh",
-                           joinpath(@__DIR__, "cube_unstructured_2.msh"))
+# Unstructured mesh of the cube [-1, 1]^3 consisting of 96 hexahedra with different
+# orientations. Each side of the cube is a physical group of the Gmsh file with its own
+# name: "left" (x = -1), "right" (x = 1), "front" (y = -1), "back" (y = 1),
+# "bottom" (z = -1), and "top" (z = 1).
+mesh_file = Trixi.download("https://media.githubusercontent.com/media/DLR-AMR/t8data/6e0f907f0a71f71aaefe3268a1289c7c128e3a47/meshes/trixi/tests/cube_unstructured_boundary_names.msh",
+                           joinpath(@__DIR__, "cube_unstructured_boundary_names.msh"))
 
 ndims = 3
 mesh = T8codeMesh(mesh_file, ndims)
@@ -21,8 +20,12 @@ mesh = T8codeMesh(mesh_file, ndims)
 equations = CompressibleEulerEquations3D(1.4)
 initial_condition = initial_condition_constant
 
-# A `T8codeMesh` read from a Gmsh file names all boundaries `:all`
-boundary_conditions = (; all = BoundaryConditionDirichlet(initial_condition))
+# A `T8codeMesh` read from a Gmsh file names the boundaries after the physical groups of
+# the file. Faces without a physical group are named `:all`.
+boundary_condition = BoundaryConditionDirichlet(initial_condition)
+boundary_conditions = (; left = boundary_condition, right = boundary_condition,
+                       front = boundary_condition, back = boundary_condition,
+                       bottom = boundary_condition, top = boundary_condition)
 
 semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition, solver;
                                     boundary_conditions = boundary_conditions)

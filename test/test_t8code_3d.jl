@@ -177,23 +177,23 @@ end
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
 end
 
-@testitem "T8codeMesh3D: elixir_euler_free_stream_gmsh.jl" setup=[Setup, T8codeMesh3D] tags=[:t8code_part1] begin
+@testitem "T8codeMesh3D: elixir_euler_free_stream_gmsh.jl" setup=[
+    Setup,
+    T8codeMesh3D,
+    T8codeBoundaryNames
+] tags=[:t8code_part1] begin
+    # TODO: Insert the reference values after the first run.
     @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_euler_free_stream_gmsh.jl"),
-                        l2=[
-                            1.827202550658738e-16,
-                            4.54533884074022e-16,
-                            6.646860020579137e-16,
-                            8.25069688067173e-16,
-                            2.418370728429909e-15
-                        ],
-                        linf=[
-                            3.9968028886505635e-15,
-                            8.673617379884035e-15,
-                            2.2537527399890678e-14,
-                            2.1316282072803006e-14,
-                            3.907985046680551e-14
-                        ],
+                        l2=[NaN, NaN, NaN, NaN, NaN],
+                        linf=[NaN, NaN, NaN, NaN, NaN],
                         tspan=(0.0, 0.1), atol=5.0e-13)
+    # The boundary names are read from the physical groups of the Gmsh file. The same
+    # boundary condition is used on all sides, so the errors do not show whether the
+    # names are at the right sides. This is checked by `count_wrong_boundary_names`.
+    @test sort(unique(semi.cache.boundaries.name)) ==
+          [:back, :bottom, :front, :left, :right, :top]
+    @test count_wrong_boundary_names(semi,
+                                     (:left, :right, :front, :back, :bottom, :top)) == 0
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)

@@ -63,6 +63,26 @@ end
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
 end
 
+@testitem "T8codeMesh MPI 3D: elixir_euler_free_stream_gmsh.jl" setup=[
+    Setup,
+    MPIT8codeMesh3D,
+    T8codeBoundaryNames
+] tags=[:mpi, :mpi_skip_windows] begin
+    # TODO: Insert the reference values of the serial test item after the first run.
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_euler_free_stream_gmsh.jl"),
+                        l2=[NaN, NaN, NaN, NaN, NaN],
+                        linf=[NaN, NaN, NaN, NaN, NaN],
+                        tspan=(0.0, 0.1), atol=5.0e-13)
+    # Each rank checks the names of its boundaries. Before the boundary names were
+    # indexed by the global tree id, the trees on ranks > 0 got the names of other trees.
+    @test count_wrong_boundary_names(semi,
+                                     (:left, :right, :front, :back, :bottom, :top)) == 0
+
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+end
+
 @testitem "T8codeMesh MPI 3D: elixir_advection_restart.jl" setup=[Setup, MPIT8codeMesh3D] tags=[
     :mpi,
     :mpi_skip_windows

@@ -606,8 +606,24 @@ function T8codeMesh(cmesh::Ptr{t8_cmesh};
     forest = t8_forest_new_uniform(cmesh, scheme, initial_refinement_level, do_face_ghost,
                                    mpi_comm())
 
-    # There's no simple and generic way to distinguish boundaries, yet. Name all of them :all.
-    boundary_names = fill(:all, 2 * NDIMS, t8_cmesh_get_num_trees(cmesh))
+    # Use the boundary names stored in the cmesh (e.g., read from a msh file) if available.
+    # Faces without a name keep the name `:all`.
+    num_trees = t8_cmesh_get_num_trees(cmesh)
+    boundary_names = fill(:all, 2 * NDIMS, num_trees)
+
+    if t8_cmesh_has_boundary_conditions(cmesh) != 0
+        names_ptr = Vector{Cstring}(undef, T8_ECLASS_MAX_FACES)
+        num_names = Ref{Csize_t}()
+        for itree in 0:(num_trees - 1)
+            t8_cmesh_get_boundary_conditions(cmesh, itree, names_ptr, num_names)
+            @assert num_names[] == 2 * NDIMS
+            for iface in 1:num_names[]
+                Ptr{UInt8}(names_ptr[iface]) == C_NULL && continue
+                name = unsafe_string(names_ptr[iface])
+                isempty(name) || (boundary_names[iface, itree + 1] = Symbol(name))
+            end
+        end
+    end
 
     return T8codeMesh{NDIMS, RealT}(forest, boundary_names; polydeg = polydeg,
                                     mapping = mapping,
@@ -700,6 +716,9 @@ by the file extension.
 - `initial_refinement_level::Integer`: Refine the mesh uniformly to this level before the simulation starts.
 - `partition_allow_for_coarsening`: When partitioning the mesh, do not split families of
                                     same-level siblings, thus allowing to coarsen again.
+- `use_cad_geometry::Bool`: Gmsh files only. Use the CAD geometry from a `.brep` file with
+                            the same prefix as the `.msh` file, see
+                            `T8codeMesh(meshfile::GmshFile{NDIMS}; kwargs...)`.
 """
 function T8codeMesh(filepath::String, ndims; kwargs...)
     # Prevent `t8code` from crashing Julia if the file doesn't exist.
@@ -741,15 +760,39 @@ mesh from a Gmsh mesh file (`.msh`).
 - `initial_refinement_level::Integer`: Refine the mesh uniformly to this level before the simulation starts.
 - `partition_allow_for_coarsening`: When partitioning the mesh, do not split families of
                                     same-level siblings, thus allowing to coarsen again.
+- `use_cad_geometry::Bool`: Use the CAD geometry from a `.brep` file with the same prefix as
+                            the `.msh` file (requires t8code with OpenCASCADE support). The
+                            boundary of the mesh is then represented exactly by the CAD
+                            geometry; use a `polydeg > 1` to resolve its curvature.
 """
-function T8codeMesh(meshfile::GmshFile{NDIMS}; kwargs...) where {NDIMS}
+function T8codeMesh(meshfile::GmshFile{NDIMS}; use_cad_geometry = false,
+                    kwargs...) where {NDIMS}
     # Prevent `t8code` from crashing Julia if the file doesn't exist.
     @assert isfile(meshfile.path)
 
     meshfile_prefix, meshfile_suffix = splitext(meshfile.path)
 
-    cmesh = t8_cmesh_new()
-    t8_cmesh_from_msh_file(Ref(cmesh), meshfile_prefix, 0, mpi_comm(), NDIMS, 0, 0)
+    if use_cad_geometry
+        # Prevent `t8code` from crashing Julia if the CAD file doesn't exist.
+        @assert isfile(meshfile_prefix * ".brep")
+    end
+
+    # On failure (e.g., if `use_cad_geometry` is set but t8code was built without
+    # OpenCASCADE support), `t8code` destroys the cmesh and sets the handle to `NULL`.
+    # Thus, we need to read the handle back from the reference.
+    cmesh_ref = Ref(t8_cmesh_new())
+    t8_cmesh_from_msh_file(cmesh_ref, meshfile_prefix, 0, mpi_comm(), NDIMS, 0,
+                           use_cad_geometry)
+    cmesh = cmesh_ref[]
+    if cmesh == C_NULL
+        if use_cad_geometry
+            error("t8code could not read the mesh file $(meshfile.path) with CAD " *
+                  "geometry. Note that `use_cad_geometry = true` requires t8code " *
+                  "with OpenCASCADE support.")
+        else
+            error("t8code could not read the mesh file $(meshfile.path).")
+        end
+    end
 
     return T8codeMesh(cmesh; kwargs...)
 end
@@ -1441,8 +1484,10 @@ function fill_mesh_info!(mesh::T8codeMesh, interfaces, mortars, boundaries,
 
                     init_boundary_node_indices!(boundaries, iface, boundary_id)
 
-                    # One-based indexing.
-                    boundaries.name[boundary_id] = boundary_names[iface + 1, itree + 1]
+                    # One-based indexing. `boundary_names` is indexed by the global tree
+                    # id since the local tree ids differ between ranks.
+                    boundaries.name[boundary_id] = boundary_names[iface + 1,
+                                                                  global_itree + 1]
 
                     # Interface or mortar.
                 else

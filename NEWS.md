@@ -14,6 +14,9 @@ for human readability.
   `boundary_condition_periodic` can be used in a `NamedTuple` of boundary conditions for
   boundaries that are connected periodically by the mesh (e.g., with
   `periodicity = (true, false)`); it throws an error if the mesh is not periodic there.
+- `T8codeMesh`es created from Gmsh files (`.msh`) can now use the exact CAD geometry from a
+  `.brep` file with the same prefix via `use_cad_geometry = true` (requires t8code with
+  OpenCASCADE support, which is the case in the t8code jll package).
 - Added `BoundaryConditionFarField` for ideal-gas compressible Euler equations.
   It reconstructs the far-field state from characteristic Riemann invariants ([#3525]).
 - Auxiliary variables are now also supported for `DGSEM` on (also statically refined)
