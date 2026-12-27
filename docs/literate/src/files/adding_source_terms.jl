@@ -109,7 +109,9 @@ max_velocity_no_gravity = maximum(abs, pd_no_gravity.data[:, 2])
 # - Pre-defined source terms such as [`source_terms_convergence_test`](@ref) are listed in
 #   the [API reference](@ref "Trixi.jl API"). Together with
 #   [`initial_condition_convergence_test`](@ref), they define manufactured solutions used
-#   to verify the order of accuracy with [`convergence_test`](@ref).
+#   to verify the order of accuracy with [`convergence_test`](@ref), e.g., in
+#   [`elixir_euler_source_terms.jl`](https://github.com/trixi-framework/Trixi.jl/blob/main/examples/tree_1d_dgsem/elixir_euler_source_terms.jl).
+# - Gravity in 2D, implemented as a callable struct: [`elixir_euler_warm_bubble.jl`](https://github.com/trixi-framework/Trixi.jl/blob/main/examples/structured_2d_dgsem/elixir_euler_warm_bubble.jl).
 # - Gradient-dependent source terms: [parabolic source terms](@ref parabolic_source_terms).
 # - Coupling additional equations: [custom semidiscretizations](@ref custom_semidiscretization).
 
