@@ -358,6 +358,11 @@ function Adapt.adapt_storage(::TrixiAdaptor{<:Any, RealT},
     return StaticArrays.similar_type(x, RealT)(x)
 end
 
+function Adapt.adapt_structure(::TrixiAdaptor{<:Any, RealT},
+                               x::StaticArrays.SArray) where {RealT}
+    return StaticArrays.similar_type(x, RealT)(x)
+end
+
 # 2. Handling of Arrays
 function Adapt.adapt_storage(::TrixiAdaptor{Storage, RealT},
                              x::AbstractArray{T}) where {Storage, RealT,
