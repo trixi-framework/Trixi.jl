@@ -263,6 +263,67 @@ function DGMultiMesh(dg::DGMulti{NDIMS}, vertex_coordinates, EToV::AbstractArray
 end
 
 """
+    DGMultiMesh(dg::DGMulti{NDIMS}, cmesh::Ptr{t8_cmesh};
+                initial_refinement_level = 0,
+                is_on_boundary = nothing,
+                periodicity = ntuple(_ -> false, NDIMS))
+
+Constructs a [`DGMultiMesh`](@ref) from a t8code coarse mesh `cmesh`, e.g., created by one
+of t8code's `t8_cmesh_new_*` functions or read from a Gmsh file via
+`t8_cmesh_from_msh_file`. The `cmesh` is uniformly refined `initial_refinement_level`
+times. The nodes of `dg.basis` are mapped to physical space using the geometry registered
+in the `cmesh`, so curved geometries are represented by the high-order nodes. If the
+geometry is linear, vertex-mapped elements are used instead.
+
+- `is_on_boundary` specifies boundary using a `NamedTuple`
+- `periodicity` is a tuple of booleans specifying if the domain is periodic `true`/`false` in the
+  (x,y,z) direction.
+
+Only conforming meshes consisting of a single element class are supported. Elements with
+negative volume (e.g., clockwise triangles) are mirrored automatically.
+
+!!! warning "Experimental implementation"
+    This is an experimental feature and may change in future releases.
+"""
+function DGMultiMesh(dg::DGMulti{NDIMS}, cmesh::Ptr{t8_cmesh};
+                     initial_refinement_level = 0,
+                     is_on_boundary = nothing,
+                     periodicity = ntuple(_ -> false, NDIMS)) where {NDIMS}
+    if mpi_isparallel()
+        throw(ArgumentError("`DGMultiMesh` does not support MPI parallel runs."))
+    end
+
+    # If the geometry registered in the `cmesh` is linear, use vertex-mapped (e.g., affine)
+    # elements. Otherwise use the node coordinates computed by t8code to account for curved
+    # geometries.
+    is_linear = all(t8_geometry_get_type(cmesh, itree) in (T8_GEOMETRY_TYPE_LINEAR,
+                                                           T8_GEOMETRY_TYPE_LINEAR_AXIS_ALIGNED)
+                    for itree in 0:(t8_cmesh_get_num_trees(cmesh) - 1))
+
+    do_face_ghost = 0
+    # The forest takes ownership of the cmesh
+    forest = t8_forest_new_uniform(cmesh, t8_scheme_new_default(),
+                                   initial_refinement_level, do_face_ghost, mpi_comm())
+
+    # The forest is only needed to extract the vertices and nodes. Destroy it afterwards.
+    VXYZ, EToV, xyz = t8code_forest_to_vertices_and_nodes(forest, dg.basis)
+    t8_forest_unref(Ref(forest))
+
+    md = StartUpDG.make_periodic(MeshData(VXYZ, EToV, dg.basis), periodicity)
+
+    # VertexMapped does not work for wedges yet
+    if is_linear && !(dg.basis.element_type isa Wedge)
+        mesh_type = VertexMapped()
+    else
+        mesh_type = Curved()
+        md = MeshData(dg.basis, md, xyz...)
+    end
+
+    boundary_faces = StartUpDG.tag_boundary_faces(md, is_on_boundary)
+    return DGMultiMesh(dg, GeometricTermsType(mesh_type, dg), md, boundary_faces)
+end
+
+"""
     DGMultiMesh(dg::DGMulti{2, Tri}, triangulateIO, boundary_dict::Dict{Symbol, Int})
 
 - `dg::DGMulti` contains information associated with to the reference element (e.g., quadrature,
