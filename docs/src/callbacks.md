@@ -113,6 +113,11 @@ will yield the following plot:
   [Visualizing results during a simulation](@ref).
 * The [`TrivialCallback`](@ref) does nothing and can be used to easily disable some callbacks
   via [`trixi_include`](@ref).
+* The [`GarbageCollectionCallback`](@ref) runs Julia's garbage collector only every
+  `interval` time steps, at the same time steps on all MPI ranks, and disables it in
+  between. In parallel simulations with mesh adaptation, this avoids that all ranks wait in
+  the collective operations of the [`AMRCallback`](@ref) for single ranks that collect
+  garbage.
 
 ### Equation-specific callbacks
 Some callbacks provided by Trixi.jl implement specific features for certain equations:
@@ -146,6 +151,8 @@ more callbacks, you need to turn them into a `CallbackSet` first by calling
         * `VisualizationCallback` should be called before the mesh is adapted
     * Callbacks that belong to the next time step:
         * `AMRCallback`
+        * `GarbageCollectionCallback` should be called after `AMRCallback` to collect the
+          garbage of a mesh adaptation right after it
         * `StepsizeCallback` must be called after `AMRCallback` to accommodate potential changes to
           the mesh
         * `GlmSpeedCallback` must be called after `StepsizeCallback` because the step size affects
