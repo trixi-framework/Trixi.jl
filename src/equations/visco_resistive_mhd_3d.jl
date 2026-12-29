@@ -79,7 +79,7 @@ function ViscoResistiveMhd3D(equations::IdealGlmMhdEquations3D;
     # See eq (3.25) from https://elib.dlr.de/50794/1/rdwight-PhDThesis-ImplicitAndAdjoint.pdf
     # and the relation (gamma - 1) * kappa = gamma * mu / Pr (assuming R = 1)
     gamma_over_Pr = gamma / Pr
-    max_visc_cond = max(4 / 3, gamma_over_Pr)
+    max_visc_cond = max(convert(typeof(gamma_over_Pr), 4) / 3, gamma_over_Pr)
 
     ViscoResistiveMhd3D{typeof(gradient_variables), typeof(gamma), typeof(equations)}(gamma,
                                                                                       inv_gamma_minus_one,
@@ -109,8 +109,8 @@ end
     v2 = rho_v2 / rho
     v3 = rho_v3 / rho
     p = (equations.gamma - 1) * (rho_e -
-         0.5 * (rho_v1 * v1 + rho_v2 * v2 + rho_v3 * v3
-                + B1^2 + B2^2 + B3^2 + psi^2))
+         0.5f0 * (rho_v1 * v1 + rho_v2 * v2 + rho_v3 * v3
+                  + B1^2 + B2^2 + B3^2 + psi^2))
     T = p / rho # assumes R_specific = 1
 
     return SVector(rho, v1, v2, v3, T, B1, B2, B3, psi)
@@ -142,12 +142,12 @@ function flux(u, gradients, orientation::Integer, equations::ViscoResistiveMhd3D
     # Components of viscous stress tensor
 
     # Diagonal parts
-    # (4/3 * (v1)_x - 2/3 * ((v2)_y + (v3)_z)
-    tau_11 = 4.0 / 3.0 * dv1dx - 2.0 / 3.0 * (dv2dy + dv3dz)
-    # (4/3 * (v2)_y - 2/3 * ((v1)_x + (v3)_z)
-    tau_22 = 4.0 / 3.0 * dv2dy - 2.0 / 3.0 * (dv1dx + dv3dz)
-    # (4/3 * (v3)_z - 2/3 * ((v1)_x + (v2)_y)
-    tau_33 = 4.0 / 3.0 * dv3dz - 2.0 / 3.0 * (dv1dx + dv2dy)
+    # (4 * (v1)_x - 2 * ((v2)_y + (v3)_z)) / 3
+    tau_11 = (4 * dv1dx - 2 * (dv2dy + dv3dz)) / 3
+    # (4 * (v2)_y - 2 * ((v1)_x + (v3)_z)) / 3
+    tau_22 = (4 * dv2dy - 2 * (dv1dx + dv3dz)) / 3
+    # (4 * (v3)_z - 2 * ((v1)_x + (v2)_y)) / 3
+    tau_33 = (4 * dv3dz - 2 * (dv1dx + dv2dy)) / 3
 
     # Off diagonal parts, exploit that stress tensor is symmetric
     # ((v1)_y + (v2)_x)
@@ -255,6 +255,6 @@ end
 
 # Calculate the magnetic energy for a conservative state `cons'.
 @inline function energy_magnetic_mhd(cons, ::ViscoResistiveMhd3D)
-    return 0.5 * (cons[6]^2 + cons[7]^2 + cons[8]^2)
+    return 0.5f0 * (cons[6]^2 + cons[7]^2 + cons[8]^2)
 end
 end # @muladd

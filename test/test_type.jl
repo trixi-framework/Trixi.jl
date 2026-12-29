@@ -1851,6 +1851,45 @@ end
     end
 end
 
+@testitem "Type stability: Visco-Resistive Mhd 3D" setup=[Setup, TypeStability] tags=[:misc_part1] begin
+    for RealT in (Float32, Float64)
+        equations = @inferred IdealGlmMhdEquations3D(RealT(1.4))
+        equations_parabolic = @inferred ViscoResistiveMhd3D(equations;
+                                                            mu = RealT(0.01),
+                                                            Prandtl = RealT(0.72),
+                                                            eta = RealT(0.001))
+        @test typeof(equations_parabolic.gamma) == RealT
+        @test typeof(equations_parabolic.inv_gamma_minus_one) == RealT
+        @test typeof(equations_parabolic.mu) == RealT
+        @test typeof(equations_parabolic.Pr) == RealT
+        @test typeof(equations_parabolic.eta) == RealT
+        @test typeof(equations_parabolic.kappa_over_mu) == RealT
+        @test typeof(equations_parabolic.max_visc_cond) == RealT
+
+        prim = SVector(RealT(1.2), RealT(0.1), RealT(-0.2), RealT(0.3), RealT(2.0),
+                       RealT(0.1), RealT(0.2), RealT(-0.1), zero(RealT))
+        cons = prim2cons(prim, equations)
+        @test eltype(cons) == RealT
+        @test eltype(@inferred Trixi.cons2prim_temperature(cons, equations_parabolic)) ==
+              RealT
+
+        # transformed variables (rho, v1, v2, v3, T, B1, B2, B3, psi)
+        u_transformed = Trixi.cons2prim_temperature(cons, equations_parabolic)
+        gradient = SVector(RealT(0.1), RealT(0.3), RealT(-0.2), RealT(0.1), RealT(0.5),
+                           RealT(0.1), RealT(-0.2), RealT(0.3), zero(RealT))
+        gradients = SVector(gradient, gradient, gradient)
+
+        @test typeof(@inferred max_diffusivity(cons, equations_parabolic)) == RealT
+        @test typeof(@inferred Trixi.energy_magnetic_mhd(cons, equations_parabolic)) ==
+              RealT
+
+        for orientation in (1, 2, 3)
+            @test eltype(@inferred flux(u_transformed, gradients, orientation,
+                                        equations_parabolic)) == RealT
+        end
+    end
+end
+
 @testitem "Type stability: Ideal Glm Mhd Multicomponent 1D" setup=[Setup, TypeStability] tags=[:misc_part1] begin
     for RealT in (Float32, Float64)
         gammas = (RealT(2), RealT(2))
