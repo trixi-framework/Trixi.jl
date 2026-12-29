@@ -1072,6 +1072,9 @@ of a constant state exactly, e.g., if these are polynomials of sufficiently low 
 the reference coordinates. On non-affine elements, this is in general not the case for
 [`splitting_drikakis_tsangaris`](@ref) if an acoustic wave speed changes its sign within
 an element.
+The formulation on curvilinear meshes is based on Ranocha et al. (2025). The scaling
+described above is the element-scaled scheme of Lampert, Winters, Ranocha (2026), who
+also analyze its free-stream preservation.
 
 See also [`splitting_steger_warming`](@ref), [`splitting_lax_friedrichs`](@ref),
 [`SplittingGlobalLaxFriedrichs`](@ref), [`splitting_vanleer_haenel`](@ref).
@@ -1081,6 +1084,14 @@ See also [`splitting_steger_warming`](@ref), [`splitting_lax_friedrichs`](@ref),
 - Mattsson (2017)
   Diagonal-norm upwind SBP operators
   [DOI: 10.1016/j.jcp.2017.01.042](https://doi.org/10.1016/j.jcp.2017.01.042)
+- Ranocha, Winters, Schlottke-Lakemper, Öffner, Glaubitz, Gassner (2025)
+  On the robustness of high-order upwind summation-by-parts methods for nonlinear
+  conservation laws
+  [DOI: 10.1016/j.jcp.2024.113471](https://doi.org/10.1016/j.jcp.2024.113471)
+- Lampert, Winters, Ranocha (2026)
+  Scaling and free-stream preservation of upwind summation-by-parts methods on curved
+  meshes
+  [arXiv: 2612.39647](https://arxiv.org/abs/2612.39647)
 """
 struct VolumeIntegralUpwind{FluxSplitting} <: AbstractVolumeIntegral
     splitting::FluxSplitting

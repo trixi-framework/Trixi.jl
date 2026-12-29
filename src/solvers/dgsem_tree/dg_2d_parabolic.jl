@@ -100,7 +100,7 @@ function rhs_parabolic!(backend::Nothing, du, u, t,
     # Calculate boundary fluxes.
     # This calls the specialized version for parabolic equations.
     @trixi_timeit timer() "boundary flux" begin
-        calc_boundary_flux_divergence!(cache, t,
+        calc_boundary_flux_divergence!(cache, u_transformed, t,
                                        boundary_conditions_parabolic, mesh,
                                        equations_parabolic,
                                        dg.surface_integral, dg)
@@ -620,7 +620,7 @@ end
     end
 end
 
-function calc_boundary_flux_gradient!(cache, t,
+function calc_boundary_flux_gradient!(cache, u_transformed, t,
                                       boundary_conditions_parabolic::NamedTuple,
                                       mesh::TreeMesh{2}, # for dispatch only
                                       equations_parabolic::AbstractEquationsParabolic,
@@ -692,7 +692,6 @@ function calc_boundary_flux_by_direction_gradient!(surface_flux_values::Abstract
                     u_inner = u_rr
                 end
 
-                # TODO: revisit if we want more general boundary treatments.
                 # This assumes the gradient numerical flux at the boundary is the gradient variable,
                 # which is consistent with BR1, LDG.
                 flux_inner = u_inner
@@ -714,7 +713,7 @@ function calc_boundary_flux_by_direction_gradient!(surface_flux_values::Abstract
     return nothing
 end
 
-function calc_boundary_flux_divergence!(cache, t,
+function calc_boundary_flux_divergence!(cache, u_transformed, t,
                                         boundary_conditions_parabolic::NamedTuple,
                                         mesh::TreeMesh{2},
                                         equations_parabolic::AbstractEquationsParabolic,
@@ -727,22 +726,26 @@ function calc_boundary_flux_divergence!(cache, t,
     firsts = lasts - n_boundaries_per_direction .+ 1
 
     # Calc boundary fluxes in each direction
-    calc_boundary_flux_by_direction_divergence!(surface_flux_values, t,
+    calc_boundary_flux_by_direction_divergence!(surface_flux_values,
+                                                u_transformed, t,
                                                 boundary_conditions_parabolic[1],
                                                 equations_parabolic, surface_integral,
                                                 dg, cache,
                                                 1, firsts[1], lasts[1])
-    calc_boundary_flux_by_direction_divergence!(surface_flux_values, t,
+    calc_boundary_flux_by_direction_divergence!(surface_flux_values,
+                                                u_transformed, t,
                                                 boundary_conditions_parabolic[2],
                                                 equations_parabolic, surface_integral,
                                                 dg, cache,
                                                 2, firsts[2], lasts[2])
-    calc_boundary_flux_by_direction_divergence!(surface_flux_values, t,
+    calc_boundary_flux_by_direction_divergence!(surface_flux_values,
+                                                u_transformed, t,
                                                 boundary_conditions_parabolic[3],
                                                 equations_parabolic, surface_integral,
                                                 dg, cache,
                                                 3, firsts[3], lasts[3])
-    calc_boundary_flux_by_direction_divergence!(surface_flux_values, t,
+    calc_boundary_flux_by_direction_divergence!(surface_flux_values,
+                                                u_transformed, t,
                                                 boundary_conditions_parabolic[4],
                                                 equations_parabolic, surface_integral,
                                                 dg, cache,
@@ -752,7 +755,7 @@ function calc_boundary_flux_divergence!(cache, t,
 end
 function calc_boundary_flux_by_direction_divergence!(surface_flux_values::AbstractArray{<:Any,
                                                                                         4},
-                                                     t,
+                                                     u_transformed, t,
                                                      boundary_condition,
                                                      equations_parabolic::AbstractEquationsParabolic,
                                                      surface_integral, dg::DG, cache,
@@ -769,6 +772,7 @@ function calc_boundary_flux_by_direction_divergence!(surface_flux_values::Abstra
         check_axes(cache.boundaries, equations_parabolic, dg, cache)
         check_axes_surface_flux_values(surface_flux_values, Val(2),
                                        equations_parabolic, dg, cache)
+        check_axes(u_transformed, Val(2), equations_parabolic, dg, cache)
     end
 
     normal_direction = get_outward_normal_vector_2d(direction,
@@ -798,13 +802,15 @@ function calc_boundary_flux_by_direction_divergence!(surface_flux_values::Abstra
                 x = get_node_coords(node_coordinates, equations_parabolic, dg,
                                     i, boundary)
 
-                # TODO: add a field in `cache.boundaries` for gradient information.
-                # Here, we pass in `u_inner = nothing` since we overwrite cache.boundaries.u with gradient information.
-                # This currently works with Dirichlet/Neumann boundary conditions for LaplaceDiffusion2D and
-                # NoSlipWall/Adiabatic boundary conditions for CompressibleNavierStokesDiffusion2D as of 2022-6-27.
-                # It will not work with implementations which utilize `u_inner` to impose boundary conditions, such as
-                # the `Slip` boundary condition, which can be imposed to realize reflective or symmetric boundaries.
-                flux = boundary_condition(sign_normal * flux_inner, nothing,
+                # The transformed solution at the boundary node is passed as `u_inner`,
+                # e.g., for boundary conditions prescribing a state-dependent normal flux
+                u_inner = get_boundary_node_vars_parabolic(u_transformed,
+                                                           equations_parabolic, dg,
+                                                           i, orientations[boundary],
+                                                           neighbor_sides[boundary],
+                                                           neighbor)
+
+                flux = boundary_condition(sign_normal * flux_inner, u_inner,
                                           normal_direction,
                                           x, t, Divergence(), equations_parabolic)
 
@@ -819,6 +825,63 @@ function calc_boundary_flux_by_direction_divergence!(surface_flux_values::Abstra
     end
 
     return nothing
+end
+
+# Transformed solution `u_transformed` at the boundary node `i` of `element`, which is on
+# side `neighbor_side` of a boundary with orientation `orientation`, passed as `u_inner`
+# to the parabolic boundary conditions in the `Divergence` stage, see the 1D version
+Base.@propagate_inbounds function get_boundary_node_vars_parabolic(u_transformed,
+                                                                   equations_parabolic,
+                                                                   dg::DG, i,
+                                                                   orientation,
+                                                                   neighbor_side,
+                                                                   element)
+    # Element on the left of the boundary => right/upper node, otherwise left/lower node
+    i_boundary = neighbor_side == 1 ? nnodes(dg) : 1
+    if orientation == 1
+        return get_node_vars(u_transformed, equations_parabolic, dg, i_boundary, i,
+                             element)
+    else # orientation == 2
+        return get_node_vars(u_transformed, equations_parabolic, dg, i, i_boundary,
+                             element)
+    end
+end
+
+# Gauss-Legendre bases have no boundary nodes. Thus, the solution is interpolated to the
+# boundary as in `prolong2boundaries!`.
+Base.@propagate_inbounds function get_boundary_node_vars_parabolic(u_transformed,
+                                                                   equations_parabolic,
+                                                                   dg::DGSEM{<:GaussLegendreBasis},
+                                                                   i,
+                                                                   orientation,
+                                                                   neighbor_side,
+                                                                   element)
+    @unpack boundary_interpolation = dg.basis
+    # Element on the left of the boundary => right/upper boundary (+1),
+    # otherwise left/lower boundary (-1)
+    side = neighbor_side == 1 ? 2 : 1
+    if orientation == 1
+        u_boundary = boundary_interpolation[1, side] *
+                     get_node_vars(u_transformed, equations_parabolic, dg, 1, i,
+                                   element)
+        for ii in 2:nnodes(dg)
+            u_boundary = (u_boundary +
+                          boundary_interpolation[ii, side] *
+                          get_node_vars(u_transformed, equations_parabolic, dg, ii, i,
+                                        element))
+        end
+    else # orientation == 2
+        u_boundary = boundary_interpolation[1, side] *
+                     get_node_vars(u_transformed, equations_parabolic, dg, i, 1,
+                                   element)
+        for jj in 2:nnodes(dg)
+            u_boundary = (u_boundary +
+                          boundary_interpolation[jj, side] *
+                          get_node_vars(u_transformed, equations_parabolic, dg, i, jj,
+                                        element))
+        end
+    end
+    return u_boundary
 end
 
 # Specialization `flux_parabolic::Tuple` needed to
@@ -1363,7 +1426,7 @@ function calc_gradient!(backend::Nothing, gradients, u_transformed, t,
 
     # Calculate boundary fluxes
     @trixi_timeit timer() "boundary flux" begin
-        calc_boundary_flux_gradient!(cache, t,
+        calc_boundary_flux_gradient!(cache, u_transformed, t,
                                      boundary_conditions_parabolic, mesh,
                                      equations_parabolic,
                                      dg.surface_integral, dg)

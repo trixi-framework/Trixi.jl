@@ -1,6 +1,7 @@
 using Trixi
 using SparseConnectivityTracer # For obtaining the Jacobian sparsity pattern
 using SparseMatrixColorings # For obtaining the coloring vector
+using LinearSolve: KLUFactorization
 using OrdinaryDiffEqSDIRK, ADTypes
 
 ###############################################################################
@@ -109,5 +110,7 @@ callbacks = CallbackSet(summary_callback, analysis_callback, alive_callback)
 sol = solve(ode_jac_sparse,
             # Default `AutoForwardDiff()` is not yet working, see
             # https://github.com/trixi-framework/Trixi.jl/issues/2369
-            Kvaerno4(; autodiff = AutoFiniteDiff());
+            # Choose a direct linear solver explicitly since the default of LinearSolve.jl
+            # depends on its version and can be an iterative method.
+            Kvaerno4(; autodiff = AutoFiniteDiff(), linsolve = KLUFactorization());
             dt = 0.05, save_everystep = false, callback = callbacks);

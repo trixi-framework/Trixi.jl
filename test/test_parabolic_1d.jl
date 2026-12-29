@@ -830,6 +830,31 @@ end
                            initial_condition_linear, boundary_conditions_neumann)
         @test maximum(abs, du) < 1.0e-9
 
+        # Robin-type boundary conditions prescribing the state-dependent outward normal flux
+        # `diffusivity * du/dn = diffusivity * du_exact/dn - alpha * (u - u_exact)` with the
+        # linear solution `u_exact`. They require the solution `u_inner` at the boundary node
+        # in the `Divergence` stage. The parabolic terms vanish only if the solution at the
+        # correct boundary node is passed (interpolated to the boundary for Gauss-Legendre
+        # bases).
+        function boundary_condition_robin(flux_inner, u_inner, orientation, direction,
+                                          x, t, operator_type::Trixi.Gradient,
+                                          equations_parabolic)
+            return u_inner
+        end
+        function boundary_condition_robin(flux_inner, u_inner, orientation, direction,
+                                          x, t, operator_type::Trixi.Divergence,
+                                          equations_parabolic)
+            alpha = 5
+            sign_normal = direction == 1 ? -1 : 1
+            u_exact = initial_condition_linear(x, t, equations_parabolic)
+            return SVector(sign_normal * 2 * diffusivity) - alpha * (u_inner - u_exact)
+        end
+        boundary_conditions_robin = (; x_neg = boundary_condition_robin,
+                                     x_pos = boundary_condition_robin)
+        du = rhs_parabolic(mesh, solver, equations, equations_parabolic,
+                           initial_condition_linear, boundary_conditions_robin)
+        @test maximum(abs, du) < 1.0e-9
+
         # Constant density, linear velocity, and linear temperature; moving adiabatic
         # walls prescribing the outward normal heat flux `kappa * dT/dn`. The viscous
         # stress is constant, so only the viscous dissipation `tau_11 * dv1/dx` remains.

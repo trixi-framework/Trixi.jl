@@ -982,7 +982,7 @@ end
     Setup,
     Parabolic3D
 ] tags=[:parabolic_part3] begin
-    using LinearAlgebra: dot
+    using LinearAlgebra: dot, norm
 
     # The parabolic terms must vanish for a linear solution with the corresponding
     # nonzero fluxes in outward normal direction prescribed at the boundaries. Since the
@@ -1045,6 +1045,35 @@ end
                                           boundary_conditions_normal)
         @test max_abs_rhs_parabolic(mesh_tree, solver, equations, equations_parabolic,
                                     initial_condition_linear, boundary_conditions_parabolic,
+                                    BoundaryConditionDirichlet(initial_condition_linear)) <
+              1.0e-9
+    end
+
+    # Robin-type boundary conditions prescribing the state-dependent outward normal flux
+    # `diffusivity * du/dn = diffusivity * du_exact/dn - alpha * (u - u_exact)` with the
+    # linear solution `u_exact`, based on `boundary_condition_normal` above. They require
+    # the solution `u_inner` at the boundary node in the `Divergence` stage. The parabolic
+    # terms vanish only if the solution at the correct boundary node is passed
+    # (interpolated to the boundary for Gauss-Legendre bases). The `Gradient` stage does
+    # not use `boundary_condition_normal`, which checks the outward normal only for the
+    # domain of the `TreeMesh`.
+    function boundary_condition_robin(flux_inner, u_inner, normal_direction, x, t,
+                                      operator_type::Trixi.Gradient, equations_parabolic)
+        return u_inner
+    end
+    function boundary_condition_robin(flux_inner, u_inner, normal_direction, x, t,
+                                      operator_type::Trixi.Divergence, equations_parabolic)
+        alpha = 5
+        u_exact = initial_condition_linear(x, t, equations_parabolic)
+        return (boundary_condition_normal(flux_inner, u_inner, normal_direction, x, t,
+                                          operator_type, equations_parabolic) -
+                alpha * (u_inner - u_exact) * norm(normal_direction))
+    end
+    boundary_conditions_robin = map(_ -> boundary_condition_robin,
+                                    boundary_conditions_neumann)
+    for mesh_ in (mesh, mesh_tree)
+        @test max_abs_rhs_parabolic(mesh_, solver, equations, equations_parabolic,
+                                    initial_condition_linear, boundary_conditions_robin,
                                     BoundaryConditionDirichlet(initial_condition_linear)) <
               1.0e-9
     end
