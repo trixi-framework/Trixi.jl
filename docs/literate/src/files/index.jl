@@ -119,7 +119,7 @@
 # ### [{index} Adding source terms](@ref adding_source_terms)
 #-
 # This tutorial explains how to add source terms to a balance law, using gravity in the
-# compressible Euler equations as example to keep an atmosphere in hydrostatic equilibrium.
+# compressible Euler equations as example.
 
 #src Note to developers: Use "{ index }" (but without spaces, see next line) to enable automatic indexing
 # ### [{index} Parabolic terms](@ref parabolic_terms)

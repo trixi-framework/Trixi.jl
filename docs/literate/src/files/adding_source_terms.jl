@@ -83,16 +83,17 @@ sol = solve(ode, CarpenterKennedy2N54(williamson_condition = false);
             dt = 1.0, # overwritten by the `stepsize_callback`
             ode_default_options()..., callback = callbacks);
 
-# The atmosphere stays approximately at rest: the maximum velocity (in m/s) is small.
+# The atmosphere does not stay exactly at rest, since the discrete pressure gradient and
+# the discrete source terms do not balance exactly. The spurious velocity (in m/s) is small
+# for this setup, but it is not zero.
 
 pd = PlotData1D(sol; solution_variables = cons2prim)
 max_velocity = maximum(abs, pd.data[:, 2])
 @test max_velocity < 1.0e-6
 
-# Note that this discretization is *not well-balanced*: the hydrostatic equilibrium is
-# preserved only up to the discretization error, not up to machine precision. The spurious
-# velocity decreases with mesh refinement, but for atmospheric applications, consider
-# the well-balanced schemes of [TrixiAtmo.jl](https://github.com/trixi-framework/TrixiAtmo.jl).
+# Thus, this discretization is *not well-balanced*: adding the source terms alone does not
+# preserve the hydrostatic equilibrium up to machine precision. For atmospheric applications
+# requiring well-balanced schemes, see [TrixiAtmo.jl](https://github.com/trixi-framework/TrixiAtmo.jl).
 
 # Without the source terms, nothing balances the pressure gradient and the air
 # starts to move with velocities of several m/s.
