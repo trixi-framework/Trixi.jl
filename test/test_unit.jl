@@ -1253,6 +1253,84 @@ end
     end
 end
 
+@testitem "Unit: Visco-Resistive MHD 3D viscous flux and real types" setup=[
+    Setup,
+    UnitTests
+] tags=[:misc_part1] begin
+    # The constant 4/3 in `max_visc_cond` must be computed in the real type of the
+    # equations, and all parameters must be stored in the real type.
+    # Prandtl = 3 ensures that the viscous stress (4/3 > gamma / Prandtl) determines
+    # `max_visc_cond`.
+    for RealT in (Float32, Float64, BigFloat)
+        equations = IdealGlmMhdEquations3D(RealT(1.4))
+        equations_parabolic = ViscoResistiveMhd3D(equations;
+                                                  mu = RealT(0.01),
+                                                  Prandtl = RealT(3),
+                                                  eta = RealT(0.001))
+        @test equations_parabolic.gamma isa RealT
+        @test equations_parabolic.inv_gamma_minus_one isa RealT
+        @test equations_parabolic.mu isa RealT
+        @test equations_parabolic.Pr isa RealT
+        @test equations_parabolic.eta isa RealT
+        @test equations_parabolic.kappa_over_mu isa RealT
+        @test equations_parabolic.max_visc_cond isa RealT
+        @test equations_parabolic.max_visc_cond == RealT(4) / 3
+    end
+
+    # Check the parabolic flux against hand-computed components of the viscous stress
+    # tensor and the heat flux. All numbers are powers of two, so the results are exact
+    # in any real type.
+    for RealT in (Float32, Float64)
+        mu = RealT(1) / 8
+        Prandtl = RealT(1) / 2
+        eta = RealT(1) / 4
+        equations_parabolic_2d = ViscoResistiveMhd2D(IdealGlmMhdEquations2D(RealT(2));
+                                                   mu = mu, Prandtl = Prandtl, eta = eta)
+        equations_parabolic_3d = ViscoResistiveMhd3D(IdealGlmMhdEquations3D(RealT(2));
+                                                    mu = mu, Prandtl = Prandtl, eta = eta)
+
+        # transformed variables (rho, v1, v2, v3, T, B1, B2, B3, psi)
+        u = SVector(RealT(2), RealT(1) / 2, RealT(1) / 4, RealT(1) / 8, RealT(1),
+                    RealT(1) / 2, RealT(1) / 4, RealT(1) / 8, zero(RealT))
+        # gradients of the transformed variables in x-, y-, and z-direction
+        gradient_x = SVector(zero(RealT), RealT(3) / 4, RealT(1) / 8, RealT(1) / 2,
+                             RealT(1) / 4, RealT(1) / 8, RealT(1) / 2, RealT(3) / 4,
+                             zero(RealT))
+        gradient_y = SVector(zero(RealT), RealT(1) / 2, RealT(1) / 2, RealT(1) / 8,
+                             RealT(1) / 2, RealT(1) / 4, RealT(1) / 8, RealT(1) / 2,
+                             zero(RealT))
+        gradient_z = SVector(zero(RealT), RealT(1) / 8, RealT(1) / 4, RealT(1) / 4,
+                             RealT(1) / 8, RealT(1) / 2, RealT(1) / 4, RealT(1) / 8,
+                             zero(RealT))
+        gradients = SVector(gradient_x, gradient_y, gradient_z)
+
+        # viscous flux in x-direction; e.g., tau_11 = (4*(3/4) - 2*(1/2 + 1/4))/3 = 1/2
+        @test flux(u, gradients, 1, equations_parabolic_3d) ==
+              SVector(zero(RealT), RealT(1) / 16, RealT(5) / 64, RealT(5) / 64,
+                      RealT(107) / 512, zero(RealT), RealT(1) / 16, RealT(1) / 16,
+                      zero(RealT))
+        # viscous flux in y-direction
+        @test flux(u, gradients, 2, equations_parabolic_3d) ==
+              SVector(zero(RealT), RealT(5) / 64, zero(RealT), RealT(3) / 64,
+                      RealT(139) / 512, -RealT(1) / 16, zero(RealT), RealT(1) / 16,
+                      zero(RealT))
+        # viscous flux in z-direction
+        @test flux(u, gradients, 3, equations_parabolic_3d) ==
+              SVector(zero(RealT), RealT(5) / 64, RealT(3) / 64, -RealT(1) / 16,
+                      RealT(15) / 256, -RealT(1) / 16, -RealT(1) / 16, zero(RealT),
+                      zero(RealT))
+        for orientation in (1, 2, 3)
+            @test eltype(flux(u, gradients, orientation, equations_parabolic_3d)) == RealT
+        end
+
+        # For a flow depending only on x, the viscous flux in x-direction of the 3D
+        # equations reduces to the one of the 2D equations.
+        gradients_x_only = SVector(gradient_x, zero(u), zero(u))
+        @test flux(u, gradients_x_only, 1, equations_parabolic_3d) ==
+              flux(u, (gradient_x, zero(u)), 1, equations_parabolic_2d)
+    end
+end
+
 @testitem "Unit: Slip wall boundary condition for Navier-Stokes" setup=[
     Setup,
     UnitTests

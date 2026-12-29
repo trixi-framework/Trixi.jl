@@ -280,3 +280,41 @@ end
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
 end
+
+@testitem "TreeMesh3D MHD: elixir_mhd_diffusive_convergence.jl" setup=[Setup, TreeMesh3DMHD] tags=[:tree_part5] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_mhd_diffusive_convergence.jl"),
+                        initial_refinement_level=2, tspan=(0.0, 0.1),
+                        l2=[
+                            0.017501497799721263,
+                            0.05428831707978112,
+                            0.05428831707978115,
+                            7.065745916094613e-16,
+                            0.17308021764612058,
+                            0.03692641720868187,
+                            0.0369264172086819,
+                            2.425507518935503e-16,
+                            0.021546202216331137
+                        ],
+                        linf=[
+                            0.11238596989958438,
+                            0.23643356110453007,
+                            0.23643356110453229,
+                            4.957137612830728e-15,
+                            0.7679690347073649,
+                            0.10876085683250203,
+                            0.10876085683250247,
+                            1.743471172275986e-15,
+                            0.08996342327392914
+                        ])
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+    @test_allocations(Trixi.rhs_parabolic!, semi, sol, 1000)
+    # Check specialised methods on ViscoResistiveMhd3D for coverage
+    equations_parabolic = semi.equations_parabolic
+    @test Trixi.gradient_variable_transformation(equations_parabolic) ===
+          Trixi.cons2prim_temperature
+    u_node = initial_condition(SVector(0.0, 0.0, 0.0), 0.0, semi.equations)
+    @test Trixi.max_diffusivity(u_node, equations_parabolic) isa Real
+    @test Trixi.energy_magnetic_mhd(u_node, equations_parabolic) isa Real
+end
