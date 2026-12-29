@@ -89,6 +89,7 @@ files = [
     # Topic: equations
     "Adding a new scalar conservation law" => "adding_new_scalar_equations.jl",
     "Adding a non-conservative equation" => "adding_nonconservative_equation.jl",
+    "Adding source terms" => "adding_source_terms.jl",
     "Parabolic terms" => "parabolic_terms.jl",
     "Adding new parabolic terms" => "adding_new_parabolic_terms.jl",
     "Adding parabolic source terms" => "parabolic_source_terms.jl",
