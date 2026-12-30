@@ -213,9 +213,18 @@ struct IndicatorLöhner{RealT <: Real, Variable, Cache} <: AbstractIndicator
     cache::Cache
 end
 
+# TODO: Remove the deprecated keyword argument `f_wave` in the next breaking release
+handle_deprecated_f_wave(eps, f_wave::Nothing) = eps
+function handle_deprecated_f_wave(eps, f_wave)
+    Base.depwarn("The keyword argument `f_wave` of `IndicatorLöhner` is deprecated, use `eps` instead.",
+                 :IndicatorLöhner; force = true)
+    return f_wave
+end
+
 # this method is used when the indicator is constructed as for shock-capturing volume integrals
 function IndicatorLöhner(equations::AbstractEquations, basis;
-                         eps = 0.2, variable)
+                         eps = 0.2, f_wave = nothing, variable)
+    eps = handle_deprecated_f_wave(eps, f_wave)
     cache = create_cache_indicator(IndicatorLöhner, equations, basis)
     return IndicatorLöhner{typeof(eps), typeof(variable), typeof(cache)}(eps,
                                                                          variable,
@@ -224,7 +233,8 @@ end
 
 # this method is used when the indicator is constructed as for AMR
 function IndicatorLöhner(semi::AbstractSemidiscretization;
-                         eps = 0.2, variable)
+                         eps = 0.2, f_wave = nothing, variable)
+    eps = handle_deprecated_f_wave(eps, f_wave)
     cache = create_cache_indicator(IndicatorLöhner, semi)
     return IndicatorLöhner{typeof(eps), typeof(variable), typeof(cache)}(eps,
                                                                          variable,

@@ -871,6 +871,13 @@ end
     indicator_loehner = IndicatorLöhner(1.0, "variable", (; cache = nothing))
     @test_nowarn show(stdout, indicator_loehner)
 
+    # The keyword argument `f_wave` is deprecated in favor of `eps`
+    indicator_loehner = @test_deprecated r"f_wave" IndicatorLöhner(CompressibleEulerEquations1D(1.4),
+                                                                   LobattoLegendreBasis(3);
+                                                                   f_wave = 0.1,
+                                                                   variable = density)
+    @test indicator_loehner.eps == 0.1
+
     indicator_max = IndicatorMax("variable", (; cache = nothing))
     @test_nowarn show(stdout, indicator_max)
 

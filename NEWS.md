@@ -67,8 +67,6 @@ for human readability.
   ([#3516]).
 
 #### Changed
-- The keyword argument `f_wave` of `IndicatorLöhner` is renamed to `eps`, which is closer to
-  the notation in the paper by Löhner (1987) ([#3570]).
 - Parabolic boundary conditions now receive the transformed solution at the boundary
   node as `u_inner` also in the `Divergence` stage on all meshes, as on `DGMultiMesh`es,
   in addition to the normal parabolic flux passed as `flux_inner`. This allows
@@ -144,6 +142,8 @@ for human readability.
   ([#3540]).
 
 #### Deprecated
+- The keyword argument `f_wave` of `IndicatorLöhner` is deprecated. Use `eps` instead, which
+  is closer to the notation in the paper by Löhner (1987) ([#3570]).
 
 
 ## Changes when updating to v0.18 from v0.17.x
