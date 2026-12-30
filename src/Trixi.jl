@@ -279,6 +279,7 @@ export initial_condition_constant,
 
 export boundary_condition_do_nothing,
        boundary_condition_periodic,
+       BoundaryConditionCharacteristicUpwind,
        BoundaryConditionDirichlet,
        BoundaryConditionFarField,
        BoundaryConditionNeumann,

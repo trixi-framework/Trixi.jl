@@ -2,18 +2,21 @@
     using ForwardDiff
 end
 
-@testitem "Type stability: Euler characteristic far-field boundary" setup=[
+@testitem "Type stability: Euler characteristic boundary conditions" setup=[
     Setup, TypeStability
 ] tags=[:misc_part1] begin
     for RealT in (Float32, Float64)
         for EulerEquations in (CompressibleEulerEquations1D, CompressibleEulerEquations2D,
-                               CompressibleEulerEquations3D)
+                               CompressibleEulerEquations3D),
+            BoundaryCondition in (BoundaryConditionFarField,
+                                  BoundaryConditionCharacteristicUpwind)
+
             equations = EulerEquations(RealT(1.4))
             normal = SVector(ntuple(i -> RealT(i == 1), Val(ndims(equations))))
             x = zero(normal)
             t = zero(RealT)
             u_inner = initial_condition_constant(x, t, equations)
-            boundary_condition = BoundaryConditionFarField(initial_condition_constant)
+            boundary_condition = BoundaryCondition(initial_condition_constant)
             surface_flux = flux_lax_friedrichs
             @test eltype(@inferred boundary_condition(u_inner, normal, x, t,
                                                       surface_flux, equations)) == RealT
