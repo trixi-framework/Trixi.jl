@@ -183,13 +183,19 @@ end
     IndicatorLöhner (equivalent to IndicatorLoehner)
 
     IndicatorLöhner(equations::AbstractEquations, basis;
-                    f_wave=0.2, variable)
+                    eps=0.2, variable)
     IndicatorLöhner(semi::AbstractSemidiscretization;
-                    f_wave=0.2, variable)
+                    eps=0.2, variable)
 
 AMR indicator adapted from a FEM indicator by Löhner (1987), also used in the
 FLASH code as standard AMR indicator.
 The indicator estimates a weighted second derivative of a specified variable locally.
+
+The parameter `eps` prevents refinement due to small oscillations ("wiggles"/"ripples"):
+It scales a term in the denominator of the indicator that is proportional to the magnitude
+of the `variable`.
+Thus, larger values of `eps` make the indicator less sensitive to
+oscillations that are small compared to the `variable` itself.
 
 When constructed to be used for AMR, pass the `semi`. Pass the `equations`,
 and `basis` if this indicator should be used for shock capturing.
@@ -202,34 +208,34 @@ and `basis` if this indicator should be used for shock capturing.
 - [https://flash.rochester.edu/site/flashcode/user_support/flash4_ug_4p62/node59.html#SECTION05163100000000000000](https://flash.rochester.edu/site/flashcode/user_support/flash4_ug_4p62/node59.html#SECTION05163100000000000000)
 """
 struct IndicatorLöhner{RealT <: Real, Variable, Cache} <: AbstractIndicator
-    f_wave::RealT # TODO: Taal documentation
+    eps::RealT
     variable::Variable
     cache::Cache
 end
 
 # this method is used when the indicator is constructed as for shock-capturing volume integrals
 function IndicatorLöhner(equations::AbstractEquations, basis;
-                         f_wave = 0.2, variable)
+                         eps = 0.2, variable)
     cache = create_cache_indicator(IndicatorLöhner, equations, basis)
-    return IndicatorLöhner{typeof(f_wave), typeof(variable), typeof(cache)}(f_wave,
-                                                                            variable,
-                                                                            cache)
+    return IndicatorLöhner{typeof(eps), typeof(variable), typeof(cache)}(eps,
+                                                                         variable,
+                                                                         cache)
 end
 
 # this method is used when the indicator is constructed as for AMR
 function IndicatorLöhner(semi::AbstractSemidiscretization;
-                         f_wave = 0.2, variable)
+                         eps = 0.2, variable)
     cache = create_cache_indicator(IndicatorLöhner, semi)
-    return IndicatorLöhner{typeof(f_wave), typeof(variable), typeof(cache)}(f_wave,
-                                                                            variable,
-                                                                            cache)
+    return IndicatorLöhner{typeof(eps), typeof(variable), typeof(cache)}(eps,
+                                                                         variable,
+                                                                         cache)
 end
 
 function Base.show(io::IO, indicator::IndicatorLöhner)
     @nospecialize indicator # reduce precompilation time
 
     print(io, "IndicatorLöhner(")
-    print(io, "f_wave=", indicator.f_wave, ", variable=", indicator.variable, ")")
+    print(io, "eps=", indicator.eps, ", variable=", indicator.variable, ")")
     return nothing
 end
 
@@ -241,7 +247,7 @@ function Base.show(io::IO, ::MIME"text/plain", indicator::IndicatorLöhner)
     else
         setup = [
             "indicator variable" => indicator.variable,
-            "f_wave" => indicator.f_wave
+            "eps" => indicator.eps
         ]
         summary_box(io, "IndicatorLöhner", setup)
     end
@@ -257,9 +263,10 @@ const IndicatorLoehner = IndicatorLöhner
 # dirty Löhner estimate, direction by direction, assuming constant nodes
 @inline function local_löhner_estimate(um::Real, u0::Real, up::Real,
                                        löhner::IndicatorLöhner)
+    # see eq. (4) in Löhner (1987)
     num = abs(up - 2 * u0 + um)
     den = abs(up - u0) + abs(u0 - um) +
-          löhner.f_wave * (abs(up) + 2 * abs(u0) + abs(um))
+          löhner.eps * (abs(up) + 2 * abs(u0) + abs(um))
     return num / den
 end
 
