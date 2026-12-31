@@ -63,7 +63,7 @@ function ViscosityIndicatorWithScaling(equations::AbstractEquations, indicator;
 end
 
 # The model variables of a diffusion model are stored as an array
-# `cache.model_vars[v, i, j, element]`, which is only created for diffusion models.
+# `cache.model_vars[v, i, j, element]` (2D), which is only created for diffusion models.
 # Note that these are variables of the diffusion model, which may carry information on
 # the mesh and the discretization, and not necessarily viscosity coefficients.
 # The model variables are initialized with zeros and computed in `rhs_parabolic!`.
@@ -79,11 +79,13 @@ function create_cache_diffusion_model(mesh, equations_parabolic::AbstractDiffusi
                                       solver, cache, uEltype)
     throw(ArgumentError("Diffusion models such as `$(nameof(typeof(equations_parabolic)))` " *
                         "are only implemented for the DGSEM solver on serial " *
-                        "`TreeMesh{2}` and `P4estMesh{2}`."))
+                        "`TreeMesh`es and `P4estMesh`es in 2D and 3D."))
 end
 
 function create_cache_diffusion_model(mesh::Union{TreeMeshSerial{2},
-                                                  P4estMeshSerial{2}},
+                                                  P4estMeshSerial{2},
+                                                  TreeMeshSerial{3},
+                                                  P4estMeshSerial{3}},
                                       equations_parabolic::AbstractDiffusionModel,
                                       dg::DGSEM, cache, uEltype)
     model_vars = create_model_vars(equations_parabolic, nnodes(dg),
@@ -93,7 +95,10 @@ end
 
 function create_model_vars(equations::AbstractDiffusionModel, n_nodes, n_elements,
                            uEltype)
-    return zeros(uEltype, nmodelvars(equations), n_nodes, n_nodes, n_elements)
+    # 2D: [var, i, j, element]
+    # 3D: [var, i, j, k, element]
+    node_sizes = ntuple(_ -> n_nodes, Val(ndims(equations)))
+    return zeros(uEltype, nmodelvars(equations), node_sizes..., n_elements)
 end
 
 # Since the `cache` is a `NamedTuple`, the check is resolved at compile time.
@@ -143,7 +148,12 @@ function calc_model_vars!(cache, u, u_transformed, gradients, t, mesh,
     return nothing
 end
 
-# Length of an element used to scale artificial viscosities
+# Indices of all nodes of an element, independent of the number of dimensions
+@inline function eachnodeindex(mesh, dg)
+    return CartesianIndices(ntuple(_ -> eachnode(dg), Val(ndims(mesh))))
+end
+
+# Length of an element used to scale artificial viscosities and filter widths
 @inline function element_length(element, mesh::TreeMesh, dg, cache)
     # The elements are mapped from the reference element with side length 2
     return 2 / cache.elements.inverse_jacobian[element]
@@ -161,6 +171,19 @@ end
     return sqrt(area)
 end
 
+@inline function element_length(element, mesh::P4estMesh{3}, dg, cache)
+    @unpack weights = dg.basis
+    @unpack inverse_jacobian = cache.elements
+
+    # Cube root of the volume of the element
+    volume = zero(eltype(inverse_jacobian))
+    for k in eachnode(dg), j in eachnode(dg), i in eachnode(dg)
+        volume += weights[i] * weights[j] * weights[k] /
+                  inverse_jacobian[i, j, k, element]
+    end
+    return cbrt(volume)
+end
+
 # The first model variable of a diffusion model (e.g., the artificial viscosity)
 # can be saved by passing `extra_node_variables = (:diffusion_model,)` to the
 # `SaveSolutionCallback`.
@@ -168,6 +191,6 @@ function get_node_variable(::Val{:diffusion_model}, u, mesh, equations, dg, cach
                            equations_parabolic::AbstractDiffusionModel,
                            cache_parabolic)
     model_vars = get_model_vars(cache)
-    return model_vars[1, :, :, :]
+    return copy(selectdim(model_vars, 1, 1))
 end
 end # @muladd

@@ -639,7 +639,9 @@ pretty_form_ascii(quantity) = get_name(quantity)
 function analyze(quantity::typeof(enstrophy), du, u, t,
                  semi::SemidiscretizationHyperbolicParabolic)
     mesh, equations, solver, cache = mesh_equations_solver_cache(semi)
-    equations_parabolic = semi.equations_parabolic
+    # Diffusion models do not change the quantity, which is defined for the equations
+    # they wrap
+    equations_parabolic = base_equations(semi.equations_parabolic)
     cache_parabolic = semi.cache_parabolic
     # We do not apply `enstrophy` directly here because we might later have different `quantity`s
     # that we wish to integrate, which can share this routine.
@@ -732,7 +734,9 @@ function analyze(quantity::AnalysisSurfaceIntegral{Variable},
                  semi::SemidiscretizationHyperbolicParabolic) where {Variable <:
                                                                      VariableParabolic}
     mesh, equations, solver, cache = mesh_equations_solver_cache(semi)
-    equations_parabolic = semi.equations_parabolic
+    # Diffusion models do not change the quantity, which is defined for the equations
+    # they wrap
+    equations_parabolic = base_equations(semi.equations_parabolic)
     cache_parabolic = semi.cache_parabolic
     return analyze(quantity, du, u, t, mesh, equations, equations_parabolic, solver, cache,
                    semi, cache_parabolic)
