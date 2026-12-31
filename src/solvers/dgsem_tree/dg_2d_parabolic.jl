@@ -30,9 +30,15 @@ end
 # boundary conditions will be applied to both grad(u) and div(f(u, grad(u))).
 function rhs_parabolic!(backend::Nothing, du, u, t,
                         mesh::Union{TreeMesh{2}, TreeMesh{3}},
-                        equations_parabolic::AbstractEquationsParabolic,
+                        equations_model::AbstractEquationsParabolic,
                         boundary_conditions_parabolic, source_terms_parabolic,
                         dg::DG, parabolic_scheme, cache, cache_parabolic)
+    # Diffusion models only enter the computation of their model variables and of the
+    # parabolic fluxes. Everything else (e.g., the variable transformation and the
+    # boundary conditions) uses the equations they wrap. For all other parabolic
+    # equations, `equations_parabolic` and `equations_model` are the same.
+    equations_parabolic = base_equations(equations_model)
+
     @unpack parabolic_container = cache_parabolic
     @unpack u_transformed, gradients, flux_parabolic = parabolic_container
 
@@ -49,10 +55,13 @@ function rhs_parabolic!(backend::Nothing, du, u, t,
                        dg, parabolic_scheme, cache)
     end
 
+    # Compute the variables of diffusion models (e.g., artificial viscosities), if any
+    calc_model_vars!(cache, u, u_transformed, gradients, t, mesh, equations_model, dg)
+
     # Compute and store the parabolic fluxes
     @trixi_timeit timer() "calculate parabolic fluxes" begin
         calc_parabolic_fluxes!(flux_parabolic, gradients, u_transformed, mesh,
-                               equations_parabolic, dg, cache)
+                               equations_model, dg, cache)
     end
 
     # The remainder of this function is essentially a regular RHS evaluation for parabolic
@@ -565,6 +574,8 @@ function calc_parabolic_fluxes!(flux_parabolic,
                                 dg::DG, cache)
     gradients_x, gradients_y = gradients
     flux_parabolic_x, flux_parabolic_y = flux_parabolic # output arrays
+    # Variables of diffusion models, `nothing` for all other parabolic equations
+    model_vars = get_model_vars(cache)
 
     # Explicit bounds check, which allows us to assume inbounds access below
     @boundscheck begin
@@ -586,12 +597,17 @@ function calc_parabolic_fluxes!(flux_parabolic,
                 gradients_2_node = get_node_vars(gradients_y, equations_parabolic, dg,
                                                  i, j, element)
 
+                model_vars_node = get_model_node_vars(model_vars, equations_parabolic,
+                                                      dg, i, j, element)
+
                 # Calculate parabolic flux and store each component for later use
                 flux_parabolic_node_x = flux(u_node,
                                              (gradients_1_node, gradients_2_node),
+                                             model_vars_node...,
                                              1, equations_parabolic)
                 flux_parabolic_node_y = flux(u_node,
                                              (gradients_1_node, gradients_2_node),
+                                             model_vars_node...,
                                              2, equations_parabolic)
                 set_node_vars!(flux_parabolic_x, flux_parabolic_node_x,
                                equations_parabolic, dg,

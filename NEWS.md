@@ -14,6 +14,12 @@ for human readability.
   `boundary_condition_periodic` can be used in a `NamedTuple` of boundary conditions for
   boundaries that are connected periodically by the mesh (e.g., with
   `periodicity = (true, false)`); it throws an error if the mesh is not periodic there.
+- Added experimental diffusion models, which wrap parabolic equations and modify their
+  diffusion coefficients depending on the mesh and the discretization.
+  `DiffusionModelLaplacian` and `DiffusionModelNavierStokes` add an artificial viscosity
+  for shock capturing, computed by `ViscosityIndicatorWithScaling` (optionally combined with the
+  Ducros sensor `scaling_ducros`), for `DGSEM` on serial `TreeMesh{2}` and
+  `P4estMesh{2}` without AMR ([#3555]).
 - Added `BoundaryConditionFarField` for ideal-gas compressible Euler equations.
   It reconstructs the far-field state from characteristic Riemann invariants ([#3525]).
 - Auxiliary variables are now also supported for `DGSEM` on (also statically refined)

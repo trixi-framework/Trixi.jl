@@ -1474,6 +1474,132 @@ end
     end
 end
 
+@testitem "Unit: diffusion models" setup=[Setup, UnitTests] tags=[:misc_part1] begin
+    using Trixi: Trixi, base_equations, diffusivities, nmodelvars
+    using ForwardDiff: ForwardDiff
+
+    equations = CompressibleEulerEquations2D(1.4)
+    equations_laplace = LaplaceDiffusionEntropyVariables2D(0.01, equations)
+    equations_navier_stokes = CompressibleNavierStokesDiffusion2D(equations;
+                                                                  mu = 0.01,
+                                                                  Prandtl = 0.72)
+    basis = LobattoLegendreBasis(3)
+    indicator = IndicatorHennemannGassner(equations, basis, alpha_max = 1.0,
+                                          alpha_min = 0.001, alpha_smooth = false,
+                                          variable = density_pressure)
+    viscosity = ViscosityIndicatorWithScaling(equations, indicator, viscosity_scaling = 0.5)
+    viscosity_ducros = ViscosityIndicatorWithScaling(equations, indicator,
+                                                     viscosity_scaling = 0.5,
+                                                     scaling_function = scaling_ducros)
+
+    u = prim2cons(SVector(1.0, 0.1, -0.2, 2.0), equations)
+    gradients = (SVector(0.1, -0.2, 0.3, 0.4), SVector(-0.3, 0.2, 0.1, -0.1))
+
+    @testset "DiffusionModelLaplacian" begin
+        model = @inferred DiffusionModelLaplacian(equations_laplace,
+                                                  viscosity_ducros)
+        @test base_equations(model) === equations_laplace
+        @test base_equations(equations_laplace) === equations_laplace
+        @test nmodelvars(model) == 1
+        @test nvariables(model) == 4
+        @test ndims(model) == 2
+        @test Trixi.nauxvariables(model) == 0
+        @test Trixi.varnames(cons2cons, model) == Trixi.varnames(cons2cons, equations)
+        @test Trixi.gradient_variable_transformation(model) === cons2entropy
+        @test Trixi.have_constant_diffusivity(model) == Trixi.False()
+        @test max_diffusivity(u, model) == 0.01
+
+        # The model variable is added to the diffusivity
+        w = cons2entropy(u, equations)
+        model_vars = SVector(0.23)
+        for orientation in 1:2
+            @test @inferred(flux(w, gradients, model_vars, orientation, model)) ≈
+                  flux(w, gradients, orientation, 0.24, equations_laplace)
+        end
+
+        # The flux without model variables is not available
+        @test_throws ArgumentError flux(w, gradients, 1, model)
+        # Only Laplacian diffusion terms can be wrapped, i.e., no other diffusion model
+        @test_throws MethodError DiffusionModelLaplacian(equations_navier_stokes,
+                                                         viscosity)
+        @test_throws MethodError DiffusionModelLaplacian(model, viscosity)
+    end
+
+    @testset "DiffusionModelNavierStokes" begin
+        model = @inferred DiffusionModelNavierStokes(equations_navier_stokes,
+                                                     viscosity; Prandtl = 0.9)
+        @test base_equations(model) === equations_navier_stokes
+        @test Trixi.have_constant_diffusivity(model) == Trixi.False()
+        @test max_diffusivity(u, model) ≈ max_diffusivity(u, equations_navier_stokes)
+        @test DiffusionModelNavierStokes(equations_navier_stokes, viscosity).Prandtl ==
+              0.72
+
+        # The heat capacity at constant pressure is `gamma / (gamma - 1)` for `R = 1`
+        u_transformed = Trixi.cons2prim_temperature(u, equations_navier_stokes)
+        mu, kappa = diffusivities(u_transformed, equations_navier_stokes)
+        model_vars = SVector(0.2)
+        for orientation in 1:2
+            @test @inferred(flux(u_transformed, gradients, model_vars, orientation,
+                                 model)) ≈
+                  flux(u_transformed, gradients, orientation,
+                       SVector(mu + 0.2, kappa + 0.2 * 3.5 / 0.9),
+                       equations_navier_stokes)
+        end
+
+        @test_throws MethodError DiffusionModelNavierStokes(equations_laplace,
+                                                            viscosity)
+        @test_throws MethodError DiffusionModelNavierStokes(model, viscosity)
+    end
+
+    @testset "velocity derivatives" begin
+        # Derivatives of the gradient variables corresponding to the same derivative
+        # of the conservative variables
+        du = SVector(0.1, -0.2, 0.3, 0.4)
+        dv_reference = (ForwardDiff.jacobian(u -> cons2prim(u, equations), u) * du)[2:3]
+        for equations_parabolic in (LaplaceDiffusion2D(0.01, equations),
+                                    equations_laplace, equations_navier_stokes,
+                                    CompressibleNavierStokesDiffusion2D(equations;
+                                                                        mu = 0.01,
+                                                                        Prandtl = 0.72,
+                                                                        gradient_variables = GradientVariablesEntropy()))
+            transformation = Trixi.gradient_variable_transformation(equations_parabolic)
+            u_transformed = transformation(u, equations_parabolic)
+            du_transformed = ForwardDiff.jacobian(u -> transformation(u,
+                                                                      equations_parabolic),
+                                                  u) * du
+            @test @inferred(Trixi.convert_derivative_to_velocity(u_transformed,
+                                                                 du_transformed,
+                                                                 equations_parabolic)) ≈
+                  dv_reference
+        end
+    end
+
+    @testset "scaling_ducros" begin
+        # Gradient variables are the conservative variables
+        equations_parabolic = LaplaceDiffusion2D(0.01, equations)
+        u_rest = prim2cons(SVector(1.0, 0.0, 0.0, 2.0), equations)
+        # Uniform compression `v = -x`, simple shear `v1 = y`, and constant velocity
+        compression = (SVector(0.0, -1.0, 0.0, 0.0), SVector(0.0, 0.0, -1.0, 0.0))
+        shear = (SVector(0.0, 0.0, 0.0, 0.0), SVector(0.0, 1.0, 0.0, 0.0))
+        constant = (SVector(0.0, 0.0, 0.0, 0.0), SVector(0.0, 0.0, 0.0, 0.0))
+        @test @inferred(scaling_ducros(u_rest, compression, equations_parabolic)) ≈ 1
+        @test scaling_ducros(u_rest, shear, equations_parabolic) == 0
+        @test scaling_ducros(u_rest, constant, equations_parabolic) == 0
+        @test viscosity.scaling_function(u_rest, shear, equations_parabolic) == 1
+        @test viscosity_ducros.scaling_function === scaling_ducros
+    end
+
+    @testset "unsupported discretizations" begin
+        model = DiffusionModelLaplacian(equations_laplace, viscosity)
+        mesh = TreeMesh((-1.0,), (1.0,), initial_refinement_level = 2,
+                        periodicity = true)
+        solver = DGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs)
+        @test_throws ArgumentError Trixi.create_cache_diffusion_model(mesh, model,
+                                                                      solver,
+                                                                      nothing, Float64)
+    end
+end
+
 # It is for many equations possible to compute ρ ⋅ p more efficiently
 # than computing the pressure (and density if needed) separately and then multiplying.
 # This is due to the computation of the kinetic energy term, which usually involves
