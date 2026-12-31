@@ -1,6 +1,3 @@
-# !!! warning "Experimental implementation (upwind SBP)"
-#     This is an experimental feature and may change in future releases.
-
 using OrdinaryDiffEqSSPRK
 using Trixi
 
@@ -80,5 +77,6 @@ callbacks = CallbackSet(summary_callback,
 # run the simulation
 
 # set small tolerances for the free-stream preservation test
-sol = solve(ode, SSPRK43(), abstol = 1.0e-12, reltol = 1.0e-12;
+sol = solve(ode, SSPRK43(thread = Trixi.Threaded());
+            abstol = 1.0e-12, reltol = 1.0e-12,
             ode_default_options()..., callback = callbacks)

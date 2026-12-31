@@ -177,7 +177,44 @@ function digest_boundary_conditions(boundary_conditions::NamedTuple{Keys, ValueT
                                     mesh::DGMultiMesh, dg::DGMulti,
                                     cache) where {Keys, ValueTypes <: NTuple{N, Any}
                                                   } where {N}
+    for (boundary_key, boundary_condition) in pairs(boundary_conditions)
+        check_periodic_boundary(boundary_condition, boundary_key, mesh)
+    end
     return boundary_conditions
+end
+
+# Allow passing a single boundary condition, which is then applied to all boundaries
+# tagged in the mesh (e.g., `:entire_boundary` if no `is_on_boundary` was specified
+# when constructing the `DGMultiMesh`).
+function digest_boundary_conditions(boundary_conditions,
+                                    mesh::DGMultiMesh, dg::DGMulti, cache)
+    boundary_keys = Tuple(keys(mesh.boundary_faces))
+    return NamedTuple{boundary_keys}(map(_ -> boundary_conditions, boundary_keys))
+end
+
+# Resolve ambiguity with the general fallback for periodic boundary conditions
+function digest_boundary_conditions(boundary_conditions::BoundaryConditionPeriodic,
+                                    mesh::DGMultiMesh, dg::DGMulti, cache)
+    return boundary_conditions
+end
+
+# A `BoundaryConditionPeriodic` in a `NamedTuple` of boundary conditions does nothing
+# (see `calc_single_boundary_flux!`). This is only correct if the faces with this tag
+# are connected periodically by the mesh, i.e., if they are not boundary faces of the
+# `DGMultiMesh`. Otherwise, the interface flux would be computed with the solution of the
+# element itself as exterior value, which silently results in an outflow condition.
+check_periodic_boundary(boundary_condition, boundary_key, mesh::DGMultiMesh) = nothing
+
+function check_periodic_boundary(::BoundaryConditionPeriodic, boundary_key,
+                                 mesh::DGMultiMesh)
+    if haskey(mesh.boundary_faces, boundary_key) &&
+       !isempty(mesh.boundary_faces[boundary_key])
+        throw(ArgumentError("`boundary_condition_periodic` was specified for the " *
+                            "boundary `$boundary_key`, but the `DGMultiMesh` is not " *
+                            "periodic there. Use the keyword argument `periodicity` " *
+                            "when constructing the mesh."))
+    end
+    return nothing
 end
 
 # Allocate nested array type for DGMulti solution storage.
@@ -210,9 +247,9 @@ end
 end
 
 # Allocates arrays shared across most DGMulti cache types.
-function initialize_dgmulti_solution_container(mesh::DGMultiMesh, equations,
-                                               dg::DGMulti,
-                                               uEltype)
+function init_dgmulti_solution_container(mesh::DGMultiMesh, equations,
+                                         dg::DGMulti,
+                                         uEltype)
     rd = dg.basis
     md = mesh.md
     nvars = nvariables(equations)
@@ -226,8 +263,8 @@ function initialize_dgmulti_solution_container(mesh::DGMultiMesh, equations,
 end
 
 # Constructs cache variables for both affine and non-affine (curved) DGMultiMeshes
-function create_cache(mesh::DGMultiMesh{NDIMS}, equations, dg::DGMultiWeakForm, RealT,
-                      uEltype) where {NDIMS}
+function create_cache_hyperbolic(mesh::DGMultiMesh{NDIMS}, equations,
+                                 dg::DGMultiWeakForm, RealT, uEltype) where {NDIMS}
     rd = dg.basis
     md = mesh.md
 
@@ -258,8 +295,8 @@ function create_cache(mesh::DGMultiMesh{NDIMS}, equations, dg::DGMultiWeakForm, 
     rotated_flux_threaded = [allocate_nested_array(uEltype, nvars, (rd.Nq,), dg)
                              for _ in 1:Threads.maxthreadid()]
 
-    solution_container = initialize_dgmulti_solution_container(mesh, equations, dg,
-                                                               uEltype)
+    solution_container = init_dgmulti_solution_container(mesh, equations, dg,
+                                                         uEltype)
 
     return (; md, weak_differentiation_matrices, lift_scalings, invJ, dxidxhatj,
             solution_container, flux_threaded, rotated_flux_threaded)
@@ -299,15 +336,14 @@ end
 function max_dt(u, t, mesh::DGMultiMesh,
                 constant_diffusivity::False, equations,
                 equations_parabolic::AbstractEquationsParabolic,
-                dg::DGMulti{NDIMS},
-                cache) where {NDIMS}
+                dg::DGMulti, cache)
     @unpack md = mesh
     rd = dg.basis
 
     dt_min = floatmax(typeof(t))
-    for e in eachelement(mesh, dg, cache)
+    @batch reduction=(min, dt_min) for e in eachelement(mesh, dg, cache)
         h_e = StartUpDG.estimate_h(e, rd, md)
-        max_speeds = ntuple(_ -> nextfloat(zero(t)), NDIMS)
+        max_speeds = ntuple(Returns(nextfloat(zero(t))), Val(ndims(mesh)))
         for i in Base.OneTo(rd.Np) # loop over nodes
             lambda_i = max_abs_speeds(u[i, e], equations)
 
@@ -328,22 +364,21 @@ end
 function max_dt(u, t, mesh::DGMultiMesh,
                 constant_diffusivity::True, equations,
                 equations_parabolic::AbstractEquationsParabolic,
-                dg::DGMulti{NDIMS},
-                cache) where {NDIMS}
+                dg::DGMulti, cache)
     @unpack md = mesh
     rd = dg.basis
 
-    # Compute max_speeds only once, since it's constant for all nodes/elements
-    max_speeds = max_abs_speeds(equations)
+    # Compute max_speeds_hyperbolic only once, since it's constant for all nodes/elements
+    max_speeds_hyperbolic = max_abs_speeds(equations)
 
     # estimate diffusive "wavespeed" as diffusivity / h
     # this corresponds to a CFL of h^2 * diffusivity
     diffusivity = max_diffusivity(equations_parabolic)
 
     dt_min = floatmax(typeof(t))
-    for e in eachelement(mesh, dg, cache)
+    @batch reduction=(min, dt_min) for e in eachelement(mesh, dg, cache)
         h_e = StartUpDG.estimate_h(e, rd, md)
-        max_speeds = max.(max_speeds, diffusivity / h_e)
+        max_speeds = max.(max_speeds_hyperbolic, diffusivity / h_e)
         dt_min = min(dt_min, h_e / sum(max_speeds))
     end
     # This mimics `max_dt` for `TreeMesh`, except that `nnodes(dg)` is replaced by
@@ -355,15 +390,14 @@ end
 
 # for the stepsize callback
 function max_dt(u, t, mesh::DGMultiMesh,
-                constant_speed::False, equations, dg::DGMulti{NDIMS},
-                cache) where {NDIMS}
+                constant_speed::False, equations, dg::DGMulti, cache)
     @unpack md = mesh
     rd = dg.basis
 
     dt_min = floatmax(typeof(t))
-    for e in eachelement(mesh, dg, cache)
+    @batch reduction=(min, dt_min) for e in eachelement(mesh, dg, cache)
         h_e = StartUpDG.estimate_h(e, rd, md)
-        max_speeds = ntuple(_ -> nextfloat(zero(t)), NDIMS)
+        max_speeds = ntuple(Returns(nextfloat(zero(t))), Val(ndims(mesh)))
         for i in Base.OneTo(rd.Np) # loop over nodes
             lambda_i = max_abs_speeds(u[i, e], equations)
             max_speeds = max.(max_speeds, lambda_i)
@@ -378,8 +412,7 @@ function max_dt(u, t, mesh::DGMultiMesh,
 end
 
 function max_dt(u, t, mesh::DGMultiMesh,
-                constant_speed::True, equations, dg::DGMulti{NDIMS},
-                cache) where {NDIMS}
+                constant_speed::True, equations, dg::DGMulti, cache)
     @unpack md = mesh
     rd = dg.basis
 
@@ -387,7 +420,7 @@ function max_dt(u, t, mesh::DGMultiMesh,
     max_speeds = max_abs_speeds(equations)
 
     dt_min = floatmax(typeof(t))
-    for e in eachelement(mesh, dg, cache)
+    @batch reduction=(min, dt_min) for e in eachelement(mesh, dg, cache)
         h_e = StartUpDG.estimate_h(e, rd, md)
         dt_min = min(dt_min, h_e / sum(max_speeds))
     end
@@ -619,6 +652,20 @@ function calc_boundary_flux!(cache, t, boundary_conditions, mesh,
     return nothing
 end
 
+# do nothing for periodic boundary conditions in a `NamedTuple` of boundary conditions,
+# e.g., for boundaries connected periodically by the mesh (see `check_periodic_boundary`)
+function calc_single_boundary_flux!(cache, t, ::BoundaryConditionPeriodic, boundary_key,
+                                    mesh, have_nonconservative_terms::False, equations,
+                                    dg::DGMulti)
+    return nothing
+end
+
+function calc_single_boundary_flux!(cache, t, ::BoundaryConditionPeriodic, boundary_key,
+                                    mesh, have_nonconservative_terms::True, equations,
+                                    dg::DGMulti)
+    return nothing
+end
+
 function calc_single_boundary_flux!(cache, t, boundary_condition, boundary_key, mesh,
                                     have_nonconservative_terms::False, equations,
                                     dg::DGMulti{NDIMS}) where {NDIMS}
@@ -731,7 +778,7 @@ end
 # inverts Jacobian using weight-adjusted DG, and scales by -1.0.
 # - Chan, Jesse, Russell J. Hewett, and Timothy Warburton.
 #   "Weight-adjusted discontinuous Galerkin methods: curvilinear meshes."
-#   https://doi.org/10.1137/16M1089198
+#   https://arxiv.org/abs/1608.03836 (DOI: https://doi.org/10.1137/16M1089198)
 function invert_jacobian!(du, mesh::DGMultiMesh{NDIMS, <:NonAffine}, equations,
                           dg::DGMulti, cache; scaling = -1) where {NDIMS}
     # Vq = interpolation matrix to quadrature points, Pq = quadrature-based L2 projection matrix

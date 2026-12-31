@@ -67,9 +67,6 @@ function rhs_parabolic!(backend::Nothing, du, u, t,
     # do not need to recreate the existing data structure only with a different name, and c) we do not
     # need to interpolate solutions *and* gradients to the surfaces.
 
-    # Reset du
-    @trixi_timeit timer() "reset ∂u/∂t" set_zero!(du, dg, cache)
-
     # Calculate volume integral.
     # This calls the specialized version for the parabolic fluxes from
     # `dg_2d_parabolic.jl` or `dg_3d_parabolic.jl`.
@@ -103,7 +100,7 @@ function rhs_parabolic!(backend::Nothing, du, u, t,
     # Calculate boundary fluxes.
     # This calls the specialized version for parabolic equations.
     @trixi_timeit timer() "boundary flux" begin
-        calc_boundary_flux_divergence!(cache, t,
+        calc_boundary_flux_divergence!(cache, u_transformed, t,
                                        boundary_conditions_parabolic, mesh,
                                        equations_parabolic,
                                        dg.surface_integral, dg)
@@ -154,13 +151,22 @@ function transform_variables!(u_transformed, u, mesh::Union{TreeMesh{2}, P4estMe
                               dg::DG, cache)
     transformation = gradient_variable_transformation(equations_parabolic)
 
+    # Explicit bounds check, which allows us to assume inbounds access below
+    @boundscheck begin
+        check_axes(u, mesh, equations_parabolic, dg, cache)
+        check_axes(u_transformed, mesh, equations_parabolic, dg, cache)
+    end
+
     @threaded for element in eachelement(dg, cache)
-        # Calculate volume terms in one element
-        for j in eachnode(dg), i in eachnode(dg)
-            u_node = get_node_vars(u, equations_parabolic, dg, i, j, element)
-            u_transformed_node = transformation(u_node, equations_parabolic)
-            set_node_vars!(u_transformed, u_transformed_node, equations_parabolic, dg,
-                           i, j, element)
+        @inbounds begin
+            # Calculate volume terms in one element
+            for j in eachnode(dg), i in eachnode(dg)
+                u_node = get_node_vars(u, equations_parabolic, dg, i, j, element)
+                u_transformed_node = transformation(u_node, equations_parabolic)
+                set_node_vars!(u_transformed, u_transformed_node,
+                               equations_parabolic, dg,
+                               i, j, element)
+            end
         end
     end
 
@@ -176,22 +182,35 @@ function calc_volume_integral!(du, flux_parabolic, mesh::TreeMesh{2},
     @unpack derivative_hat = dg.basis
     flux_parabolic_x, flux_parabolic_y = flux_parabolic
 
+    # Explicit bounds check, which allows us to assume inbounds access below
+    @boundscheck begin
+        check_axes(du, mesh, equations_parabolic, dg, cache)
+        check_axes(flux_parabolic_x, mesh, equations_parabolic, dg, cache)
+        check_axes(flux_parabolic_y, mesh, equations_parabolic, dg, cache)
+    end
+
     @threaded for element in eachelement(dg, cache)
-        # Calculate volume terms in one element
-        for j in eachnode(dg), i in eachnode(dg)
-            flux_1_node = get_node_vars(flux_parabolic_x, equations_parabolic, dg,
-                                        i, j, element)
-            flux_2_node = get_node_vars(flux_parabolic_y, equations_parabolic, dg,
-                                        i, j, element)
+        @inbounds begin
+            set_zero_element!(du, element)
 
-            for ii in eachnode(dg)
-                multiply_add_to_node_vars!(du, derivative_hat[ii, i], flux_1_node,
-                                           equations_parabolic, dg, ii, j, element)
-            end
+            # Calculate volume terms in one element
+            for j in eachnode(dg), i in eachnode(dg)
+                flux_1_node = get_node_vars(flux_parabolic_x, equations_parabolic, dg,
+                                            i, j, element)
+                flux_2_node = get_node_vars(flux_parabolic_y, equations_parabolic, dg,
+                                            i, j, element)
 
-            for jj in eachnode(dg)
-                multiply_add_to_node_vars!(du, derivative_hat[jj, j], flux_2_node,
-                                           equations_parabolic, dg, i, jj, element)
+                for ii in eachnode(dg)
+                    multiply_add_to_node_vars!(du, derivative_hat[ii, i], flux_1_node,
+                                               equations_parabolic, dg,
+                                               ii, j, element)
+                end
+
+                for jj in eachnode(dg)
+                    multiply_add_to_node_vars!(du, derivative_hat[jj, j], flux_2_node,
+                                               equations_parabolic, dg,
+                                               i, jj, element)
+                end
             end
         end
     end
@@ -215,25 +234,36 @@ function prolong2interfaces!(cache, flux_parabolic::Tuple,
 
     flux_parabolic_x, flux_parabolic_y = flux_parabolic
 
-    @threaded for interface in eachinterface(dg, cache)
-        left_element = neighbor_ids[1, interface]
-        right_element = neighbor_ids[2, interface]
+    # Explicit bounds check, which allows us to assume inbounds access below
+    @boundscheck begin
+        check_axes(flux_parabolic_x, mesh, equations_parabolic, dg, cache)
+        check_axes(flux_parabolic_y, mesh, equations_parabolic, dg, cache)
+        check_axes(interfaces, equations_parabolic, dg, cache)
+    end
 
-        if orientations[interface] == 1
-            # interface in x-direction
-            for j in eachnode(dg), v in eachvariable(equations_parabolic)
-                interfaces_u[1, v, j, interface] = flux_parabolic_x[v, nnodes(dg), j,
-                                                                    left_element]
-                interfaces_u[2, v, j, interface] = flux_parabolic_x[v, 1, j,
-                                                                    right_element]
-            end
-        else # if orientations[interface] == 2
-            # interface in y-direction
-            for i in eachnode(dg), v in eachvariable(equations_parabolic)
-                interfaces_u[1, v, i, interface] = flux_parabolic_y[v, i, nnodes(dg),
-                                                                    left_element]
-                interfaces_u[2, v, i, interface] = flux_parabolic_y[v, i, 1,
-                                                                    right_element]
+    @threaded for interface in eachinterface(dg, cache)
+        @inbounds begin
+            left_element = neighbor_ids[1, interface]
+            right_element = neighbor_ids[2, interface]
+
+            if orientations[interface] == 1
+                # interface in x-direction
+                for j in eachnode(dg), v in eachvariable(equations_parabolic)
+                    interfaces_u[1, v, j, interface] = flux_parabolic_x[v, nnodes(dg),
+                                                                        j,
+                                                                        left_element]
+                    interfaces_u[2, v, j, interface] = flux_parabolic_x[v, 1, j,
+                                                                        right_element]
+                end
+            else # if orientations[interface] == 2
+                # interface in y-direction
+                for i in eachnode(dg), v in eachvariable(equations_parabolic)
+                    interfaces_u[1, v, i, interface] = flux_parabolic_y[v, i,
+                                                                        nnodes(dg),
+                                                                        left_element]
+                    interfaces_u[2, v, i, interface] = flux_parabolic_y[v, i, 1,
+                                                                        right_element]
+                end
             end
         end
     end
@@ -258,52 +288,62 @@ function prolong2interfaces!(cache, flux_parabolic::Tuple,
 
     flux_parabolic_x, flux_parabolic_y = flux_parabolic
 
-    @threaded for interface in eachinterface(dg, cache)
-        left_element = neighbor_ids[1, interface]
-        right_element = neighbor_ids[2, interface]
+    # Explicit bounds check, which allows us to assume inbounds access below
+    @boundscheck begin
+        check_axes(flux_parabolic_x, mesh, equations_parabolic, dg, cache)
+        check_axes(flux_parabolic_y, mesh, equations_parabolic, dg, cache)
+        check_axes(interfaces, equations_parabolic, dg, cache)
+        check_axes(boundary_interpolation, (eachnode(dg), Base.OneTo(2)))
+    end
 
-        if orientations[interface] == 1
-            # interface in x-direction
-            for j in eachnode(dg)
-                for v in eachvariable(equations_parabolic)
-                    # Interpolate to the interfaces using a local variable for
-                    # the accumulation of values (to reduce global memory operations).
-                    interface_u_1 = zero(eltype(interfaces_u))
-                    interface_u_2 = zero(eltype(interfaces_u))
-                    for ii in eachnode(dg)
-                        # Not += to allow `@muladd` to turn these into FMAs
-                        # (see comment at the top of the file)
-                        # Need `boundary_interpolation` at right (+1) node for left element
-                        interface_u_1 = (interface_u_1 +
-                                         flux_parabolic_x[v, ii, j, left_element] *
-                                         boundary_interpolation[ii, 2])
-                        # Need `boundary_interpolation` at left (-1) node for right element
-                        interface_u_2 = (interface_u_2 +
-                                         flux_parabolic_x[v, ii, j, right_element] *
-                                         boundary_interpolation[ii, 1])
+    @threaded for interface in eachinterface(dg, cache)
+        @inbounds begin
+            left_element = neighbor_ids[1, interface]
+            right_element = neighbor_ids[2, interface]
+
+            if orientations[interface] == 1
+                # interface in x-direction
+                for j in eachnode(dg)
+                    for v in eachvariable(equations_parabolic)
+                        # Interpolate to the interfaces using a local variable for
+                        # the accumulation of values (to reduce global memory operations).
+                        interface_u_1 = zero(eltype(interfaces_u))
+                        interface_u_2 = zero(eltype(interfaces_u))
+                        for ii in eachnode(dg)
+                            # Not += to allow `@muladd` to turn these into FMAs
+                            # (see comment at the top of the file)
+                            # Need `boundary_interpolation` at right (+1) node for left element
+                            interface_u_1 = (interface_u_1 +
+                                             flux_parabolic_x[v, ii, j, left_element] *
+                                             boundary_interpolation[ii, 2])
+                            # Need `boundary_interpolation` at left (-1) node for right element
+                            interface_u_2 = (interface_u_2 +
+                                             flux_parabolic_x[v, ii, j, right_element] *
+                                             boundary_interpolation[ii, 1])
+                        end
+                        interfaces_u[1, v, j, interface] = interface_u_1
+                        interfaces_u[2, v, j, interface] = interface_u_2
                     end
-                    interfaces_u[1, v, j, interface] = interface_u_1
-                    interfaces_u[2, v, j, interface] = interface_u_2
                 end
-            end
-        else # if orientations[interface] == 2
-            # interface in y-direction
-            for i in eachnode(dg)
-                for v in eachvariable(equations_parabolic)
-                    interface_u_1 = zero(eltype(interfaces_u))
-                    interface_u_2 = zero(eltype(interfaces_u))
-                    for jj in eachnode(dg)
-                        # Need `boundary_interpolation` at right (+1) node for left element
-                        interface_u_1 = (interface_u_1 +
-                                         flux_parabolic_y[v, i, jj, left_element] *
-                                         boundary_interpolation[jj, 2])
-                        # Need `boundary_interpolation` at left (-1) node for right element
-                        interface_u_2 = (interface_u_2 +
-                                         flux_parabolic_y[v, i, jj, right_element] *
-                                         boundary_interpolation[jj, 1])
+            else # if orientations[interface] == 2
+                # interface in y-direction
+                for i in eachnode(dg)
+                    for v in eachvariable(equations_parabolic)
+                        interface_u_1 = zero(eltype(interfaces_u))
+                        interface_u_2 = zero(eltype(interfaces_u))
+                        for jj in eachnode(dg)
+                            # Need `boundary_interpolation` at right (+1) node for left element
+                            interface_u_1 = (interface_u_1 +
+                                             flux_parabolic_y[v, i, jj, left_element] *
+                                             boundary_interpolation[jj, 2])
+                            # Need `boundary_interpolation` at left (-1) node for right element
+                            interface_u_2 = (interface_u_2 +
+                                             flux_parabolic_y[v, i, jj, right_element] *
+                                             boundary_interpolation[jj, 1])
+                        end
+                        interfaces_u[1, v, i, interface] = interface_u_1
+                        interfaces_u[2, v, i, interface] = interface_u_2
                     end
-                    interfaces_u[1, v, i, interface] = interface_u_1
-                    interfaces_u[2, v, i, interface] = interface_u_2
                 end
             end
         end
@@ -318,30 +358,39 @@ function calc_interface_flux!(surface_flux_values, mesh::TreeMesh{2},
                               cache)
     @unpack neighbor_ids, orientations = cache.interfaces
 
+    # Explicit bounds check, which allows us to assume inbounds access below
+    @boundscheck begin
+        check_axes(cache.interfaces, equations_parabolic, dg, cache)
+        check_axes_surface_flux_values(surface_flux_values, mesh,
+                                       equations_parabolic, dg, cache)
+    end
+
     @threaded for interface in eachinterface(dg, cache)
-        # Get neighboring elements
-        left_id = neighbor_ids[1, interface]
-        right_id = neighbor_ids[2, interface]
+        @inbounds begin
+            # Get neighboring elements
+            left_id = neighbor_ids[1, interface]
+            right_id = neighbor_ids[2, interface]
 
-        # Determine interface direction with respect to elements:
-        # orientation = 1: left -> 2, right -> 1
-        # orientation = 2: left -> 4, right -> 3
-        left_direction = 2 * orientations[interface]
-        right_direction = 2 * orientations[interface] - 1
+            # Determine interface direction with respect to elements:
+            # orientation = 1: left -> 2, right -> 1
+            # orientation = 2: left -> 4, right -> 3
+            left_direction = 2 * orientations[interface]
+            right_direction = 2 * orientations[interface] - 1
 
-        for i in eachnode(dg)
-            # Get precomputed fluxes at interfaces
-            flux_ll, flux_rr = get_surface_node_vars(cache.interfaces.u,
-                                                     equations_parabolic,
-                                                     dg, i, interface)
+            for i in eachnode(dg)
+                # Get precomputed fluxes at interfaces
+                flux_ll, flux_rr = get_surface_node_vars(cache.interfaces.u,
+                                                         equations_parabolic,
+                                                         dg, i, interface)
 
-            flux = flux_parabolic(flux_ll, flux_rr, Divergence(),
-                                  equations_parabolic, parabolic_scheme)
+                flux = flux_parabolic(flux_ll, flux_rr, Divergence(),
+                                      equations_parabolic, parabolic_scheme)
 
-            # Copy flux to left and right element storage
-            for v in eachvariable(equations_parabolic)
-                surface_flux_values[v, i, left_direction, left_id] = flux[v]
-                surface_flux_values[v, i, right_direction, right_id] = flux[v]
+                # Copy flux to left and right element storage
+                for v in eachvariable(equations_parabolic)
+                    surface_flux_values[v, i, left_direction, left_id] = flux[v]
+                    surface_flux_values[v, i, right_direction, right_id] = flux[v]
+                end
             end
         end
     end
@@ -364,36 +413,48 @@ function prolong2boundaries!(cache, flux_parabolic::Tuple,
     boundaries_u = boundaries.u
     flux_parabolic_x, flux_parabolic_y = flux_parabolic
 
-    @threaded for boundary in eachboundary(dg, cache)
-        element = neighbor_ids[boundary]
+    # Explicit bounds check, which allows us to assume inbounds access below
+    @boundscheck begin
+        check_axes(flux_parabolic_x, mesh, equations_parabolic, dg, cache)
+        check_axes(flux_parabolic_y, mesh, equations_parabolic, dg, cache)
+        check_axes(boundaries, equations_parabolic, dg, cache)
+    end
 
-        if orientations[boundary] == 1
-            # boundary in x-direction
-            if neighbor_sides[boundary] == 1
-                # element in -x direction of boundary
-                for l in eachnode(dg), v in eachvariable(equations_parabolic)
-                    boundaries_u[1, v, l, boundary] = flux_parabolic_x[v, nnodes(dg), l,
-                                                                       element]
+    @threaded for boundary in eachboundary(dg, cache)
+        @inbounds begin
+            element = neighbor_ids[boundary]
+
+            if orientations[boundary] == 1
+                # boundary in x-direction
+                if neighbor_sides[boundary] == 1
+                    # element in -x direction of boundary
+                    for l in eachnode(dg), v in eachvariable(equations_parabolic)
+                        boundaries_u[1, v, l, boundary] = flux_parabolic_x[v,
+                                                                           nnodes(dg),
+                                                                           l, element]
+                    end
+                else # Element in +x direction of boundary
+                    for l in eachnode(dg), v in eachvariable(equations_parabolic)
+                        boundaries_u[2, v, l, boundary] = flux_parabolic_x[v, 1,
+                                                                           l, element]
+                    end
                 end
-            else # Element in +x direction of boundary
-                for l in eachnode(dg), v in eachvariable(equations_parabolic)
-                    boundaries_u[2, v, l, boundary] = flux_parabolic_x[v, 1, l,
-                                                                       element]
-                end
-            end
-        else # if orientations[boundary] == 2
-            # boundary in y-direction
-            if neighbor_sides[boundary] == 1
-                # element in -y direction of boundary
-                for l in eachnode(dg), v in eachvariable(equations_parabolic)
-                    boundaries_u[1, v, l, boundary] = flux_parabolic_y[v, l, nnodes(dg),
-                                                                       element]
-                end
-            else
-                # element in +y direction of boundary
-                for l in eachnode(dg), v in eachvariable(equations_parabolic)
-                    boundaries_u[2, v, l, boundary] = flux_parabolic_y[v, l, 1,
-                                                                       element]
+            else # if orientations[boundary] == 2
+                # boundary in y-direction
+                if neighbor_sides[boundary] == 1
+                    # element in -y direction of boundary
+                    for l in eachnode(dg), v in eachvariable(equations_parabolic)
+                        boundaries_u[1, v, l, boundary] = flux_parabolic_y[v, l,
+                                                                           nnodes(dg),
+                                                                           element]
+                    end
+                else
+                    # element in +y direction of boundary
+                    for l in eachnode(dg), v in eachvariable(equations_parabolic)
+                        boundaries_u[2, v, l, boundary] = flux_parabolic_y[v, l,
+                                                                           1,
+                                                                           element]
+                    end
                 end
             end
         end
@@ -418,66 +479,76 @@ function prolong2boundaries!(cache, flux_parabolic::Tuple,
     boundaries_u = boundaries.u
     flux_parabolic_x, flux_parabolic_y = flux_parabolic
 
-    @threaded for boundary in eachboundary(dg, cache)
-        element = neighbor_ids[boundary]
+    # Explicit bounds check, which allows us to assume inbounds access below
+    @boundscheck begin
+        check_axes(flux_parabolic_x, mesh, equations_parabolic, dg, cache)
+        check_axes(flux_parabolic_y, mesh, equations_parabolic, dg, cache)
+        check_axes(boundaries, equations_parabolic, dg, cache)
+        check_axes(boundary_interpolation, (eachnode(dg), Base.OneTo(2)))
+    end
 
-        if orientations[boundary] == 1
-            # boundary in x-direction
-            if neighbor_sides[boundary] == 1
-                # element in -x direction of boundary => interpolate to right boundary node (+1)
-                for l in eachnode(dg)
-                    for v in eachvariable(equations_parabolic)
-                        # Interpolate to the boundaries using a local variable for
-                        # the accumulation of values (to reduce global memory operations).
-                        boundary_u = zero(eltype(boundaries_u))
-                        for ii in eachnode(dg)
-                            # Not += to allow `@muladd` to turn these into FMAs
-                            # (see comment at the top of the file)
-                            boundary_u = (boundary_u +
-                                          flux_parabolic_x[v, ii, l, element] *
-                                          boundary_interpolation[ii, 2])
+    @threaded for boundary in eachboundary(dg, cache)
+        @inbounds begin
+            element = neighbor_ids[boundary]
+
+            if orientations[boundary] == 1
+                # boundary in x-direction
+                if neighbor_sides[boundary] == 1
+                    # element in -x direction of boundary => interpolate to right boundary node (+1)
+                    for l in eachnode(dg)
+                        for v in eachvariable(equations_parabolic)
+                            # Interpolate to the boundaries using a local variable for
+                            # the accumulation of values (to reduce global memory operations).
+                            boundary_u = zero(eltype(boundaries_u))
+                            for ii in eachnode(dg)
+                                # Not += to allow `@muladd` to turn these into FMAs
+                                # (see comment at the top of the file)
+                                boundary_u = (boundary_u +
+                                              flux_parabolic_x[v, ii, l, element] *
+                                              boundary_interpolation[ii, 2])
+                            end
+                            boundaries_u[1, v, l, boundary] = boundary_u
                         end
-                        boundaries_u[1, v, l, boundary] = boundary_u
+                    end
+                else # element in +x direction of boundary => interpolate to left boundary node (-1)
+                    for l in eachnode(dg)
+                        for v in eachvariable(equations_parabolic)
+                            boundary_u = zero(eltype(boundaries_u))
+                            for ii in eachnode(dg)
+                                boundary_u = (boundary_u +
+                                              flux_parabolic_x[v, ii, l, element] *
+                                              boundary_interpolation[ii, 1])
+                            end
+                            boundaries_u[2, v, l, boundary] = boundary_u
+                        end
                     end
                 end
-            else # element in +x direction of boundary => interpolate to left boundary node (-1)
-                for l in eachnode(dg)
-                    for v in eachvariable(equations_parabolic)
-                        boundary_u = zero(eltype(boundaries_u))
-                        for ii in eachnode(dg)
-                            boundary_u = (boundary_u +
-                                          flux_parabolic_x[v, ii, l, element] *
-                                          boundary_interpolation[ii, 1])
+            else # if orientations[boundary] == 2
+                # boundary in y-direction
+                if neighbor_sides[boundary] == 1
+                    # element in -y direction of boundary => interpolate to right boundary node (+1)
+                    for l in eachnode(dg)
+                        for v in eachvariable(equations_parabolic)
+                            boundary_u = zero(eltype(boundaries_u))
+                            for jj in eachnode(dg)
+                                boundary_u = (boundary_u +
+                                              flux_parabolic_y[v, l, jj, element] *
+                                              boundary_interpolation[jj, 2])
+                            end
+                            boundaries_u[1, v, l, boundary] = boundary_u
                         end
-                        boundaries_u[2, v, l, boundary] = boundary_u
                     end
-                end
-            end
-        else # if orientations[boundary] == 2
-            # boundary in y-direction
-            if neighbor_sides[boundary] == 1
-                # element in -y direction of boundary => interpolate to right boundary node (+1)
-                for l in eachnode(dg)
-                    for v in eachvariable(equations_parabolic)
-                        boundary_u = zero(eltype(boundaries_u))
-                        for jj in eachnode(dg)
-                            boundary_u = (boundary_u +
-                                          flux_parabolic_y[v, l, jj, element] *
-                                          boundary_interpolation[jj, 2])
+                else # element in +y direction of boundary => interpolate to left boundary node (-1)
+                    for l in eachnode(dg)
+                        for v in eachvariable(equations_parabolic)
+                            boundary_u = zero(eltype(boundaries_u))
+                            for jj in eachnode(dg)
+                                boundary_u = (boundary_u +
+                                              flux_parabolic_y[v, l, jj, element] *
+                                              boundary_interpolation[jj, 1])
+                            end
+                            boundaries_u[2, v, l, boundary] = boundary_u
                         end
-                        boundaries_u[1, v, l, boundary] = boundary_u
-                    end
-                end
-            else # element in +y direction of boundary => interpolate to left boundary node (-1)
-                for l in eachnode(dg)
-                    for v in eachvariable(equations_parabolic)
-                        boundary_u = zero(eltype(boundaries_u))
-                        for jj in eachnode(dg)
-                            boundary_u = (boundary_u +
-                                          flux_parabolic_y[v, l, jj, element] *
-                                          boundary_interpolation[jj, 1])
-                        end
-                        boundaries_u[2, v, l, boundary] = boundary_u
                     end
                 end
             end
@@ -495,62 +566,61 @@ function calc_parabolic_fluxes!(flux_parabolic,
     gradients_x, gradients_y = gradients
     flux_parabolic_x, flux_parabolic_y = flux_parabolic # output arrays
 
-    @threaded for element in eachelement(dg, cache)
-        for j in eachnode(dg), i in eachnode(dg)
-            # Get solution and gradients
-            u_node = get_node_vars(u_transformed, equations_parabolic, dg,
-                                   i, j, element)
-            gradients_1_node = get_node_vars(gradients_x, equations_parabolic, dg,
-                                             i, j, element)
-            gradients_2_node = get_node_vars(gradients_y, equations_parabolic, dg,
-                                             i, j, element)
+    # Explicit bounds check, which allows us to assume inbounds access below
+    @boundscheck begin
+        check_axes(u_transformed, mesh, equations_parabolic, dg, cache)
+        check_axes(gradients_x, mesh, equations_parabolic, dg, cache)
+        check_axes(gradients_y, mesh, equations_parabolic, dg, cache)
+        check_axes(flux_parabolic_x, mesh, equations_parabolic, dg, cache)
+        check_axes(flux_parabolic_y, mesh, equations_parabolic, dg, cache)
+    end
 
-            # Calculate parabolic flux and store each component for later use
-            flux_parabolic_node_x = flux(u_node, (gradients_1_node, gradients_2_node),
-                                         1, equations_parabolic)
-            flux_parabolic_node_y = flux(u_node, (gradients_1_node, gradients_2_node),
-                                         2, equations_parabolic)
-            set_node_vars!(flux_parabolic_x, flux_parabolic_node_x,
-                           equations_parabolic, dg,
-                           i, j, element)
-            set_node_vars!(flux_parabolic_y, flux_parabolic_node_y,
-                           equations_parabolic, dg,
-                           i, j, element)
+    @threaded for element in eachelement(dg, cache)
+        @inbounds begin
+            for j in eachnode(dg), i in eachnode(dg)
+                # Get solution and gradients
+                u_node = get_node_vars(u_transformed, equations_parabolic, dg,
+                                       i, j, element)
+                gradients_1_node = get_node_vars(gradients_x, equations_parabolic, dg,
+                                                 i, j, element)
+                gradients_2_node = get_node_vars(gradients_y, equations_parabolic, dg,
+                                                 i, j, element)
+
+                # Calculate parabolic flux and store each component for later use
+                flux_parabolic_node_x = flux(u_node,
+                                             (gradients_1_node, gradients_2_node),
+                                             1, equations_parabolic)
+                flux_parabolic_node_y = flux(u_node,
+                                             (gradients_1_node, gradients_2_node),
+                                             2, equations_parabolic)
+                set_node_vars!(flux_parabolic_x, flux_parabolic_node_x,
+                               equations_parabolic, dg,
+                               i, j, element)
+                set_node_vars!(flux_parabolic_y, flux_parabolic_node_y,
+                               equations_parabolic, dg,
+                               i, j, element)
+            end
         end
     end
 
     return nothing
 end
 
-# TODO: parabolic; decide if we should keep this, and if so, extend to 3D.
-function get_unsigned_normal_vector_2d(direction)
+# Unit normal vector pointing out of the domain at a boundary in the given `direction`,
+# i.e., 1 => -x, 2 => +x, 3 => -y, 4 => +y
+@inline function get_outward_normal_vector_2d(direction, ::Type{RealT}) where {RealT}
     if direction > 4 || direction < 1
         error("Direction = $direction; in 2D, direction should be 1, 2, 3, or 4.")
     end
+    sign_normal = isodd(direction) ? -one(RealT) : one(RealT)
     if direction == 1 || direction == 2
-        return SVector(1.0, 0.0)
+        return SVector(sign_normal, zero(RealT))
     else
-        return SVector(0.0, 1.0)
+        return SVector(zero(RealT), sign_normal)
     end
 end
 
-function calc_boundary_flux_gradient!(cache, t,
-                                      boundary_conditions_parabolic::BoundaryConditionPeriodic,
-                                      mesh::Union{TreeMesh{2}, P4estMesh{2}},
-                                      equations_parabolic::AbstractEquationsParabolic,
-                                      surface_integral, dg::DG)
-    return nothing
-end
-
-function calc_boundary_flux_divergence!(cache, t,
-                                        boundary_conditions_parabolic::BoundaryConditionPeriodic,
-                                        mesh::Union{TreeMesh{2}, P4estMesh{2}},
-                                        equations_parabolic::AbstractEquationsParabolic,
-                                        surface_integral, dg::DG)
-    return nothing
-end
-
-function calc_boundary_flux_gradient!(cache, t,
+function calc_boundary_flux_gradient!(cache, u_transformed, t,
                                       boundary_conditions_parabolic::NamedTuple,
                                       mesh::TreeMesh{2}, # for dispatch only
                                       equations_parabolic::AbstractEquationsParabolic,
@@ -597,32 +667,45 @@ function calc_boundary_flux_by_direction_gradient!(surface_flux_values::Abstract
     @unpack surface_flux = surface_integral
     @unpack u, neighbor_ids, neighbor_sides, node_coordinates, orientations = cache.boundaries
 
+    # Explicit bounds check, which allows us to assume inbounds access below
+    @boundscheck begin
+        check_axes(cache.boundaries, equations_parabolic, dg, cache)
+        check_axes_surface_flux_values(surface_flux_values, Val(2),
+                                       equations_parabolic, dg, cache)
+    end
+
+    normal_direction = get_outward_normal_vector_2d(direction,
+                                                    eltype(node_coordinates))
+
     @threaded for boundary in first_boundary:last_boundary
-        # Get neighboring element
-        neighbor = neighbor_ids[boundary]
+        @inbounds begin
+            # Get neighboring element
+            neighbor = neighbor_ids[boundary]
 
-        for i in eachnode(dg)
-            # Get boundary flux
-            u_ll, u_rr = get_surface_node_vars(u, equations_parabolic, dg, i, boundary)
-            if neighbor_sides[boundary] == 1 # Element is on the left, boundary on the right
-                u_inner = u_ll
-            else # Element is on the right, boundary on the left
-                u_inner = u_rr
-            end
+            for i in eachnode(dg)
+                # Get boundary flux
+                u_ll, u_rr = get_surface_node_vars(u, equations_parabolic, dg,
+                                                   i, boundary)
+                if neighbor_sides[boundary] == 1 # Element is on the left, boundary on the right
+                    u_inner = u_ll
+                else # Element is on the right, boundary on the left
+                    u_inner = u_rr
+                end
 
-            # TODO: revisit if we want more general boundary treatments.
-            # This assumes the gradient numerical flux at the boundary is the gradient variable,
-            # which is consistent with BR1, LDG.
-            flux_inner = u_inner
+                # This assumes the gradient numerical flux at the boundary is the gradient variable,
+                # which is consistent with BR1, LDG.
+                flux_inner = u_inner
 
-            x = get_node_coords(node_coordinates, equations_parabolic, dg, i, boundary)
-            flux = boundary_condition(flux_inner, u_inner,
-                                      get_unsigned_normal_vector_2d(direction),
-                                      x, t, Gradient(), equations_parabolic)
+                x = get_node_coords(node_coordinates, equations_parabolic, dg,
+                                    i, boundary)
+                flux = boundary_condition(flux_inner, u_inner,
+                                          normal_direction,
+                                          x, t, Gradient(), equations_parabolic)
 
-            # Copy flux to left and right element storage
-            for v in eachvariable(equations_parabolic)
-                surface_flux_values[v, i, direction, neighbor] = flux[v]
+                # Copy flux to left and right element storage
+                for v in eachvariable(equations_parabolic)
+                    surface_flux_values[v, i, direction, neighbor] = flux[v]
+                end
             end
         end
     end
@@ -630,7 +713,7 @@ function calc_boundary_flux_by_direction_gradient!(surface_flux_values::Abstract
     return nothing
 end
 
-function calc_boundary_flux_divergence!(cache, t,
+function calc_boundary_flux_divergence!(cache, u_transformed, t,
                                         boundary_conditions_parabolic::NamedTuple,
                                         mesh::TreeMesh{2},
                                         equations_parabolic::AbstractEquationsParabolic,
@@ -643,22 +726,26 @@ function calc_boundary_flux_divergence!(cache, t,
     firsts = lasts - n_boundaries_per_direction .+ 1
 
     # Calc boundary fluxes in each direction
-    calc_boundary_flux_by_direction_divergence!(surface_flux_values, t,
+    calc_boundary_flux_by_direction_divergence!(surface_flux_values,
+                                                u_transformed, t,
                                                 boundary_conditions_parabolic[1],
                                                 equations_parabolic, surface_integral,
                                                 dg, cache,
                                                 1, firsts[1], lasts[1])
-    calc_boundary_flux_by_direction_divergence!(surface_flux_values, t,
+    calc_boundary_flux_by_direction_divergence!(surface_flux_values,
+                                                u_transformed, t,
                                                 boundary_conditions_parabolic[2],
                                                 equations_parabolic, surface_integral,
                                                 dg, cache,
                                                 2, firsts[2], lasts[2])
-    calc_boundary_flux_by_direction_divergence!(surface_flux_values, t,
+    calc_boundary_flux_by_direction_divergence!(surface_flux_values,
+                                                u_transformed, t,
                                                 boundary_conditions_parabolic[3],
                                                 equations_parabolic, surface_integral,
                                                 dg, cache,
                                                 3, firsts[3], lasts[3])
-    calc_boundary_flux_by_direction_divergence!(surface_flux_values, t,
+    calc_boundary_flux_by_direction_divergence!(surface_flux_values,
+                                                u_transformed, t,
                                                 boundary_conditions_parabolic[4],
                                                 equations_parabolic, surface_integral,
                                                 dg, cache,
@@ -668,7 +755,7 @@ function calc_boundary_flux_divergence!(cache, t,
 end
 function calc_boundary_flux_by_direction_divergence!(surface_flux_values::AbstractArray{<:Any,
                                                                                         4},
-                                                     t,
+                                                     u_transformed, t,
                                                      boundary_condition,
                                                      equations_parabolic::AbstractEquationsParabolic,
                                                      surface_integral, dg::DG, cache,
@@ -680,40 +767,121 @@ function calc_boundary_flux_by_direction_divergence!(surface_flux_values::Abstra
     # of the parabolic flux, as computed in `prolong2boundaries!`
     @unpack u, neighbor_ids, neighbor_sides, node_coordinates, orientations = cache.boundaries
 
+    # Explicit bounds check, which allows us to assume inbounds access below
+    @boundscheck begin
+        check_axes(cache.boundaries, equations_parabolic, dg, cache)
+        check_axes_surface_flux_values(surface_flux_values, Val(2),
+                                       equations_parabolic, dg, cache)
+        check_axes(u_transformed, Val(2), equations_parabolic, dg, cache)
+    end
+
+    normal_direction = get_outward_normal_vector_2d(direction,
+                                                    eltype(node_coordinates))
+    # `cache.boundaries.u` and `surface_flux_values` contain fluxes in positive
+    # coordinate direction. Boundary conditions receive and return fluxes in outward
+    # normal direction, as for the other mesh types (see, e.g., `prolong2boundaries!`
+    # for the `P4estMesh`). Both differ by a sign at boundaries in negative coordinate
+    # directions.
+    sign_normal = isodd(direction) ? -1 : 1
+
     @threaded for boundary in first_boundary:last_boundary
-        # Get neighboring element
-        neighbor = neighbor_ids[boundary]
+        @inbounds begin
+            # Get neighboring element
+            neighbor = neighbor_ids[boundary]
 
-        for i in eachnode(dg)
-            # Get parabolic boundary fluxes
-            flux_ll, flux_rr = get_surface_node_vars(u, equations_parabolic, dg, i,
-                                                     boundary)
-            if neighbor_sides[boundary] == 1 # Element is on the left, boundary on the right
-                flux_inner = flux_ll
-            else # Element is on the right, boundary on the left
-                flux_inner = flux_rr
-            end
+            for i in eachnode(dg)
+                # Get parabolic boundary fluxes
+                flux_ll, flux_rr = get_surface_node_vars(u, equations_parabolic, dg,
+                                                         i, boundary)
+                if neighbor_sides[boundary] == 1 # Element is on the left, boundary on the right
+                    flux_inner = flux_ll
+                else # Element is on the right, boundary on the left
+                    flux_inner = flux_rr
+                end
 
-            x = get_node_coords(node_coordinates, equations_parabolic, dg, i, boundary)
+                x = get_node_coords(node_coordinates, equations_parabolic, dg,
+                                    i, boundary)
 
-            # TODO: add a field in `cache.boundaries` for gradient information.
-            # Here, we pass in `u_inner = nothing` since we overwrite cache.boundaries.u with gradient information.
-            # This currently works with Dirichlet/Neuman boundary conditions for LaplaceDiffusion2D and
-            # NoSlipWall/Adiabatic boundary conditions for CompressibleNavierStokesDiffusion2D as of 2022-6-27.
-            # It will not work with implementations which utilize `u_inner` to impose boundary conditions, such as
-            # the `Slip` boundary condition, which can be imposed to realize reflective or symmetric boundaries.
-            flux = boundary_condition(flux_inner, nothing,
-                                      get_unsigned_normal_vector_2d(direction),
-                                      x, t, Divergence(), equations_parabolic)
+                # The transformed solution at the boundary node is passed as `u_inner`,
+                # e.g., for boundary conditions prescribing a state-dependent normal flux
+                u_inner = get_boundary_node_vars_parabolic(u_transformed,
+                                                           equations_parabolic, dg,
+                                                           i, orientations[boundary],
+                                                           neighbor_sides[boundary],
+                                                           neighbor)
 
-            # Copy flux to left and right element storage
-            for v in eachvariable(equations_parabolic)
-                surface_flux_values[v, i, direction, neighbor] = flux[v]
+                flux = boundary_condition(sign_normal * flux_inner, u_inner,
+                                          normal_direction,
+                                          x, t, Divergence(), equations_parabolic)
+
+                # Convert back to the flux in positive coordinate direction and copy it to
+                # the element storage
+                for v in eachvariable(equations_parabolic)
+                    surface_flux_values[v, i, direction, neighbor] = sign_normal *
+                                                                     flux[v]
+                end
             end
         end
     end
 
     return nothing
+end
+
+# Transformed solution `u_transformed` at the boundary node `i` of `element`, which is on
+# side `neighbor_side` of a boundary with orientation `orientation`, passed as `u_inner`
+# to the parabolic boundary conditions in the `Divergence` stage, see the 1D version
+Base.@propagate_inbounds function get_boundary_node_vars_parabolic(u_transformed,
+                                                                   equations_parabolic,
+                                                                   dg::DG, i,
+                                                                   orientation,
+                                                                   neighbor_side,
+                                                                   element)
+    # Element on the left of the boundary => right/upper node, otherwise left/lower node
+    i_boundary = neighbor_side == 1 ? nnodes(dg) : 1
+    if orientation == 1
+        return get_node_vars(u_transformed, equations_parabolic, dg, i_boundary, i,
+                             element)
+    else # orientation == 2
+        return get_node_vars(u_transformed, equations_parabolic, dg, i, i_boundary,
+                             element)
+    end
+end
+
+# Gauss-Legendre bases have no boundary nodes. Thus, the solution is interpolated to the
+# boundary as in `prolong2boundaries!`.
+Base.@propagate_inbounds function get_boundary_node_vars_parabolic(u_transformed,
+                                                                   equations_parabolic,
+                                                                   dg::DGSEM{<:GaussLegendreBasis},
+                                                                   i,
+                                                                   orientation,
+                                                                   neighbor_side,
+                                                                   element)
+    @unpack boundary_interpolation = dg.basis
+    # Element on the left of the boundary => right/upper boundary (+1),
+    # otherwise left/lower boundary (-1)
+    side = neighbor_side == 1 ? 2 : 1
+    if orientation == 1
+        u_boundary = boundary_interpolation[1, side] *
+                     get_node_vars(u_transformed, equations_parabolic, dg, 1, i,
+                                   element)
+        for ii in 2:nnodes(dg)
+            u_boundary = (u_boundary +
+                          boundary_interpolation[ii, side] *
+                          get_node_vars(u_transformed, equations_parabolic, dg, ii, i,
+                                        element))
+        end
+    else # orientation == 2
+        u_boundary = boundary_interpolation[1, side] *
+                     get_node_vars(u_transformed, equations_parabolic, dg, i, 1,
+                                   element)
+        for jj in 2:nnodes(dg)
+            u_boundary = (u_boundary +
+                          boundary_interpolation[jj, side] *
+                          get_node_vars(u_transformed, equations_parabolic, dg, i, jj,
+                                        element))
+        end
+    end
+    return u_boundary
 end
 
 # Specialization `flux_parabolic::Tuple` needed to
@@ -725,100 +893,110 @@ function prolong2mortars!(cache, flux_parabolic::Tuple,
                           mortar_l2::LobattoLegendreMortarL2,
                           dg::DGSEM)
     flux_parabolic_x, flux_parabolic_y = flux_parabolic
+
+    # Explicit bounds check, which allows us to assume inbounds access below
+    @boundscheck begin
+        check_axes(flux_parabolic_x, mesh, equations_parabolic, dg, cache)
+        check_axes(flux_parabolic_y, mesh, equations_parabolic, dg, cache)
+        check_axes(cache.mortars, equations_parabolic, dg, cache)
+    end
+
     @threaded for mortar in eachmortar(dg, cache)
-        large_element = cache.mortars.neighbor_ids[3, mortar]
-        upper_element = cache.mortars.neighbor_ids[2, mortar]
-        lower_element = cache.mortars.neighbor_ids[1, mortar]
+        @inbounds begin
+            large_element = cache.mortars.neighbor_ids[3, mortar]
+            upper_element = cache.mortars.neighbor_ids[2, mortar]
+            lower_element = cache.mortars.neighbor_ids[1, mortar]
 
-        # Copy solution small to small
-        if cache.mortars.large_sides[mortar] == 1 # -> small elements on right side
-            if cache.mortars.orientations[mortar] == 1
-                # L2 mortars in x-direction
-                for l in eachnode(dg)
-                    for v in eachvariable(equations_parabolic)
-                        cache.mortars.u_upper[2, v, l, mortar] = flux_parabolic_x[v,
-                                                                                  1,
-                                                                                  l,
-                                                                                  upper_element]
-                        cache.mortars.u_lower[2, v, l, mortar] = flux_parabolic_x[v,
-                                                                                  1,
-                                                                                  l,
-                                                                                  lower_element]
+            # Copy solution small to small
+            if cache.mortars.large_sides[mortar] == 1 # -> small elements on right side
+                if cache.mortars.orientations[mortar] == 1
+                    # L2 mortars in x-direction
+                    for l in eachnode(dg)
+                        for v in eachvariable(equations_parabolic)
+                            cache.mortars.u_upper[2, v, l, mortar] = flux_parabolic_x[v,
+                                                                                      1,
+                                                                                      l,
+                                                                                      upper_element]
+                            cache.mortars.u_lower[2, v, l, mortar] = flux_parabolic_x[v,
+                                                                                      1,
+                                                                                      l,
+                                                                                      lower_element]
+                        end
+                    end
+                else
+                    # L2 mortars in y-direction
+                    for l in eachnode(dg)
+                        for v in eachvariable(equations_parabolic)
+                            cache.mortars.u_upper[2, v, l, mortar] = flux_parabolic_y[v,
+                                                                                      l,
+                                                                                      1,
+                                                                                      upper_element]
+                            cache.mortars.u_lower[2, v, l, mortar] = flux_parabolic_y[v,
+                                                                                      l,
+                                                                                      1,
+                                                                                      lower_element]
+                        end
                     end
                 end
-            else
-                # L2 mortars in y-direction
-                for l in eachnode(dg)
-                    for v in eachvariable(equations_parabolic)
-                        cache.mortars.u_upper[2, v, l, mortar] = flux_parabolic_y[v,
-                                                                                  l,
-                                                                                  1,
-                                                                                  upper_element]
-                        cache.mortars.u_lower[2, v, l, mortar] = flux_parabolic_y[v,
-                                                                                  l,
-                                                                                  1,
-                                                                                  lower_element]
+            else # large_sides[mortar] == 2 -> small elements on left side
+                if cache.mortars.orientations[mortar] == 1
+                    # L2 mortars in x-direction
+                    for l in eachnode(dg)
+                        for v in eachvariable(equations_parabolic)
+                            cache.mortars.u_upper[1, v, l, mortar] = flux_parabolic_x[v,
+                                                                                      nnodes(dg),
+                                                                                      l,
+                                                                                      upper_element]
+                            cache.mortars.u_lower[1, v, l, mortar] = flux_parabolic_x[v,
+                                                                                      nnodes(dg),
+                                                                                      l,
+                                                                                      lower_element]
+                        end
+                    end
+                else
+                    # L2 mortars in y-direction
+                    for l in eachnode(dg)
+                        for v in eachvariable(equations_parabolic)
+                            cache.mortars.u_upper[1, v, l, mortar] = flux_parabolic_y[v,
+                                                                                      l,
+                                                                                      nnodes(dg),
+                                                                                      upper_element]
+                            cache.mortars.u_lower[1, v, l, mortar] = flux_parabolic_y[v,
+                                                                                      l,
+                                                                                      nnodes(dg),
+                                                                                      lower_element]
+                        end
                     end
                 end
             end
-        else # large_sides[mortar] == 2 -> small elements on left side
-            if cache.mortars.orientations[mortar] == 1
-                # L2 mortars in x-direction
-                for l in eachnode(dg)
-                    for v in eachvariable(equations_parabolic)
-                        cache.mortars.u_upper[1, v, l, mortar] = flux_parabolic_x[v,
-                                                                                  nnodes(dg),
-                                                                                  l,
-                                                                                  upper_element]
-                        cache.mortars.u_lower[1, v, l, mortar] = flux_parabolic_x[v,
-                                                                                  nnodes(dg),
-                                                                                  l,
-                                                                                  lower_element]
-                    end
-                end
-            else
-                # L2 mortars in y-direction
-                for l in eachnode(dg)
-                    for v in eachvariable(equations_parabolic)
-                        cache.mortars.u_upper[1, v, l, mortar] = flux_parabolic_y[v,
-                                                                                  l,
-                                                                                  nnodes(dg),
-                                                                                  upper_element]
-                        cache.mortars.u_lower[1, v, l, mortar] = flux_parabolic_y[v,
-                                                                                  l,
-                                                                                  nnodes(dg),
-                                                                                  lower_element]
-                    end
-                end
-            end
-        end
 
-        # Interpolate large element face data to small interface locations
-        if cache.mortars.large_sides[mortar] == 1 # -> large element on left side
-            leftright = 1
-            if cache.mortars.orientations[mortar] == 1
-                # L2 mortars in x-direction
-                u_large = view(flux_parabolic_x, :, nnodes(dg), :, large_element)
-                element_solutions_to_mortars!(cache.mortars, mortar_l2, leftright,
-                                              mortar, u_large)
-            else
-                # L2 mortars in y-direction
-                u_large = view(flux_parabolic_y, :, :, nnodes(dg), large_element)
-                element_solutions_to_mortars!(cache.mortars, mortar_l2, leftright,
-                                              mortar, u_large)
-            end
-        else # large_sides[mortar] == 2 -> large element on right side
-            leftright = 2
-            if cache.mortars.orientations[mortar] == 1
-                # L2 mortars in x-direction
-                u_large = view(flux_parabolic_x, :, 1, :, large_element)
-                element_solutions_to_mortars!(cache.mortars, mortar_l2, leftright,
-                                              mortar, u_large)
-            else
-                # L2 mortars in y-direction
-                u_large = view(flux_parabolic_y, :, :, 1, large_element)
-                element_solutions_to_mortars!(cache.mortars, mortar_l2, leftright,
-                                              mortar, u_large)
+            # Interpolate large element face data to small interface locations
+            if cache.mortars.large_sides[mortar] == 1 # -> large element on left side
+                leftright = 1
+                if cache.mortars.orientations[mortar] == 1
+                    # L2 mortars in x-direction
+                    u_large = view(flux_parabolic_x, :, nnodes(dg), :, large_element)
+                    element_solutions_to_mortars!(cache.mortars, mortar_l2, leftright,
+                                                  mortar, u_large)
+                else
+                    # L2 mortars in y-direction
+                    u_large = view(flux_parabolic_y, :, :, nnodes(dg), large_element)
+                    element_solutions_to_mortars!(cache.mortars, mortar_l2, leftright,
+                                                  mortar, u_large)
+                end
+            else # large_sides[mortar] == 2 -> large element on right side
+                leftright = 2
+                if cache.mortars.orientations[mortar] == 1
+                    # L2 mortars in x-direction
+                    u_large = view(flux_parabolic_x, :, 1, :, large_element)
+                    element_solutions_to_mortars!(cache.mortars, mortar_l2, leftright,
+                                                  mortar, u_large)
+                else
+                    # L2 mortars in y-direction
+                    u_large = view(flux_parabolic_y, :, :, 1, large_element)
+                    element_solutions_to_mortars!(cache.mortars, mortar_l2, leftright,
+                                                  mortar, u_large)
+                end
             end
         end
     end
@@ -839,23 +1017,32 @@ function calc_mortar_flux!(surface_flux_values, mesh::TreeMesh{2},
     @unpack u_lower, u_upper, orientations = cache.mortars
     @unpack fstar_primary_upper_threaded, fstar_primary_lower_threaded = cache
 
+    # Explicit bounds check, which allows us to assume inbounds access below
+    @boundscheck begin
+        check_axes(cache.mortars, equations_parabolic, dg, cache)
+        check_axes_surface_flux_values(surface_flux_values, mesh,
+                                       equations_parabolic, dg, cache)
+    end
+
     @threaded for mortar in eachmortar(dg, cache)
-        # Choose thread-specific pre-allocated container
-        fstar_upper = fstar_primary_upper_threaded[Threads.threadid()]
-        fstar_lower = fstar_primary_lower_threaded[Threads.threadid()]
+        @inbounds begin
+            # Choose thread-specific pre-allocated container
+            fstar_upper = fstar_primary_upper_threaded[Threads.threadid()]
+            fstar_lower = fstar_primary_lower_threaded[Threads.threadid()]
 
-        # Calculate fluxes
-        orientation = orientations[mortar]
-        calc_fstar!(fstar_upper, mesh, equations_parabolic, surface_flux,
-                    dg, parabolic_scheme, gradient_or_divergence,
-                    u_upper, mortar, orientation)
-        calc_fstar!(fstar_lower, mesh, equations_parabolic, surface_flux,
-                    dg, parabolic_scheme, gradient_or_divergence,
-                    u_lower, mortar, orientation)
+            # Calculate fluxes
+            orientation = orientations[mortar]
+            calc_fstar!(fstar_upper, mesh, equations_parabolic, surface_flux,
+                        dg, parabolic_scheme, gradient_or_divergence,
+                        u_upper, mortar, orientation)
+            calc_fstar!(fstar_lower, mesh, equations_parabolic, surface_flux,
+                        dg, parabolic_scheme, gradient_or_divergence,
+                        u_lower, mortar, orientation)
 
-        mortar_fluxes_to_elements!(surface_flux_values,
-                                   mesh, equations_parabolic, mortar_l2, dg, cache,
-                                   mortar, fstar_upper, fstar_lower)
+            mortar_fluxes_to_elements!(surface_flux_values,
+                                       mesh, equations_parabolic, mortar_l2, dg, cache,
+                                       mortar, fstar_upper, fstar_lower)
+        end
     end
 
     return nothing
@@ -872,11 +1059,12 @@ function calc_mortar_flux!(surface_flux_values, mesh::TreeMesh{2},
     return nothing
 end
 
-@inline function calc_fstar!(destination::AbstractArray{<:Any, 2},
-                             mesh, equations_parabolic::AbstractEquationsParabolic,
-                             surface_flux, dg::DGSEM,
-                             parabolic_scheme, gradient_or_divergence,
-                             u_interfaces, interface, orientation)
+Base.@propagate_inbounds function calc_fstar!(destination::AbstractArray{<:Any, 2},
+                                              mesh,
+                                              equations_parabolic::AbstractEquationsParabolic,
+                                              surface_flux, dg::DGSEM,
+                                              parabolic_scheme, gradient_or_divergence,
+                                              u_interfaces, interface, orientation)
     for i in eachnode(dg)
         # Call pointwise two-point numerical flux function
         u_ll, u_rr = get_surface_node_vars(u_interfaces, equations_parabolic, dg, i,
@@ -892,12 +1080,13 @@ end
     return nothing
 end
 
-@inline function mortar_fluxes_to_elements!(surface_flux_values,
-                                            mesh::TreeMesh{2},
-                                            equations_parabolic::AbstractEquationsParabolic,
-                                            mortar_l2::LobattoLegendreMortarL2,
-                                            dg::DGSEM, cache,
-                                            mortar, fstar_upper, fstar_lower)
+Base.@propagate_inbounds function mortar_fluxes_to_elements!(surface_flux_values,
+                                                             mesh::TreeMesh{2},
+                                                             equations_parabolic::AbstractEquationsParabolic,
+                                                             mortar_l2::LobattoLegendreMortarL2,
+                                                             dg::DGSEM, cache,
+                                                             mortar,
+                                                             fstar_upper, fstar_lower)
     large_element = cache.mortars.neighbor_ids[3, mortar]
     upper_element = cache.mortars.neighbor_ids[2, mortar]
     lower_element = cache.mortars.neighbor_ids[1, mortar]
@@ -973,23 +1162,35 @@ function calc_volume_integral_gradient!(gradients, u_transformed,
     @unpack derivative_hat = dg.basis
     gradients_x, gradients_y = gradients
 
+    # Explicit bounds check, which allows us to assume inbounds access below
+    @boundscheck begin
+        check_axes(u_transformed, mesh, equations_parabolic, dg, cache)
+        check_axes(gradients_x, mesh, equations_parabolic, dg, cache)
+        check_axes(gradients_y, mesh, equations_parabolic, dg, cache)
+    end
+
     @threaded for element in eachelement(dg, cache)
-        # Calculate volume terms in one element,
-        # corresponds to `kernel` functions for the hyperbolic part of the flux
-        for j in eachnode(dg), i in eachnode(dg)
-            u_node = get_node_vars(u_transformed, equations_parabolic, dg,
-                                   i, j, element)
+        @inbounds begin
+            set_zero_element!(gradients_x, element)
+            set_zero_element!(gradients_y, element)
 
-            for ii in eachnode(dg)
-                multiply_add_to_node_vars!(gradients_x, derivative_hat[ii, i],
-                                           u_node, equations_parabolic, dg,
-                                           ii, j, element)
-            end
+            # Calculate volume terms in one element,
+            # corresponds to `kernel` functions for the hyperbolic part of the flux
+            for j in eachnode(dg), i in eachnode(dg)
+                u_node = get_node_vars(u_transformed, equations_parabolic, dg,
+                                       i, j, element)
 
-            for jj in eachnode(dg)
-                multiply_add_to_node_vars!(gradients_y, derivative_hat[jj, j],
-                                           u_node, equations_parabolic, dg,
-                                           i, jj, element)
+                for ii in eachnode(dg)
+                    multiply_add_to_node_vars!(gradients_x, derivative_hat[ii, i],
+                                               u_node, equations_parabolic, dg,
+                                               ii, j, element)
+                end
+
+                for jj in eachnode(dg)
+                    multiply_add_to_node_vars!(gradients_y, derivative_hat[jj, j],
+                                               u_node, equations_parabolic, dg,
+                                               i, jj, element)
+                end
             end
         end
     end
@@ -1003,29 +1204,38 @@ function calc_interface_flux_gradient!(surface_flux_values,
                                        dg::DG, parabolic_scheme, cache)
     @unpack neighbor_ids, orientations = cache.interfaces
 
+    # Explicit bounds check, which allows us to assume inbounds access below
+    @boundscheck begin
+        check_axes(cache.interfaces, equations_parabolic, dg, cache)
+        check_axes_surface_flux_values(surface_flux_values, mesh,
+                                       equations_parabolic, dg, cache)
+    end
+
     @threaded for interface in eachinterface(dg, cache)
-        # Get neighboring elements
-        left_id = neighbor_ids[1, interface]
-        right_id = neighbor_ids[2, interface]
+        @inbounds begin
+            # Get neighboring elements
+            left_id = neighbor_ids[1, interface]
+            right_id = neighbor_ids[2, interface]
 
-        # Determine interface direction with respect to elements:
-        # orientation = 1: left -> 2, right -> 1
-        # orientation = 2: left -> 4, right -> 3
-        left_direction = 2 * orientations[interface]
-        right_direction = 2 * orientations[interface] - 1
+            # Determine interface direction with respect to elements:
+            # orientation = 1: left -> 2, right -> 1
+            # orientation = 2: left -> 4, right -> 3
+            left_direction = 2 * orientations[interface]
+            right_direction = 2 * orientations[interface] - 1
 
-        for i in eachnode(dg)
-            # Call pointwise Riemann solver
-            u_ll, u_rr = get_surface_node_vars(cache.interfaces.u,
-                                               equations_parabolic, dg, i,
-                                               interface)
+            for i in eachnode(dg)
+                # Call pointwise Riemann solver
+                u_ll, u_rr = get_surface_node_vars(cache.interfaces.u,
+                                                   equations_parabolic, dg,
+                                                   i, interface)
 
-            flux = flux_parabolic(u_ll, u_rr, Gradient(),
-                                  equations_parabolic, parabolic_scheme)
-            # Copy flux to left and right element storage
-            for v in eachvariable(equations_parabolic)
-                surface_flux_values[v, i, left_direction, left_id] = flux[v]
-                surface_flux_values[v, i, right_direction, right_id] = flux[v]
+                flux = flux_parabolic(u_ll, u_rr, Gradient(),
+                                      equations_parabolic, parabolic_scheme)
+                # Copy flux to left and right element storage
+                for v in eachvariable(equations_parabolic)
+                    surface_flux_values[v, i, left_direction, left_id] = flux[v]
+                    surface_flux_values[v, i, right_direction, right_id] = flux[v]
+                end
             end
         end
     end
@@ -1042,49 +1252,60 @@ function calc_surface_integral_gradient!(gradients,
 
     gradients_x, gradients_y = gradients
 
-    # Note that all fluxes have been computed with outward-pointing normal vectors.
+    # Note that the numerical traces do not include the sign of the outward normal vector,
+    # which is applied below.
     # We also use explicit assignments instead of `+=` to let `@muladd` turn these
     # into FMAs (see comment at the top of the file).
     factor = inverse_weights[1] # For LGL basis: Identical to weighted boundary interpolation at x = ±1
 
+    # Explicit bounds check, which allows us to assume inbounds access below
+    @boundscheck begin
+        check_axes(gradients_x, mesh, equations_parabolic, dg, cache)
+        check_axes(gradients_y, mesh, equations_parabolic, dg, cache)
+        check_axes_surface_flux_values(surface_flux_values, mesh,
+                                       equations_parabolic, dg, cache)
+    end
+
     @threaded for element in eachelement(dg, cache)
-        for l in eachnode(dg)
-            for v in eachvariable(equations_parabolic)
-                # surface at -x
-                gradients_x[v, 1, l, element] = (gradients_x[v,
-                                                             1, l,
-                                                             element] -
-                                                 surface_flux_values[v,
-                                                                     l, 1,
-                                                                     element] *
-                                                 factor)
+        @inbounds begin
+            for l in eachnode(dg)
+                for v in eachvariable(equations_parabolic)
+                    # surface at -x
+                    gradients_x[v, 1, l, element] = (gradients_x[v,
+                                                                 1, l,
+                                                                 element] -
+                                                     surface_flux_values[v,
+                                                                         l, 1,
+                                                                         element] *
+                                                     factor)
 
-                # surface at +x
-                gradients_x[v, nnodes(dg), l, element] = (gradients_x[v,
-                                                                      nnodes(dg), l,
-                                                                      element] +
-                                                          surface_flux_values[v,
-                                                                              l, 2,
-                                                                              element] *
-                                                          factor)
+                    # surface at +x
+                    gradients_x[v, nnodes(dg), l, element] = (gradients_x[v,
+                                                                          nnodes(dg), l,
+                                                                          element] +
+                                                              surface_flux_values[v,
+                                                                                  l, 2,
+                                                                                  element] *
+                                                              factor)
 
-                # surface at -y
-                gradients_y[v, l, 1, element] = (gradients_y[v,
-                                                             l, 1,
-                                                             element] -
-                                                 surface_flux_values[v,
-                                                                     l, 3,
-                                                                     element] *
-                                                 factor)
+                    # surface at -y
+                    gradients_y[v, l, 1, element] = (gradients_y[v,
+                                                                 l, 1,
+                                                                 element] -
+                                                     surface_flux_values[v,
+                                                                         l, 3,
+                                                                         element] *
+                                                     factor)
 
-                # surface at +y
-                gradients_y[v, l, nnodes(dg), element] = (gradients_y[v,
-                                                                      l, nnodes(dg),
-                                                                      element] +
-                                                          surface_flux_values[v,
-                                                                              l, 4,
-                                                                              element] *
-                                                          factor)
+                    # surface at +y
+                    gradients_y[v, l, nnodes(dg), element] = (gradients_y[v,
+                                                                          l, nnodes(dg),
+                                                                          element] +
+                                                              surface_flux_values[v,
+                                                                                  l, 4,
+                                                                                  element] *
+                                                              factor)
+                end
             end
         end
     end
@@ -1101,56 +1322,71 @@ function calc_surface_integral_gradient!(gradients,
 
     gradients_x, gradients_y = gradients
 
-    # Note that all fluxes have been computed with outward-pointing normal vectors.
+    # Note that the numerical traces do not include the sign of the outward normal vector,
+    # which is applied below.
     # We also use explicit assignments instead of `+=` to let `@muladd` turn these
     # into FMAs (see comment at the top of the file).
+
+    # Explicit bounds check, which allows us to assume inbounds access below
+    @boundscheck begin
+        check_axes(gradients_x, mesh, equations_parabolic, dg, cache)
+        check_axes(gradients_y, mesh, equations_parabolic, dg, cache)
+        check_axes_surface_flux_values(surface_flux_values, mesh,
+                                       equations_parabolic, dg, cache)
+        check_axes(boundary_interpolation_inverse_weights,
+                   (eachnode(dg), Base.OneTo(2)))
+    end
+
     @threaded for element in eachelement(dg, cache)
-        for l in eachnode(dg)
-            for v in eachvariable(equations_parabolic)
-                # Aliases for repeatedly accessed variables
-                surface_flux_minus = surface_flux_values[v, l, 1, element]
-                surface_flux_plus = surface_flux_values[v, l, 2, element]
-                for ii in eachnode(dg)
-                    # surface at -x
-                    gradients_x[v, ii, l, element] = (gradients_x[v, ii, l, element] -
-                                                      surface_flux_minus *
-                                                      boundary_interpolation_inverse_weights[ii,
-                                                                                             1])
+        @inbounds begin
+            for l in eachnode(dg)
+                for v in eachvariable(equations_parabolic)
+                    # Aliases for repeatedly accessed variables
+                    surface_flux_minus = surface_flux_values[v, l, 1, element]
+                    surface_flux_plus = surface_flux_values[v, l, 2, element]
+                    for ii in eachnode(dg)
+                        factor_minus = boundary_interpolation_inverse_weights[ii, 1]
+                        factor_plus = boundary_interpolation_inverse_weights[ii, 2]
 
-                    # surface at +x
-                    gradients_x[v, ii, l, element] = (gradients_x[v, ii, l, element] +
-                                                      surface_flux_plus *
-                                                      boundary_interpolation_inverse_weights[ii,
-                                                                                             2])
-                end
+                        # surface at -x
+                        gradients_x[v, ii, l, element] = (gradients_x[v,
+                                                                      ii, l,
+                                                                      element] -
+                                                          surface_flux_minus *
+                                                          factor_minus)
 
-                surface_flux_minus = surface_flux_values[v, l, 3, element]
-                surface_flux_plus = surface_flux_values[v, l, 4, element]
-                for jj in eachnode(dg)
-                    # surface at -y
-                    gradients_y[v, l, jj, element] = (gradients_y[v, l, jj, element] -
-                                                      surface_flux_minus *
-                                                      boundary_interpolation_inverse_weights[jj,
-                                                                                             1])
+                        # surface at +x
+                        gradients_x[v, ii, l, element] = (gradients_x[v,
+                                                                      ii, l,
+                                                                      element] +
+                                                          surface_flux_plus *
+                                                          factor_plus)
+                    end
 
-                    # surface at +y
-                    gradients_y[v, l, jj, element] = (gradients_y[v, l, jj, element] +
-                                                      surface_flux_plus *
-                                                      boundary_interpolation_inverse_weights[jj,
-                                                                                             2])
+                    surface_flux_minus = surface_flux_values[v, l, 3, element]
+                    surface_flux_plus = surface_flux_values[v, l, 4, element]
+                    for jj in eachnode(dg)
+                        factor_minus = boundary_interpolation_inverse_weights[jj, 1]
+                        factor_plus = boundary_interpolation_inverse_weights[jj, 2]
+
+                        # surface at -y
+                        gradients_y[v, l, jj, element] = (gradients_y[v,
+                                                                      l, jj,
+                                                                      element] -
+                                                          surface_flux_minus *
+                                                          factor_minus)
+
+                        # surface at +y
+                        gradients_y[v, l, jj, element] = (gradients_y[v,
+                                                                      l, jj,
+                                                                      element] +
+                                                          surface_flux_plus *
+                                                          factor_plus)
+                    end
                 end
             end
         end
     end
-
-    return nothing
-end
-
-function reset_gradients!(gradients::NTuple{2}, dg::DG, cache)
-    gradients_x, gradients_y = gradients
-
-    set_zero!(gradients_x, dg, cache)
-    set_zero!(gradients_y, dg, cache)
 
     return nothing
 end
@@ -1160,11 +1396,6 @@ function calc_gradient!(backend::Nothing, gradients, u_transformed, t,
                         mesh::Union{TreeMesh{2}, TreeMesh{3}},
                         equations_parabolic, boundary_conditions_parabolic,
                         dg::DG, parabolic_scheme, cache)
-
-    # Reset gradients
-    @trixi_timeit timer() "reset gradients" begin
-        reset_gradients!(gradients, dg, cache)
-    end
 
     # Calculate volume integral
     @trixi_timeit timer() "volume integral" begin
@@ -1195,7 +1426,7 @@ function calc_gradient!(backend::Nothing, gradients, u_transformed, t,
 
     # Calculate boundary fluxes
     @trixi_timeit timer() "boundary flux" begin
-        calc_boundary_flux_gradient!(cache, t,
+        calc_boundary_flux_gradient!(cache, u_transformed, t,
                                      boundary_conditions_parabolic, mesh,
                                      equations_parabolic,
                                      dg.surface_integral, dg)
@@ -1230,7 +1461,8 @@ function calc_gradient!(backend::Nothing, gradients, u_transformed, t,
     return nothing
 end
 
-function apply_jacobian_parabolic!(gradients::NTuple{2}, mesh::AbstractMesh{2},
+function apply_jacobian_parabolic!(gradients::NTuple{2},
+                                   mesh::AbstractTensorProductMesh{2},
                                    equations_parabolic::AbstractEquationsParabolic,
                                    dg::DG, cache)
     gradients_x, gradients_y = gradients
@@ -1252,12 +1484,20 @@ function apply_jacobian_parabolic!(du::AbstractArray, mesh::TreeMesh{2},
                                    dg::DG, cache)
     @unpack inverse_jacobian = cache.elements
 
-    @threaded for element in eachelement(dg, cache)
-        factor = inverse_jacobian[element]
+    # Explicit bounds check, which allows us to assume inbounds access below
+    @boundscheck begin
+        check_axes(du, mesh, equations_parabolic, dg, cache)
+        check_axes(cache.elements, equations_parabolic, dg, cache)
+    end
 
-        for j in eachnode(dg), i in eachnode(dg)
-            for v in eachvariable(equations_parabolic)
-                du[v, i, j, element] *= factor
+    @threaded for element in eachelement(dg, cache)
+        @inbounds begin
+            factor = inverse_jacobian[element]
+
+            for j in eachnode(dg), i in eachnode(dg)
+                for v in eachvariable(equations_parabolic)
+                    du[v, i, j, element] *= factor
+                end
             end
         end
     end
@@ -1276,20 +1516,33 @@ function calc_sources_parabolic!(du, u, gradients, t, source_terms_parabolic,
                                  equations_parabolic::AbstractEquations{2}, dg::DG,
                                  cache)
     @unpack node_coordinates = cache.elements
+    gradients_x, gradients_y = gradients
+
+    # Explicit bounds check, which allows us to assume inbounds access below
+    @boundscheck begin
+        check_axes(u, Val(2), equations_parabolic, dg, cache)
+        check_axes(du, Val(2), equations_parabolic, dg, cache)
+        check_axes(gradients_x, Val(2), equations_parabolic, dg, cache)
+        check_axes(gradients_y, Val(2), equations_parabolic, dg, cache)
+        check_axes(cache.elements, equations_parabolic, dg, cache)
+    end
 
     @threaded for element in eachelement(dg, cache)
-        for j in eachnode(dg), i in eachnode(dg)
-            u_local = get_node_vars(u, equations_parabolic, dg, i, j, element)
-            gradients_x_local = get_node_vars(gradients[1], equations_parabolic, dg,
-                                              i, j, element)
-            gradients_y_local = get_node_vars(gradients[2], equations_parabolic, dg,
-                                              i, j, element)
-            gradients_local = (gradients_x_local, gradients_y_local)
-            x_local = get_node_coords(node_coordinates, equations_parabolic, dg,
-                                      i, j, element)
-            du_local = source_terms_parabolic(u_local, gradients_local, x_local, t,
-                                              equations_parabolic)
-            add_to_node_vars!(du, du_local, equations_parabolic, dg, i, j, element)
+        @inbounds begin
+            for j in eachnode(dg), i in eachnode(dg)
+                u_local = get_node_vars(u, equations_parabolic, dg, i, j, element)
+                gradients_x_local = get_node_vars(gradients_x, equations_parabolic, dg,
+                                                  i, j, element)
+                gradients_y_local = get_node_vars(gradients_y, equations_parabolic, dg,
+                                                  i, j, element)
+                gradients_local = (gradients_x_local, gradients_y_local)
+                x_local = get_node_coords(node_coordinates, equations_parabolic, dg,
+                                          i, j, element)
+                du_local = source_terms_parabolic(u_local, gradients_local, x_local, t,
+                                                  equations_parabolic)
+                add_to_node_vars!(du, du_local, equations_parabolic, dg,
+                                  i, j, element)
+            end
         end
     end
 

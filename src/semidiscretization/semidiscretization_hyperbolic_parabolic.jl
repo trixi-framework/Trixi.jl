@@ -11,31 +11,32 @@
 A struct containing everything needed to describe a spatial semidiscretization
 of a mixed hyperbolic-parabolic conservation law.
 """
-struct SemidiscretizationHyperbolicParabolic{Mesh, Equations, EquationsParabolic,
-                                             InitialCondition,
-                                             BoundaryConditions,
-                                             BoundaryConditionsParabolic,
-                                             SourceTerms, SourceTermsParabolic,
-                                             Solver, SolverParabolic,
-                                             Cache, CacheParabolic} <:
-       AbstractSemidiscretization
+mutable struct SemidiscretizationHyperbolicParabolic{Mesh, Equations,
+                                                     EquationsParabolic,
+                                                     InitialCondition,
+                                                     BoundaryConditions,
+                                                     BoundaryConditionsParabolic,
+                                                     SourceTerms, SourceTermsParabolic,
+                                                     Solver, SolverParabolic,
+                                                     Cache, CacheParabolic} <:
+               AbstractSemidiscretization
     mesh::Mesh
 
-    equations::Equations
-    equations_parabolic::EquationsParabolic
+    equations::Equations # cannot be const due to `GlmSpeedCallback`
+    const equations_parabolic::EquationsParabolic
 
     # This guy is a bit messy since we abuse it as some kind of "exact solution"
     # although this doesn't really exist...
-    initial_condition::InitialCondition
+    const initial_condition::InitialCondition
 
-    boundary_conditions::BoundaryConditions
-    boundary_conditions_parabolic::BoundaryConditionsParabolic
+    const boundary_conditions::BoundaryConditions
+    const boundary_conditions_parabolic::BoundaryConditionsParabolic
 
-    source_terms::SourceTerms
-    source_terms_parabolic::SourceTermsParabolic
+    const source_terms::SourceTerms
+    const source_terms_parabolic::SourceTermsParabolic
 
-    solver::Solver
-    solver_parabolic::SolverParabolic
+    const solver::Solver
+    const solver_parabolic::SolverParabolic
 
     cache::Cache
     cache_parabolic::CacheParabolic
@@ -62,15 +63,23 @@ end
                                           solver_parabolic=default_parabolic_solver(),
                                           source_terms=nothing,
                                           source_terms_parabolic=nothing,
-                                          bboundary_conditions,
+                                          boundary_conditions,
                                           RealT=real(solver),
-                                          uEltype=RealT)
+                                          uEltype=RealT,
+                                          aux_field=nothing)
 
 Construct a semidiscretization of a hyperbolic-parabolic PDE.
 
 Boundary conditions must be provided explicitly as a tuple of two boundary conditions, where the first entry corresponds to the
 hyperbolic part and the second to the parabolic part. The boundary conditions for the hyperbolic and parabolic part can be
 either passed as `NamedTuple` or as a single boundary condition that is applied to all boundaries.
+
+`aux_field` is a function `aux_field(x, equations)` returning the auxiliary variables at
+the node coordinates `x`. It is required for equations using auxiliary variables and must
+not be passed otherwise, see [`nauxvariables`](@ref). The auxiliary variables are
+evaluated once when the semidiscretization is created and are passed to both the
+hyperbolic and the parabolic terms, so the parabolic equations must have the same
+number of auxiliary variables as the hyperbolic equations.
 """
 function SemidiscretizationHyperbolicParabolic(mesh, equations::Tuple,
                                                initial_condition, solver;
@@ -80,7 +89,8 @@ function SemidiscretizationHyperbolicParabolic(mesh, equations::Tuple,
                                                boundary_conditions,
                                                # `RealT` is used as real type for node locations etc.
                                                # while `uEltype` is used as element type of solutions etc.
-                                               RealT = real(solver), uEltype = RealT)
+                                               RealT = real(solver), uEltype = RealT,
+                                               aux_field = nothing)
     equations, equations_parabolic = equations
 
     @assert ndims(mesh) == ndims(equations)
@@ -90,9 +100,19 @@ function SemidiscretizationHyperbolicParabolic(mesh, equations::Tuple,
         throw(ArgumentError("Current implementation of parabolic terms requires the same number of conservative and gradient variables."))
     end
 
+    # The parabolic terms receive the same auxiliary variables as the hyperbolic terms
+    if nauxvariables(equations_parabolic) != nauxvariables(equations)
+        throw(ArgumentError("`$(nameof(typeof(equations_parabolic)))` has " *
+                            "$(nauxvariables(equations_parabolic)) auxiliary variables " *
+                            "but `$(nameof(typeof(equations)))` has " *
+                            "$(nauxvariables(equations)), see `nauxvariables`"))
+    end
+
     boundary_conditions, boundary_conditions_parabolic = boundary_conditions
 
-    cache = create_cache(mesh, equations, solver, RealT, uEltype)
+    cache = create_cache_hyperbolic(mesh, equations, solver, RealT, uEltype)
+    cache = (; cache..., create_cache_aux(mesh, equations, solver, cache, aux_field)...)
+
     _boundary_conditions = digest_boundary_conditions(boundary_conditions,
                                                       mesh, solver, cache)
     check_periodicity_mesh_boundary_conditions(mesh, _boundary_conditions)
@@ -132,6 +152,9 @@ function SemidiscretizationHyperbolicParabolic(mesh, equations::Tuple,
                                                                           performance_counter)
 end
 
+# @eval due to @muladd
+@eval Adapt.@adapt_structure(SemidiscretizationHyperbolicParabolic)
+
 # Create a new semidiscretization but change some parameters compared to the input.
 # `Base.similar` follows a related concept but would require us to `copy` the `mesh`,
 # which would impact the performance. Instead, `SciMLBase.remake` has exactly the
@@ -148,17 +171,21 @@ function remake(semi::SemidiscretizationHyperbolicParabolic;
                 source_terms = semi.source_terms,
                 source_terms_parabolic = semi.source_terms_parabolic,
                 boundary_conditions = semi.boundary_conditions,
-                boundary_conditions_parabolic = semi.boundary_conditions_parabolic)
+                boundary_conditions_parabolic = semi.boundary_conditions_parabolic,
+                aux_field = nauxvariables(equations) > 0 ? get_aux_field(semi.cache) :
+                            nothing)
     # TODO: Which parts do we want to `remake`? At least the solver needs some
     #       special care if shock-capturing volume integrals are used (because of
     #       the indicators and their own caches...).
-    return SemidiscretizationHyperbolicParabolic(mesh, (equations, equations_parabolic),
-                                                 initial_condition, solver;
-                                                 solver_parabolic, source_terms,
-                                                 source_terms_parabolic,
-                                                 boundary_conditions = (boundary_conditions,
-                                                                        boundary_conditions_parabolic),
-                                                 uEltype)
+    semi_new = SemidiscretizationHyperbolicParabolic(mesh,
+                                                     (equations, equations_parabolic),
+                                                     initial_condition, solver;
+                                                     solver_parabolic, source_terms,
+                                                     source_terms_parabolic,
+                                                     boundary_conditions = (boundary_conditions,
+                                                                            boundary_conditions_parabolic),
+                                                     uEltype, aux_field)
+    return copy_tuning(semi_new, semi)
 end
 
 function Base.show(io::IO, semi::SemidiscretizationHyperbolicParabolic)
@@ -203,9 +230,44 @@ function Base.show(io::IO, ::MIME"text/plain",
 
         summary_line(io, "source terms", semi.source_terms)
         summary_line(io, "source terms parabolic", semi.source_terms_parabolic)
+        if nauxvariables(semi.equations) > 0
+            summary_line(io, "auxiliary variables", semi.cache.aux_vars.aux_field)
+        end
         summary_line(io, "solver", semi.solver |> typeof |> nameof)
         summary_line(io, "parabolic solver", semi.solver_parabolic |> typeof |> nameof)
         summary_line(io, "total #DOFs per field", ndofsglobal(semi))
+        summary_footer(io)
+    end
+end
+
+# CGSEM stores the solution element-locally like DGSEM. The summary shows both the DGSEM DOFs and the number of unique C0 nodes, cf.
+# the corresponding method for `SemidiscretizationHyperbolic`.
+function Base.show(io::IO, ::MIME"text/plain",
+                   semi::SemidiscretizationHyperbolicParabolic{<:Any, <:Any, <:Any,
+                                                               <:Any, <:Any, <:Any,
+                                                               <:Any, <:Any, <:CGSEM})
+    @nospecialize semi # reduce precompilation time
+
+    if get(io, :compact, false)
+        show(io, semi)
+    else
+        summary_header(io, "SemidiscretizationHyperbolicParabolic")
+        summary_line(io, "#spatial dimensions", ndims(semi.equations))
+        summary_line(io, "mesh", semi.mesh)
+        summary_line(io, "hyperbolic equations", semi.equations |> typeof |> nameof)
+        summary_line(io, "parabolic equations",
+                     semi.equations_parabolic |> typeof |> nameof)
+        summary_line(io, "initial condition", semi.initial_condition)
+
+        # print_boundary_conditions(io, semi)
+
+        summary_line(io, "source terms", semi.source_terms)
+        summary_line(io, "source terms parabolic", semi.source_terms_parabolic)
+        summary_line(io, "solver", semi.solver |> typeof |> nameof)
+        summary_line(io, "parabolic solver", semi.solver_parabolic |> typeof |> nameof)
+        summary_line(io, "total DGSEM #DOFs per field", ndofsglobal(semi))
+        summary_line(io, "total unique CGSEM #DOFs per field",
+                     nnodes_unique(semi.cache.assembly))
         summary_footer(io)
     end
 end
@@ -217,6 +279,10 @@ end
 end
 
 @inline Base.real(semi::SemidiscretizationHyperbolicParabolic) = real(semi.solver)
+
+function storage_type(semi::SemidiscretizationHyperbolicParabolic)
+    return storage_type(semi.mesh, semi.cache)
+end
 
 # retain dispatch on hyperbolic equations only
 @inline function mesh_equations_solver_cache(semi::SemidiscretizationHyperbolicParabolic)
@@ -258,10 +324,11 @@ end
                    colorvec_parabolic::Union{AbstractVector, Nothing} = nothing)
 
 Wrap the semidiscretization `semi` as a split ODE problem in the time interval `tspan`
-that can be passed to `solve` from the [SciML ecosystem](https://diffeq.sciml.ai/latest/).
+that can be passed to `solve` from the [SciML ecosystem](https://docs.sciml.ai/DiffEqDocs/stable/).
 The parabolic right-hand side is the first function of the split ODE problem and
 will be used by default by the implicit part of IMEX methods from the
 SciML ecosystem.
+The time span is converted to the real type `real(semi)` of the semidiscretization.
 
 Optional keyword arguments:
 - `jac_prototype_parabolic`: Expected to come from [SparseConnectivityTracer.jl](https://github.com/adrhill/SparseConnectivityTracer.jl).
@@ -282,6 +349,8 @@ function semidiscretize(semi::SemidiscretizationHyperbolicParabolic, tspan;
     if reset_threads
         Polyester.reset_threads!()
     end
+
+    tspan = convert_tspan(semi, tspan)
 
     u0_ode = compute_coefficients(first(tspan), semi)
     # TODO: MPI, do we want to synchronize loading and print debug statements, e.g. using
@@ -318,12 +387,13 @@ end
                    colorvec_parabolic::Union{AbstractVector, Nothing} = nothing)
 
 Wrap the semidiscretization `semi` as a split ODE problem in the time interval `tspan`
-that can be passed to `solve` from the [SciML ecosystem](https://diffeq.sciml.ai/latest/).
+that can be passed to `solve` from the [SciML ecosystem](https://docs.sciml.ai/DiffEqDocs/stable/).
 The parabolic right-hand side is the first function of the split ODE problem and
 will be used by default by the implicit part of IMEX methods from the
 SciML ecosystem.
 
 The initial condition etc. is taken from the `restart_file`.
+The time span is converted to the real type `real(semi)` of the semidiscretization.
 
 Optional keyword arguments:
 - `jac_prototype_parabolic`: Expected to come from [SparseConnectivityTracer.jl](https://github.com/adrhill/SparseConnectivityTracer.jl).
@@ -346,6 +416,7 @@ function semidiscretize(semi::SemidiscretizationHyperbolicParabolic, tspan,
         Polyester.reset_threads!()
     end
 
+    tspan = convert_tspan(semi, tspan)
     u0_ode = load_restart_file(semi, restart_file)
     # TODO: MPI, do we want to synchronize loading and print debug statements, e.g. using
     #       mpi_isparallel() && MPI.Barrier(mpi_comm())
@@ -396,7 +467,9 @@ function rhs_hyperbolic!(du_ode, u_ode, semi::SemidiscretizationHyperbolicParabo
 end
 
 function rhs_parabolic!(du_ode, u_ode, semi::SemidiscretizationHyperbolicParabolic, t)
-    @unpack mesh, equations_parabolic, boundary_conditions_parabolic, source_terms_parabolic, solver, solver_parabolic, cache, cache_parabolic = semi
+    @unpack mesh, equations_parabolic, boundary_conditions_parabolic,
+    source_terms_parabolic, solver, solver_parabolic, cache,
+    cache_parabolic = semi
 
     u = wrap_array(u_ode, mesh, equations_parabolic, solver, cache)
     du = wrap_array(du_ode, mesh, equations_parabolic, solver, cache)

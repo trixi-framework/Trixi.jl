@@ -16,7 +16,7 @@ equations = CompressibleEulerEquations3D(1.4)
 #
 # which are test cases for the viscous flow.
 #
-# A tutorial for the invscid case can be found for the SU2 Code (https://github.com/su2code/SU2):
+# A tutorial for the inviscid case can be found for the SU2 Code (https://github.com/su2code/SU2):
 # https://su2code.github.io/tutorials/Inviscid_ONERAM6/
 
 @inline function initial_condition(x, t, equations::CompressibleEulerEquations3D)
@@ -165,6 +165,7 @@ callbacks = CallbackSet(summary_callback,
 
 ###############################################################################
 
-sol = solve(ode, SSPRK43(); abstol = 1.0e-6, reltol = 1.0e-6,
+sol = solve(ode, SSPRK43(thread = Trixi.Threaded());
+            abstol = 1.0e-6, reltol = 1.0e-6,
             dt = 1e-8,
             ode_default_options()..., callback = callbacks);

@@ -1,12 +1,16 @@
 """
-    T8codeMesh{NDIMS} <: AbstractMesh{NDIMS}
+    T8codeMesh{NDIMS} <: AbstractTensorProductMesh{NDIMS}
 
 An unstructured curved mesh based on trees that uses the C library
 ['t8code'](https://github.com/DLR-AMR/t8code)
 to manage trees and mesh refinement.
+
+!!! note
+    Trixi.jl supports for now only the tensor-product elements of t8code, i.e. quadrilaterals and hexahedra.
+    As a standalone package, t8code supports also other element types.
 """
 mutable struct T8codeMesh{NDIMS, RealT <: Real, IsParallel, NDIMSP2, NNODES} <:
-               AbstractMesh{NDIMS}
+               AbstractTensorProductMesh{NDIMS}
     forest::T8code.ForestWrapper
     const is_parallel::IsParallel
 
@@ -87,10 +91,8 @@ end
 
 const T8codeMeshSerial{NDIMS} = T8codeMesh{NDIMS, <:Real, <:False}
 const T8codeMeshParallel{NDIMS} = T8codeMesh{NDIMS, <:Real, <:True}
-@inline mpi_parallel(mesh::T8codeMeshSerial) = False()
 @inline mpi_parallel(mesh::T8codeMeshParallel) = True()
 
-@inline Base.ndims(::T8codeMesh{NDIMS}) where {NDIMS} = NDIMS
 @inline Base.real(::T8codeMesh{NDIMS, RealT}) where {NDIMS, RealT} = RealT
 
 @inline ntrees(mesh::T8codeMesh) = size(mesh.tree_node_coordinates)[end]
@@ -480,12 +482,13 @@ function T8codeMesh(trees_per_dimension; polydeg = 1,
     end
 
     do_partition = 0
+    cmesh = t8_cmesh_new()
     if NDIMS == 2
-        cmesh = t8_cmesh_new_brick_2d(trees_per_dimension..., periodicity...,
-                                      sc_MPI_COMM_WORLD)
+        t8_cmesh_new_brick_2d(cmesh, trees_per_dimension..., periodicity...,
+                              sc_MPI_COMM_WORLD)
     elseif NDIMS == 3
-        cmesh = t8_cmesh_new_brick_3d(trees_per_dimension..., periodicity...,
-                                      sc_MPI_COMM_WORLD)
+        t8_cmesh_new_brick_3d(cmesh, trees_per_dimension..., periodicity...,
+                              sc_MPI_COMM_WORLD)
     end
 
     do_face_ghost = mpi_isparallel()
@@ -493,9 +496,10 @@ function T8codeMesh(trees_per_dimension; polydeg = 1,
     forest = t8_forest_new_uniform(cmesh, scheme, initial_refinement_level, do_face_ghost,
                                    mpi_comm())
 
-    # Non-periodic boundaries.
+    # Initialize boundary information matrix with symbol for no boundary / internal connection
     boundary_names = fill(Symbol("---"), 2 * NDIMS, prod(trees_per_dimension))
 
+    # Non-periodic boundaries
     for itree in 1:t8_forest_get_num_global_trees(forest)
         if !periodicity[1]
             boundary_names[1, itree] = :x_neg
@@ -631,7 +635,8 @@ conforming mesh from a `p4est_connectivity` data structure.
                                     same-level siblings, thus allowing to coarsen again.
 """
 function T8codeMesh(conn::Ptr{p4est_connectivity}; kwargs...)
-    cmesh = t8_cmesh_new_from_p4est(conn, mpi_comm(), 0)
+    cmesh = t8_cmesh_new()
+    t8_cmesh_new_from_p4est(cmesh, conn, mpi_comm(), 0)
 
     return T8codeMesh(cmesh; kwargs...)
 end
@@ -657,7 +662,8 @@ conforming mesh from a `p4est_connectivity` data structure.
                                     same-level siblings, thus allowing to coarsen again.
 """
 function T8codeMesh(conn::Ptr{p8est_connectivity}; kwargs...)
-    cmesh = t8_cmesh_new_from_p8est(conn, mpi_comm(), 0)
+    cmesh = t8_cmesh_new()
+    t8_cmesh_new_from_p8est(cmesh, conn, mpi_comm(), 0)
 
     return T8codeMesh(cmesh; kwargs...)
 end
@@ -742,7 +748,8 @@ function T8codeMesh(meshfile::GmshFile{NDIMS}; kwargs...) where {NDIMS}
 
     meshfile_prefix, meshfile_suffix = splitext(meshfile.path)
 
-    cmesh = t8_cmesh_from_msh_file(meshfile_prefix, 0, mpi_comm(), NDIMS, 0, 0)
+    cmesh = t8_cmesh_new()
+    t8_cmesh_from_msh_file(Ref(cmesh), meshfile_prefix, 0, mpi_comm(), NDIMS, 0, 0)
 
     return T8codeMesh(cmesh; kwargs...)
 end
@@ -855,11 +862,15 @@ function T8codeMesh(meshfile::AbaqusFile{NDIMS};
 end
 
 function t8_cmesh_new_from_connectivity(connectivity::Ptr{p4est_connectivity}, comm)
-    return t8_cmesh_new_from_p4est(connectivity, comm, 0)
+    cmesh = t8_cmesh_new()
+    t8_cmesh_new_from_p4est(cmesh, connectivity, comm, 0)
+    return cmesh
 end
 
 function t8_cmesh_new_from_connectivity(connectivity::Ptr{p8est_connectivity}, comm)
-    return t8_cmesh_new_from_p8est(connectivity, comm, 0)
+    cmesh = t8_cmesh_new()
+    t8_cmesh_new_from_p8est(cmesh, connectivity, comm, 0)
+    return cmesh
 end
 
 """
@@ -893,15 +904,18 @@ function T8codeMeshCubedSphere(trees_per_face_dimension, layers, inner_radius,
                                polydeg, RealT = Float64, initial_refinement_level = 0,
                                partition_allow_for_coarsening = true)
     NDIMS = 3
-    cmesh = t8_cmesh_new_cubed_spherical_shell(inner_radius, thickness,
-                                               trees_per_face_dimension,
-                                               layers, mpi_comm())
+    cmesh = t8_cmesh_new()
+    t8_cmesh_new_cubed_spherical_shell(cmesh, inner_radius, thickness,
+                                       trees_per_face_dimension,
+                                       layers, mpi_comm())
     do_face_ghost = mpi_isparallel()
     scheme = t8_scheme_new_default()
     forest = t8_forest_new_uniform(cmesh, scheme, initial_refinement_level, do_face_ghost,
                                    mpi_comm())
 
     num_trees = t8_cmesh_get_num_trees(cmesh)
+
+    # Initialize boundary information matrix with symbol for no boundary / internal connection
     boundary_names = fill(Symbol("---"), 2 * NDIMS, num_trees)
     for itree in 1:num_trees
         boundary_names[5, itree] = :inside
@@ -1223,7 +1237,7 @@ function count_interfaces(forest, ndims)
                     neighbor_level = t8_element_get_level(scheme, neighbor_eclass,
                                                           neighbor_leaves[1])
 
-                    # neighbor indices are < num_local_elements for for local leaves
+                    # neighbor indices are < num_local_elements for local leaves
                     # and >= for ghosts
                     if all(neighbor_ielements .< num_local_elements)
                         # Conforming interface: The second condition ensures we
@@ -1294,7 +1308,10 @@ function fill_mesh_info!(mesh::T8codeMesh, interfaces, mortars, boundaries,
 
     if !isnothing(mpi_mesh_info)
         #! format: off
-        remotes = t8_forest_ghost_get_remotes(mesh.forest)
+        num_remotes_ref = Ref{Cint}()
+        remotes_ptr = t8_forest_ghost_get_remotes(mesh.forest, num_remotes_ref)
+        remotes = unsafe_wrap(Array, remotes_ptr, num_remotes_ref[])
+
         ghost_num_trees = t8_forest_ghost_num_trees(mesh.forest)
 
         ghost_remote_first_elem = [num_local_elements +

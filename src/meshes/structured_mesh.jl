@@ -6,14 +6,14 @@
 #! format: noindent
 
 """
-    StructuredMesh{NDIMS} <: AbstractMesh{NDIMS}
+    StructuredMesh{NDIMS} <: AbstractTensorProductMesh{NDIMS}
 
 A structured curved mesh.
 
 Different numbers of cells per dimension are possible and arbitrary functions
 can be used as domain faces.
 """
-mutable struct StructuredMesh{NDIMS, RealT <: Real} <: AbstractMesh{NDIMS}
+mutable struct StructuredMesh{NDIMS, RealT <: Real} <: AbstractTensorProductMesh{NDIMS}
     const cells_per_dimension::NTuple{NDIMS, Int}
     const mapping::Any # Not relevant for performance
     const mapping_as_string::String
@@ -35,17 +35,20 @@ Create a StructuredMesh of the given size and shape that uses `RealT` as coordin
 - `cells_per_dimension::NTupleE{NDIMS, Int}`: the number of cells in each dimension.
 - `mapping`: a function of `NDIMS` variables to describe the mapping, which transforms
              the reference mesh to the physical domain.
-             If no `mapping_as_string` is defined, this function must be defined with the name `mapping`
-             to allow for restarts.
-             This will be changed in the future, see [https://github.com/trixi-framework/Trixi.jl/issues/541](https://github.com/trixi-framework/Trixi.jl/issues/541).
+             If no `mapping_as_string` is defined, the source code of this function must be
+             retrievable by `CodeTracking` to allow for restarts, e.g., it must be defined
+             at the top level of a file and not in a local scope.
+             The name of the function can be arbitrary.
 - `RealT::Type`: the type that should be used for coordinates.
 - `periodicity`: either a `Bool` deciding if all of the boundaries are periodic or an `NTuple{NDIMS, Bool}`
                  deciding for each dimension if the boundaries in this dimension are periodic.
 - `unsaved_changes::Bool`: if set to `true`, the mesh will be saved to a mesh file.
 - `mapping_as_string::String`: the code that defines the `mapping`.
                                If `CodeTracking` can't find the function definition, it can be passed directly here.
-                               The code string must define the mapping function with the name `mapping`.
-                               This will be changed in the future, see [https://github.com/trixi-framework/Trixi.jl/issues/541](https://github.com/trixi-framework/Trixi.jl/issues/541).
+                               If any statement of the code string defines a function or variable named
+                               `mapping`, this is used as the mapping. Otherwise, the last statement must
+                               define the mapping, either as a function definition (with an arbitrary name)
+                               or as an assignment to a variable.
 """
 function StructuredMesh(cells_per_dimension, mapping;
                         RealT = Float64,
@@ -388,7 +391,6 @@ end
 isperiodic(mesh::StructuredMesh) = all(mesh.periodicity)
 isperiodic(mesh::StructuredMesh, dimension) = mesh.periodicity[dimension]
 
-@inline Base.ndims(::StructuredMesh{NDIMS}) where {NDIMS} = NDIMS
 @inline Base.real(::StructuredMesh{NDIMS, RealT}) where {NDIMS, RealT} = RealT
 Base.size(mesh::StructuredMesh) = mesh.cells_per_dimension
 Base.size(mesh::StructuredMesh, i) = mesh.cells_per_dimension[i]

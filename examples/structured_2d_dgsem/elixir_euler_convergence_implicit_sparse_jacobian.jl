@@ -1,6 +1,7 @@
 using Trixi
 using SparseConnectivityTracer # For obtaining the Jacobian sparsity pattern
 using SparseMatrixColorings # For obtaining the coloring vector
+using LinearSolve: KLUFactorization
 using OrdinaryDiffEqSDIRK, ADTypes
 
 ###############################################################################
@@ -17,7 +18,8 @@ equations = CompressibleEulerEquations2D(1.4)
 ###############################################################################
 ### mesh ###
 
-# Mapping as described in https://arxiv.org/abs/2012.12040,
+# Mapping as described in https://arxiv.org/abs/2012.12040
+# (DOI: https://doi.org/10.1016/j.jcp.2021.110580),
 # reduced to 2D on [0, 2]^2 instead of [0, 3]^3
 function mapping(xi_, eta_)
     # Transform input variables between -1 and 1 onto [0,2]
@@ -63,7 +65,7 @@ du_ode = similar(u0_ode)
 ### Compute the Jacobian sparsity pattern ###
 
 # Wrap the `Trixi.rhs_hyperbolic!` function to match the signature `f!(du, u)`, see
-# https://adrianhill.de/SparseConnectivityTracer.jl/stable/user/api/#ADTypes.jacobian_sparsity
+# https://juliadiff.org/SparseConnectivityTracer.jl/stable/user/api/#ADTypes.jacobian_sparsity
 rhs_wrapped! = function (du_ode, u0_ode)
     Trixi.rhs_hyperbolic!(du_ode, u0_ode, semi_jac_type, tspan[1])
 end
@@ -108,5 +110,7 @@ callbacks = CallbackSet(summary_callback, analysis_callback, alive_callback)
 sol = solve(ode_jac_sparse,
             # Default `AutoForwardDiff()` is not yet working, see
             # https://github.com/trixi-framework/Trixi.jl/issues/2369
-            Kvaerno4(; autodiff = AutoFiniteDiff());
+            # Choose a direct linear solver explicitly since the default of LinearSolve.jl
+            # depends on its version and can be an iterative method.
+            Kvaerno4(; autodiff = AutoFiniteDiff(), linsolve = KLUFactorization());
             dt = 0.05, save_everystep = false, callback = callbacks);

@@ -54,7 +54,7 @@ different features on different mesh types.
 | Connectivity                                                 |  *h*-nonconforming |        conforming        |          conforming          |  *h*-nonconforming  |          conforming        |
 | Element type                                                 | line, square, cube |     line, quadᵃ, hexᵃ    |             quadᵃ            |     quadᵃ, hexᵃ     |    simplex (triᵃ, tetᵃ), quadᵃ, hexᵃ    |
 | Adaptive mesh refinement                                     |          ✅         |             ❌            |               ❌              |          ✅          |               ❌            | [`AMRCallback`](@ref)
-| Solver type                                                  |   [`DGSEM`](@ref)  |      [`DGSEM`](@ref)     |        [`DGSEM`](@ref)       |   [`DGSEM`](@ref)   |       [`DGMulti`](@ref)    |
+| Solver type                                                  | [`DGSEM`](@ref), [`FDSBP`](@ref), [`BlockFV`](@ref) |      [`DGSEM`](@ref)     | [`DGSEM`](@ref), [`FDSBP`](@ref) | [`DGSEM`](@ref), [`CGSEM`](@ref), [`BlockFV`](@ref) |       [`DGMulti`](@ref)    |
 | Domain                                                       |      hypercube     |     mapped hypercube     |           arbitrary          |      arbitrary      |       arbitrary    |
 | Weak form                                                    |          ✅         |             ✅            |               ✅              |          ✅          |               ✅            | [`VolumeIntegralWeakForm`](@ref)
 | Flux differencing                                            |          ✅         |             ✅            |               ✅              |          ✅          |               ✅            | [`VolumeIntegralFluxDifferencing`](@ref)
@@ -74,7 +74,7 @@ In this case, you can still use this flux on curvilinear meshes by rotating it, 
 
 ## Time integration methods
 
-Trixi.jl is compatible with the [SciML ecosystem for ordinary differential equations](https://diffeq.sciml.ai/latest/).
+Trixi.jl is compatible with the [SciML ecosystem for ordinary differential equations](https://docs.sciml.ai/DiffEqDocs/stable/).
 In particular, a spatial semidiscretization can be wrapped in an ODE problem
 using [`semidiscretize`](@ref). A [`SemidiscretizationHyperbolic`](@ref) uses
 `Trixi.rhs_hyperbolic!`, a [`SemidiscretizationParabolic`](@ref) uses

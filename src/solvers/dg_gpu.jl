@@ -1,6 +1,6 @@
-@inline function get_node_turbo(turbo_local, ::Val{NAUX},
-                                indices...) where {NAUX}
-    return ntuple(v -> (@inbounds turbo_local[v, indices...]), Val(NAUX))
+@inline function get_node_turbo(turbo_local, ::Val{NTURBO},
+                                indices...) where {NTURBO}
+    return ntuple(v -> (@inbounds turbo_local[v, indices...]), Val(NTURBO))
 end
 
 # This is a general fallback for volume integral kernels, parallelizing across
@@ -12,15 +12,14 @@ function calc_volume_integral!(backend::Backend, du, u, mesh,
                                have_nonconservative_terms, equations,
                                volume_integral, dg::DGSEM, cache)
     nelements(dg, cache) == 0 && return nothing
-
-    # Reset du
-    # In the usual (CPU) code, this is called at the beginning of rhs_hyperbolic!
-    # However, we can significantly improve the performance on GPUs by avoiding
-    # launching an additional kernel for this memory reset. Thus, specialized
-    # GPU volume kernels write directly into the existing `du` array, and we reset
-    # it here for the general (fallback) case.
-    @trixi_timeit_ext backend timer() "reset ∂u/∂t" begin
-        set_zero!(du, dg, cache)
+    # Explicit bounds check, which allows us to assume inbounds access in the kernel
+    @boundscheck begin
+        check_axes(u, mesh, equations, dg, cache)
+        check_axes(du, mesh, equations, dg, cache)
+        # Required, e.g., for the `contravariant_vectors` of curvilinear meshes
+        check_axes(cache.elements, equations, dg, cache)
+        check_axes_volume_integrals(mesh, equations, volume_integral, dg, cache)
+        check_axes_aux(get_aux_vars(cache), equations, dg, cache)
     end
 
     kernel! = volume_integral_KAkernel!(backend)
@@ -31,10 +30,23 @@ function calc_volume_integral!(backend::Backend, du, u, mesh,
     return nothing
 end
 
-@kernel function volume_integral_KAkernel!(du, u, MeshT,
-                                           have_nonconservative_terms, equations,
-                                           volume_integral, dg::DGSEM, cache)
+# Julia does not specialize on arguments of type `Type` or `Function` that are only
+# passed through to other functions but not used directly, see
+# https://docs.julialang.org/en/v1/manual/performance-tips/#Be-aware-of-when-Julia-avoids-specializing
+# With the KernelAbstractions.jl v0.9 CPU backend, kernels are ordinary Julia functions, so
+# this leads to dynamic dispatch (and allocations) for every element or node.
+# Thus, kernel arguments such as `MeshT`, `source_terms`, or `boundary_condition` need a
+# type parameter (e.g., `::Type{MeshT}` or `source_terms::Source` with
+# `where {MeshT}` or `where {Source}`) or a type annotation matching all methods of the
+# called functions (e.g., `MeshT::Type{<:Union{P4estMesh{3}, T8codeMesh{3}}}`) to
+# avoid this. GPU backends always specialize fully.
+@kernel inbounds=true function volume_integral_KAkernel!(du, u, ::Type{MeshT},
+                                                         have_nonconservative_terms,
+                                                         equations,
+                                                         volume_integral, dg::DGSEM,
+                                                         cache) where {MeshT}
     element = @index(Global)
+    set_zero_element!(du, element)
     volume_integral_kernel!(du, u, element, MeshT, have_nonconservative_terms,
                             equations, volume_integral, dg, cache)
 end
@@ -46,7 +58,13 @@ function check_flux_differencing_shared_memory(kernel::Union{HalfSweep, FullSwee
     equations = semi.equations
     volume_integral = semi.solver.volume_integral
 
-    nshared = nvariables(equations)
+    # Both kernels stage the solution and the auxiliary variables in shared memory.
+    # `HalfSweep` also stages one two-point flux per node, so that each flux is computed
+    # only once for both nodes of the pair.
+    nshared = nvariables(equations) + nauxvariables(equations)
+    if kernel isa HalfSweep
+        nshared += nvariables(equations)
+    end
 
     if volume_integral isa VolumeIntegralFluxDifferencing
         volume_flux = volume_integral.volume_flux
@@ -56,18 +74,20 @@ function check_flux_differencing_shared_memory(kernel::Union{HalfSweep, FullSwee
         end
     end
 
-    shared_memory = nshared * nnodes(dg)^3 * sizeof(real(dg))
+    # One workgroup handles all nodes of an element
+    nnodes_element = nnodes(dg)^ndims(semi)
+    shared_memory = nshared * nnodes_element * sizeof(real(dg))
 
     if shared_memory > 48 * 1024
         @warn "The shared memory required by the selected flux differencing kernel may exceed the limit of the GPU.
-        In case, consider using `flux_differencing_kernel = FullSweepGlobal()`." flux_differencing_kernel=kernel nvariables=nvariables(semi.equations) polydeg=polydeg(dg) shared_memory=Base.format_bytes(shared_memory)
+        In case, consider using `tuning = Tuning(flux_differencing_kernel = FullSweepGlobal())` in `trixi_adapt`." flux_differencing_kernel=kernel nvariables=nvariables(semi.equations) nauxvariables=nauxvariables(semi.equations) polydeg=polydeg(dg) shared_memory=Base.format_bytes(shared_memory)
     end
 
-    workgroup_size = nnodes(dg)^3
+    workgroup_size = nnodes_element
 
     if workgroup_size > 1024
         @warn "The workgroup size required by the selected flux differencing kernel likely exceeds the device limit.
-        Please, consider reducing the polynomial degree or using `flux_differencing_kernel = FullSweepGlobal()`." flux_differencing_kernel=kernel nvariables=nvariables(semi.equations) polydeg=polydeg(dg) workgroup_size
+        Please, consider reducing the polynomial degree or using `tuning = Tuning(flux_differencing_kernel = FullSweepGlobal())` in `trixi_adapt`." flux_differencing_kernel=kernel nvariables=nvariables(semi.equations) polydeg=polydeg(dg) workgroup_size
     end
 
     return nothing

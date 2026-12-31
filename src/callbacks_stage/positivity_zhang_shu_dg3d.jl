@@ -6,7 +6,8 @@
 #! format: noindent
 
 function limiter_zhang_shu!(u, threshold::Real, variable,
-                            mesh::AbstractMesh{3}, equations, dg::DGSEM, cache)
+                            mesh::AbstractTensorProductMesh{3}, equations, dg::DGSEM,
+                            cache)
     @threaded for element in eachelement(dg, cache)
         # determine minimum value
         value_min = typemax(eltype(u))
@@ -49,8 +50,10 @@ end
 # - Arpit Babbar, Praveen Chandrashekar (2025)
 #   Lax-Wendroff flux reconstruction on adaptive curvilinear meshes with
 #   error based time stepping for hyperbolic conservation laws
-#   [doi: 10.1016/j.jcp.2024.113622](https://doi.org/10.1016/j.jcp.2024.113622)
-function limiter_zhang_shu!(u, threshold::Real, variable, mesh::AbstractMesh{3},
+#   [arXiv: 2402.11926](https://arxiv.org/abs/2402.11926)
+#   [DOI: 10.1016/j.jcp.2024.113622](https://doi.org/10.1016/j.jcp.2024.113622)
+function limiter_zhang_shu!(u, threshold::Real, variable,
+                            mesh::AbstractTensorProductMesh{3},
                             equations, dg::DGSEM, cache,
                             element_ids_new, u_mean_refined_elements)
     @assert length(element_ids_new)==size(u_mean_refined_elements, 2) "The length of `element_ids_new` must match the second dimension of `u_mean_refined_elements`."
@@ -102,7 +105,8 @@ end
 # To ensure admissibility after the coarsening step, we apply the limiter to
 # the coarsened elements.
 function limiter_zhang_shu!(u, threshold::Real, variable,
-                            mesh::AbstractMesh{3}, equations, dg::DGSEM, cache,
+                            mesh::AbstractTensorProductMesh{3}, equations, dg::DGSEM,
+                            cache,
                             element_ids_new)
     # Apply limiter to coarsened elements
     @threaded for element in element_ids_new
