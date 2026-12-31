@@ -101,6 +101,20 @@ function create_model_vars(equations::AbstractDiffusionModel, n_nodes, n_element
     return zeros(uEltype, nmodelvars(equations), node_sizes..., n_elements)
 end
 
+# The model variables of a `DiffusionModelSum` are a tuple containing the model
+# variables of each member, i.e., an array for a diffusion model and `nothing` for
+# other parabolic equations.
+function create_model_vars(equations::DiffusionModelSum, n_nodes, n_elements, uEltype)
+    return map(equations.models) do model
+        return create_model_vars(model, n_nodes, n_elements, uEltype)
+    end
+end
+
+function create_model_vars(equations::AbstractEquationsParabolic, n_nodes, n_elements,
+                           uEltype)
+    return nothing
+end
+
 # Since the `cache` is a `NamedTuple`, the check is resolved at compile time.
 @inline function get_model_vars(cache)
     return haskey(cache, :model_vars) ? cache.model_vars : nothing
@@ -116,12 +130,38 @@ end
 Base.@propagate_inbounds function get_model_node_vars(model_vars::AbstractArray,
                                                       equations::AbstractDiffusionModel,
                                                       dg::DG, indices...)
+    return (_get_model_node_vars(model_vars, equations, dg, indices...),)
+end
+
+Base.@propagate_inbounds function _get_model_node_vars(model_vars::AbstractArray,
+                                                       equations::AbstractDiffusionModel,
+                                                       dg::DG, indices...)
     # Explicit bounds check, which can be removed by calling this function with `@inbounds`
     @boundscheck checkbounds(model_vars, Base.OneTo(nmodelvars(equations)), indices...)
     # Assume inbounds access now
-    model_vars_node = SVector(ntuple(@inline(v->@inbounds model_vars[v, indices...]),
-                                     Val(nmodelvars(equations))))
-    return (model_vars_node,)
+    return SVector(ntuple(@inline(v->@inbounds model_vars[v, indices...]),
+                          Val(nmodelvars(equations))))
+end
+
+# The model variables of a `DiffusionModelSum` at a node are a tuple containing the
+# model variables of each member, which are `nothing` for parabolic equations that are
+# not a diffusion model.
+Base.@propagate_inbounds function get_model_node_vars(model_vars::Tuple,
+                                                      equations::DiffusionModelSum,
+                                                      dg::DG, indices...)
+    return (_get_model_node_vars_sum(model_vars, equations.models, dg, indices...),)
+end
+
+@inline _get_model_node_vars(::Nothing, equations, ::DG, indices...) = nothing
+
+@inline _get_model_node_vars_sum(::Tuple{}, ::Tuple{}, ::DG, indices...) = ()
+
+Base.@propagate_inbounds function _get_model_node_vars_sum(model_vars::Tuple,
+                                                           models::Tuple, dg::DG,
+                                                           indices...)
+    return (_get_model_node_vars(first(model_vars), first(models), dg, indices...),
+            _get_model_node_vars_sum(Base.tail(model_vars), Base.tail(models), dg,
+                                     indices...)...)
 end
 
 # Compute the model variables of a diffusion model. This is called once per evaluation
@@ -134,17 +174,53 @@ end
 
 function calc_model_vars!(cache, u, u_transformed, gradients, t, mesh,
                           equations_parabolic::AbstractDiffusionModel, dg)
-    model_vars = get_model_vars(cache)
+    @trixi_timeit timer() "diffusion model variables" begin
+        calc_model_vars_checked!(get_model_vars(cache), u, u_transformed, gradients, t,
+                                 equations_parabolic, mesh, dg, cache)
+    end
+
+    return nothing
+end
+
+function calc_model_vars_checked!(model_vars::AbstractArray, u, u_transformed,
+                                  gradients, t, equations_parabolic, mesh, dg, cache)
     # TODO: The model variables are not resized when the mesh is adapted
     if size(model_vars, ndims(model_vars)) != nelements(dg, cache)
         throw(ArgumentError("Diffusion models do not support adaptive mesh refinement."))
     end
 
-    @trixi_timeit timer() "diffusion model variables" begin
-        calc_model_vars!(model_vars, u, u_transformed, gradients, t,
-                         equations_parabolic, mesh, dg, cache)
-    end
+    calc_model_vars!(model_vars, u, u_transformed, gradients, t,
+                     equations_parabolic, mesh, dg, cache)
+    return nothing
+end
 
+# Members of a `DiffusionModelSum` that are not a diffusion model
+@inline function calc_model_vars_checked!(::Nothing, u, u_transformed, gradients, t,
+                                          equations_parabolic, mesh, dg, cache)
+    return nothing
+end
+
+# Compute the model variables of all members of a `DiffusionModelSum`
+@inline function calc_model_vars_checked!(model_vars::Tuple, u, u_transformed,
+                                          gradients, t,
+                                          equations_parabolic::DiffusionModelSum,
+                                          mesh, dg, cache)
+    calc_model_vars_sum!(model_vars, u, u_transformed, gradients, t,
+                         equations_parabolic.models, mesh, dg, cache)
+    return nothing
+end
+
+@inline function calc_model_vars_sum!(::Tuple{}, u, u_transformed, gradients, t,
+                                      ::Tuple{}, mesh, dg, cache)
+    return nothing
+end
+
+@inline function calc_model_vars_sum!(model_vars::Tuple, u, u_transformed, gradients, t,
+                                      models::Tuple, mesh, dg, cache)
+    calc_model_vars_checked!(first(model_vars), u, u_transformed, gradients, t,
+                             first(models), mesh, dg, cache)
+    calc_model_vars_sum!(Base.tail(model_vars), u, u_transformed, gradients, t,
+                         Base.tail(models), mesh, dg, cache)
     return nothing
 end
 
@@ -186,11 +262,21 @@ end
 
 # The first model variable of a diffusion model (e.g., the artificial viscosity)
 # can be saved by passing `extra_node_variables = (:diffusion_model,)` to the
-# `SaveSolutionCallback`.
+# `SaveSolutionCallback`. For a `DiffusionModelSum`, the first member that is a diffusion
+# model is used.
 function get_node_variable(::Val{:diffusion_model}, u, mesh, equations, dg, cache,
                            equations_parabolic::AbstractDiffusionModel,
                            cache_parabolic)
-    model_vars = get_model_vars(cache)
+    model_vars = first_model_vars(get_model_vars(cache))
     return copy(selectdim(model_vars, 1, 1))
+end
+
+first_model_vars(model_vars::AbstractArray) = model_vars
+function first_model_vars(model_vars::Tuple)
+    index = findfirst(!isnothing, model_vars)
+    if index === nothing
+        throw(ArgumentError("There are no diffusion model variables to save."))
+    end
+    return model_vars[index]
 end
 end # @muladd

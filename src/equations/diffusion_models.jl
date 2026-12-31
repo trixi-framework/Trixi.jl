@@ -160,3 +160,4 @@ end # @muladd
 include("diffusion_model_laplacian.jl")
 include("diffusion_model_navier_stokes.jl")
 include("diffusion_model_smagorinsky.jl")
+include("diffusion_model_sum.jl")
