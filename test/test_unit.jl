@@ -1391,6 +1391,89 @@ end
     end
 end
 
+@testitem "Unit: parabolic flux with diffusivities passed as an argument" setup=[
+    Setup,
+    UnitTests
+] tags=[:misc_part1] begin
+    using Trixi: diffusivities
+
+    # Check that the flux is consistent with `diffusivities` and that it is linear in
+    # the diffusivities, i.e., that no coefficient is hidden in the equations.
+    function check_flux_diffusivities(u, gradients, equations_parabolic)
+        coefficients = @inferred diffusivities(u, equations_parabolic)
+        for orientation in 1:ndims(equations_parabolic)
+            flux_reference = flux(u, gradients, orientation, equations_parabolic)
+            @test flux_reference ≈ flux(u, gradients, orientation, coefficients,
+                       equations_parabolic)
+            @test 3 * flux_reference ≈ flux(u, gradients, orientation,
+                       3 * coefficients, equations_parabolic)
+        end
+        return nothing
+    end
+
+    rho, v1, v2, v3, p = 1.0, 0.1, -0.2, 0.3, 2.0
+    for ndims_ in 1:3
+        gradients = ntuple(d -> SVector(ntuple(v -> sinpi(0.1 * v + 0.3 * d),
+                                               ndims_ + 2)), ndims_)
+        if ndims_ == 1
+            equations = CompressibleEulerEquations1D(1.4)
+            u = prim2cons(SVector(rho, v1, p), equations)
+            navier_stokes = CompressibleNavierStokesDiffusion1D
+            equations_laplace = (LaplaceDiffusion1D(0.01, equations),
+                                 LaplaceDiffusionEntropyVariables1D(0.01, equations))
+        elseif ndims_ == 2
+            equations = CompressibleEulerEquations2D(1.4)
+            u = prim2cons(SVector(rho, v1, v2, p), equations)
+            navier_stokes = CompressibleNavierStokesDiffusion2D
+            equations_laplace = (LaplaceDiffusion2D(0.01, equations),
+                                 LaplaceDiffusionEntropyVariables2D(0.01, equations))
+        else
+            equations = CompressibleEulerEquations3D(1.4)
+            u = prim2cons(SVector(rho, v1, v2, v3, p), equations)
+            navier_stokes = CompressibleNavierStokesDiffusion3D
+            equations_laplace = (LaplaceDiffusion3D(0.01, equations),
+                                 LaplaceDiffusionEntropyVariables3D(0.01, equations))
+        end
+
+        for gradient_variables in (GradientVariablesPrimitive(),
+                                   GradientVariablesEntropy())
+            equations_parabolic = navier_stokes(equations; mu = 0.01, Prandtl = 0.72,
+                                                gradient_variables)
+            u_transformed = Trixi.gradient_variable_transformation(equations_parabolic)(u,
+                                                                                        equations_parabolic)
+            check_flux_diffusivities(u_transformed, gradients, equations_parabolic)
+            @test diffusivities(u_transformed, equations_parabolic) ≈
+                  SVector(0.01, 0.01 * equations_parabolic.kappa_over_mu)
+        end
+
+        for equations_parabolic in equations_laplace
+            u_transformed = Trixi.gradient_variable_transformation(equations_parabolic)(u,
+                                                                                        equations_parabolic)
+            check_flux_diffusivities(u_transformed, gradients, equations_parabolic)
+        end
+    end
+
+    let equations_parabolic = LinearDiffusionEquation1D(0.1)
+        check_flux_diffusivities(SVector(1.0), (SVector(0.5),), equations_parabolic)
+    end
+    let equations_parabolic = LinearDiffusionEquation2D(0.1)
+        check_flux_diffusivities(SVector(1.0), (SVector(0.5), SVector(-0.2)),
+                                 equations_parabolic)
+    end
+
+    let equations = IdealGlmMhdEquations2D(1.4)
+        equations_parabolic = ViscoResistiveMhd2D(equations; mu = 0.01, Prandtl = 0.72,
+                                                  eta = 0.02)
+        u = prim2cons(SVector(rho, v1, v2, v3, p, 0.5, -0.3, 0.2, 0.1), equations)
+        gradients = ntuple(d -> SVector(ntuple(v -> sinpi(0.1 * v + 0.3 * d), 9)), 2)
+        u_transformed = Trixi.gradient_variable_transformation(equations_parabolic)(u,
+                                                                                    equations_parabolic)
+        check_flux_diffusivities(u_transformed, gradients, equations_parabolic)
+        @test diffusivities(u_transformed, equations_parabolic) ≈
+              SVector(0.01, 0.01 * equations_parabolic.kappa_over_mu, 0.02)
+    end
+end
+
 # It is for many equations possible to compute ρ ⋅ p more efficiently
 # than computing the pressure (and density if needed) separately and then multiplying.
 # This is due to the computation of the kinetic energy term, which usually involves

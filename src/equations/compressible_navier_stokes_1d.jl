@@ -186,6 +186,28 @@ end
 # where one sets the magnetic field components equal to 0.
 @inline function flux(u, gradients, orientation::Integer,
                       equations::CompressibleNavierStokesDiffusion1D)
+    return flux(u, gradients, orientation, diffusivities(u, equations), equations)
+end
+
+# Dynamic viscosity `mu` and thermal conductivity `kappa` used in the parabolic flux.
+# Here, `u` is assumed to be the "transformed" variables specified by
+# `gradient_variable_transformation`.
+@inline function diffusivities(u, equations::CompressibleNavierStokesDiffusion1D)
+    # In the simplest cases, the user passed in `mu` or `mu()`
+    # (which returns just a constant) but
+    # more complex functions like Sutherland's law are possible.
+    # `dynamic_viscosity` is a helper function that handles both cases
+    # by dispatching on the type of `equations.mu`.
+    mu = dynamic_viscosity(u, equations)
+    kappa = equations.kappa_over_mu * mu
+    return SVector(mu, kappa)
+end
+
+# Version of the parabolic flux taking the dynamic viscosity `mu` and the thermal
+# conductivity `kappa` as an argument, see `diffusivities`.
+@inline function flux(u, gradients, orientation::Integer, diffusivities_,
+                      equations::CompressibleNavierStokesDiffusion1D)
+    mu, kappa = diffusivities_
     # Here, `u` is assumed to be the "transformed" variables specified by `gradient_variable_transformation`.
     v1, _ = convert_transformed_to_velocity_temperature(u, equations)
     # Here `gradients` is assumed to contain the gradients of the primitive variables (rho, v1, T)
@@ -205,23 +227,17 @@ end
     tau_11 = 4 * dv1dx / 3
 
     # Fourier's law q = -kappa * grad(T) = -kappa * grad(p / (R rho))
-    # with thermal conductivity constant kappa = gamma μ R / ((gamma-1) Pr)
+    # with thermal conductivity kappa = gamma μ R / ((gamma-1) Pr), see `diffusivities`.
     # Note, the gas constant R cancels mathematically in this formulation. However,
-    # it is included in both `kappa_over_mu` and the temperature gradient since the
+    # it is included in both `kappa` and the temperature gradient since the
     # gradient variables and boundary conditions use the temperature T = p / (R rho).
-    q1 = equations.kappa_over_mu * dTdx
-
-    # In the simplest cases, the user passed in `mu` or `mu()`
-    # (which returns just a constant) but
-    # more complex functions like Sutherland's law are possible.
-    # `dynamic_viscosity` is a helper function that handles both cases
-    # by dispatching on the type of `equations.mu`.
-    mu = dynamic_viscosity(u, equations)
+    # The heat flux is not multiplied by `mu` below since `kappa` is passed separately.
+    q1 = kappa * dTdx
 
     # parabolic flux components in the x-direction
     f1 = 0
     f2 = tau_11 * mu
-    f3 = (v1 * tau_11 + q1) * mu
+    f3 = v1 * tau_11 * mu + q1
 
     return SVector(f1, f2, f3)
 end

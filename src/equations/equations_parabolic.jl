@@ -12,6 +12,25 @@ gradient_variable_transformation(::AbstractEquationsParabolic) = cons2cons
 # type `AbstractEquationsParabolic{NDIMS, NVARS, GradientVariablesConservative}`.
 struct GradientVariablesConservative end
 
+"""
+    diffusivities(u, equations_parabolic::AbstractEquationsParabolic)
+
+Return the diffusion coefficients used by the parabolic flux of `equations_parabolic`
+at a node, e.g., a scalar diffusivity for [`LaplaceDiffusion2D`](@ref) or an `SVector`
+of the dynamic viscosity and the thermal conductivity for
+[`CompressibleNavierStokesDiffusion2D`](@ref). Here, `u` are the variables specified
+by [`gradient_variable_transformation`](@ref).
+
+The parabolic flux can be evaluated with other coefficients by calling
+`flux(u, gradients, orientation, diffusivities, equations_parabolic)`. The method
+`flux(u, gradients, orientation, equations_parabolic)` is equivalent to passing
+`diffusivities(u, equations_parabolic)`.
+
+!!! warning "Experimental implementation"
+    This is an experimental feature and may change in future releases.
+"""
+function diffusivities end
+
 include("laplace_diffusion.jl")
 
 include("laplace_diffusion_entropy_variables.jl")

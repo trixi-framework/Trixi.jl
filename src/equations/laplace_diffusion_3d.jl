@@ -41,20 +41,22 @@ end
 end
 
 # no orientation specified since the flux is vector-valued
-@inline function flux(u, gradients, orientation::Integer,
+@inline function flux(u, gradients, orientation::Integer, diffusivity,
                       equations_parabolic::LaplaceDiffusion3D)
     dudx, dudy, dudz = gradients
     if orientation == 1
-        return SVector(equations_parabolic.diffusivity * dudx)
+        return SVector(diffusivity * dudx)
     elseif orientation == 2
-        return SVector(equations_parabolic.diffusivity * dudy)
+        return SVector(diffusivity * dudy)
     else  # if orientation == 3
-        return SVector(equations_parabolic.diffusivity * dudz)
+        return SVector(diffusivity * dudz)
     end
 end
 
-# Version for equations with auxiliary variables
-@inline function flux(u, aux, gradients, orientation::Integer,
+# Version for equations with auxiliary variables. The `gradients` are restricted to
+# tuples to distinguish this method from the one taking the diffusivity as an argument,
+# which has the same number of arguments.
+@inline function flux(u, aux, gradients::Tuple, orientation::Integer,
                       equations_parabolic::LaplaceDiffusion3D)
     return flux(u, gradients, orientation, equations_parabolic)
 end

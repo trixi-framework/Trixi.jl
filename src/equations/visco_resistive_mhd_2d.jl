@@ -126,10 +126,26 @@ end
 #  MHD Equations. Part II: Subcell Finite Volume Shock Capturing"
 @inline function flux(u, gradients, orientation::Integer,
                       equations::ViscoResistiveMhd2D)
+    return flux(u, gradients, orientation, diffusivities(u, equations), equations)
+end
+
+# Dynamic viscosity `mu`, thermal conductivity `kappa`, and magnetic resistivity `eta`
+# used in the parabolic flux.
+@inline function diffusivities(u, equations::ViscoResistiveMhd2D)
+    @unpack mu, eta = equations
+    kappa = equations.kappa_over_mu * mu
+    return SVector(mu, kappa, eta)
+end
+
+# Version of the parabolic flux taking the dynamic viscosity `mu`, the thermal
+# conductivity `kappa`, and the magnetic resistivity `eta` as an argument,
+# see `diffusivities`.
+@inline function flux(u, gradients, orientation::Integer, diffusivities_,
+                      equations::ViscoResistiveMhd2D)
+    mu, kappa, eta = diffusivities_
+
     # Here, `u` is assumed to be the "transformed" variables specified by `gradient_variable_transformation`.
     rho, v1, v2, v3, T, B1, B2, B3, psi = convert_transformed_to_primitive(u, equations)
-
-    @unpack eta = equations
 
     # Here, `convert_derivative_to_primitive`, converts the gradients stored in `gradients`
     # to the gradients of the primitive variables (rho, v1, v2, v3, T)
@@ -159,14 +175,10 @@ end
     # Fick's law q = -kappa * grad(T) = -kappa * grad(p / (R rho))
     # with thermal diffusivity constant kappa = gamma μ R / ((gamma-1) Pr)
     # Note, the gas constant cancels under this formulation, so it is not present
-    # in the implementation
-    q1 = equations.kappa_over_mu * dTdx
-    q2 = equations.kappa_over_mu * dTdy
-
-    # Constant dynamic viscosity is copied to a variable for readability.
-    # Offers flexibility for dynamic viscosity via Sutherland's law where it depends
-    # on temperature and reference values, Ts and Tref such that mu(T)
-    mu = equations.mu
+    # in the implementation.
+    # The heat flux is not multiplied by `mu` below since `kappa` is passed separately.
+    q1 = kappa * dTdx
+    q2 = kappa * dTdy
 
     if orientation == 1
         # viscous flux components in the x-direction
@@ -174,7 +186,7 @@ end
         f2 = tau_11 * mu
         f3 = tau_12 * mu
         f4 = tau_13 * mu
-        f5 = (v1 * tau_11 + v2 * tau_12 + v3 * tau_13 + q1) * mu +
+        f5 = (v1 * tau_11 + v2 * tau_12 + v3 * tau_13) * mu + q1 +
              (B2 * (dB2dx - dB1dy) + B3 * dB3dx) * eta
         f6 = zero(rho)
         f7 = (dB2dx - dB1dy) * eta
@@ -189,7 +201,7 @@ end
         g2 = tau_12 * mu # tau_21 * mu
         g3 = tau_22 * mu
         g4 = tau_23 * mu
-        g5 = (v1 * tau_12 + v2 * tau_22 + v3 * tau_23 + q2) * mu +
+        g5 = (v1 * tau_12 + v2 * tau_22 + v3 * tau_23) * mu + q2 +
              (B1 * (dB1dy - dB2dx) + B3 * dB3dy) * eta
         g6 = (dB1dy - dB2dx) * eta
         g7 = zero(rho)

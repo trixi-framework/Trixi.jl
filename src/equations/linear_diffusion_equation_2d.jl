@@ -40,13 +40,13 @@ varnames(::typeof(cons2entropy), ::LinearDiffusionEquation2D) = ("scalar",)
 @inline entropy(u::Real, ::LinearDiffusionEquation2D) = 0.5f0 * u^2
 @inline entropy(u, equations::LinearDiffusionEquation2D) = entropy(u[1], equations)
 
-@inline function flux(u, gradients, orientation::Integer,
+@inline function flux(u, gradients, orientation::Integer, diffusivity,
                       equations::LinearDiffusionEquation2D)
     dudx, dudy = gradients
     if orientation == 1
-        return SVector(equations.diffusivity * dudx)
+        return SVector(diffusivity * dudx)
     else # if orientation == 2
-        return SVector(equations.diffusivity * dudy)
+        return SVector(diffusivity * dudy)
     end
 end
 end # @muladd

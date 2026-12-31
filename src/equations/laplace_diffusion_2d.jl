@@ -33,13 +33,13 @@ function varnames(variable_mapping, equations_parabolic::LaplaceDiffusion2D)
     return varnames(variable_mapping, equations_parabolic.equations_hyperbolic)
 end
 
-@inline function flux(u, gradients, orientation::Integer,
+@inline function flux(u, gradients, orientation::Integer, diffusivity,
                       equations_parabolic::LaplaceDiffusion2D)
     dudx, dudy = gradients
     if orientation == 1
-        return SVector(equations_parabolic.diffusivity * dudx)
+        return SVector(diffusivity * dudx)
     else # if orientation == 2
-        return SVector(equations_parabolic.diffusivity * dudy)
+        return SVector(diffusivity * dudy)
     end
 end
 

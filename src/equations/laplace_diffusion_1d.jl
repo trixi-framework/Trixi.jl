@@ -33,11 +33,11 @@ function varnames(variable_mapping, equations_parabolic::LaplaceDiffusion1D)
     return varnames(variable_mapping, equations_parabolic.equations_hyperbolic)
 end
 
-@inline function flux(u, gradients, orientation::Integer,
+@inline function flux(u, gradients, orientation::Integer, diffusivity,
                       equations_parabolic::LaplaceDiffusion1D)
     dudx, = gradients # Extract first (and only) component from gradients
     # orientation == 1
-    return equations_parabolic.diffusivity * dudx
+    return diffusivity * dudx
 end
 
 # Dirichlet and Neumann boundary conditions for use with parabolic solvers in weak form.
