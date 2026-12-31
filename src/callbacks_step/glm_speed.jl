@@ -12,7 +12,7 @@ Update the divergence cleaning wave speed `c_h` according to the time step
 computed in [`StepsizeCallback`](@ref) for the ideal GLM-MHD equations, the multi-component
 GLM-MHD equations, and the multi-ion GLM-MHD equations.
 If a [`StepsizeCallback`](@ref) is used, `cfl` must be set to the same value as there. Otherwise,
-`c_h` is scaled by the ratio of the two CFL numbers.
+`c_h` is scaled by the ratio of the two different CFL numbers.
 As for standard [`StepsizeCallback`](@ref) `cfl` can be either set to a `Real` number or
 a function of time `t` returning a `Real` number.
 
@@ -118,8 +118,8 @@ function calc_dt_for_glm_scaling(integrator, glm_speed_callback)
         # Moreover, error-based time steps are not related to the fastest physical waves:
         # a small time step would result in a large `c_h`, making the system stiffer.
         # Thus, we compute a CFL-based time step here, which is only used to scale `c_h`.
-        # This does not require a `StepsizeCallback`. Parabolic terms are ignored since
-        # they do not affect the wave speeds. The value of `cfl` does not matter since `c_h`
+        # This does not require a `StepsizeCallback`.
+        # The value of `cfl` does not matter since `c_h`
         # is the ratio of two time steps that are both proportional to it.
         dt = calculate_dt(integrator.u, integrator.t, glm_speed_callback.cfl,
                           Returns(0), integrator.p)
