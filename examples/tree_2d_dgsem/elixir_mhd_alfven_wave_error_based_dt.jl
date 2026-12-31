@@ -36,9 +36,9 @@ analysis_callback = AnalysisCallback(semi, interval = analysis_interval)
 alive_callback = AliveCallback(analysis_interval = analysis_interval)
 
 # The time step is chosen by the error-based step size control of the time integration
-# method, so there is no `StepsizeCallback`. In this case, the value of `cfl` cancels out
-# when computing the divergence cleaning speed.
-glm_speed_callback = GlmSpeedCallback(glm_scale = 0.5, cfl = 1.0)
+# method, so there is no `StepsizeCallback` and we do not need to specify a `cfl` number for
+# the `GlmSpeedCallback`.
+glm_speed_callback = GlmSpeedCallback(glm_scale = 0.5)
 
 callbacks = CallbackSet(summary_callback,
                         analysis_callback,

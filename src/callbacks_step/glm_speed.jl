@@ -6,19 +6,20 @@
 #! format: noindent
 
 """
-    GlmSpeedCallback(; glm_scale=0.5, cfl, semi_indices=())
+    GlmSpeedCallback(; glm_scale=0.5, cfl=1.0, semi_indices=())
 
 Update the divergence cleaning wave speed `c_h` according to the time step
 computed in [`StepsizeCallback`](@ref) for the ideal GLM-MHD equations, the multi-component
 GLM-MHD equations, and the multi-ion GLM-MHD equations.
-The `cfl` number should be set to the same value as for the time step size calculation.
+If a [`StepsizeCallback`](@ref) is used, `cfl` must be set to the same value as there. Otherwise,
+`c_h` is scaled by the ratio of the two CFL numbers.
 As for standard [`StepsizeCallback`](@ref) `cfl` can be either set to a `Real` number or
 a function of time `t` returning a `Real` number.
 
 This callback can also be used with adaptive, error-based time stepping, i.e., without a
 [`StepsizeCallback`](@ref). In this case, `c_h` is computed from the CFL-based time step for the
-current solution instead of the time step chosen by the time integration method. Then, the
-value of `cfl` cancels out and does not affect `c_h`.
+current solution instead of the time step chosen by the time integration method, and
+`cfl` does not need to be specified.
 
 The `glm_scale` ensures that the GLM wave speed is lower than the fastest physical waves in the MHD
 solution and should thus be set to a value within the interval [0,1]. Note that `glm_scale = 0`
@@ -64,7 +65,7 @@ function Base.show(io::IO, ::MIME"text/plain",
     end
 end
 
-function GlmSpeedCallback(; glm_scale = 0.5f0, cfl, semi_indices = Int[])
+function GlmSpeedCallback(; glm_scale = 0.5f0, cfl = 1.0f0, semi_indices = Int[])
     @assert 0<=glm_scale<=1 "glm_scale must be between 0 and 1"
 
     cfl_function = isa(cfl, Real) ? Returns(cfl) : cfl
@@ -118,9 +119,12 @@ function calc_dt_for_glm_scaling(integrator, glm_speed_callback)
         # a small time step would result in a large `c_h`, making the system stiffer.
         # Thus, we compute a CFL-based time step here, which is only used to scale `c_h`.
         # This does not require a `StepsizeCallback`. Parabolic terms are ignored since
-        # they do not affect the wave speeds.
-        return calculate_dt(integrator.u, integrator.t, glm_speed_callback.cfl,
-                            Returns(0), integrator.p)
+        # they do not affect the wave speeds. The value of `cfl` does not matter since `c_h`
+        # is the ratio of two time steps that are both proportional to it.
+        dt = calculate_dt(integrator.u, integrator.t, glm_speed_callback.cfl,
+                          Returns(0), integrator.p)
+        # `cfl` may have a different real type than the simulation
+        return convert(typeof(get_proposed_dt(integrator)), dt)
     else
         return get_proposed_dt(integrator)
     end

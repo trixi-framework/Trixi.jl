@@ -99,9 +99,13 @@ end
     # The cleaning speed must not depend on the time step chosen by the time integration
     # method or on `cfl`. It must be the same as for CFL-based time stepping.
     integrator = init(ode, RDPK3SpFSAL49(); ode_default_options()...,
-                      callback = GlmSpeedCallback(glm_scale = 0.5, cfl = 0.3))
+                      callback = GlmSpeedCallback(glm_scale = 0.5))
     c_h_adaptive = semi.equations.c_h
     @test isfinite(c_h_adaptive)
+
+    integrator = init(ode, RDPK3SpFSAL49(); ode_default_options()...,
+                      callback = GlmSpeedCallback(glm_scale = 0.5, cfl = 0.3))
+    @test semi.equations.c_h ≈ c_h_adaptive
 
     cfl = 1.5
     integrator = init(ode, CarpenterKennedy2N54(williamson_condition = false);
@@ -109,6 +113,22 @@ end
                       callback = CallbackSet(StepsizeCallback(cfl = cfl),
                                              GlmSpeedCallback(glm_scale = 0.5, cfl = cfl)))
     @test semi.equations.c_h ≈ c_h_adaptive
+
+    # The real type of `cfl` may differ from the real type of the simulation
+    solver_f32 = DGSEM(polydeg = 3, surface_flux = surface_flux,
+                       volume_integral = VolumeIntegralFluxDifferencing(volume_flux),
+                       RealT = Float32)
+    mesh_f32 = TreeMesh((0.0f0, 0.0f0), (sqrt(2.0f0), sqrt(2.0f0)),
+                        initial_refinement_level = 4,
+                        periodicity = true, RealT = Float32)
+    semi_f32 = SemidiscretizationHyperbolic(mesh_f32, IdealGlmMhdEquations2D(5.0f0 / 3),
+                                            initial_condition, solver_f32;
+                                            boundary_conditions = boundary_condition_periodic)
+    ode_f32 = semidiscretize(semi_f32, (0.0f0, 2.0f0))
+    integrator = init(ode_f32, RDPK3SpFSAL49(); ode_default_options()...,
+                      callback = GlmSpeedCallback(glm_scale = 0.5, cfl = 0.3))
+    @test semi_f32.equations.c_h isa Float32
+    @test semi_f32.equations.c_h ≈ c_h_adaptive
 
     # Ensure that we do not have excessive memory allocations
     # (e.g., from type instabilities)
