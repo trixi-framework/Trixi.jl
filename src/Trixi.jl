@@ -233,7 +233,8 @@ export AcousticPerturbationEquations2D,
        LinearElasticityEquations1D,
        PassiveTracerEquations
 
-export NonIdealCompressibleEulerEquations1D, NonIdealCompressibleEulerEquations2D
+export NonIdealCompressibleEulerEquations1D, NonIdealCompressibleEulerEquations2D,
+       NonIdealCompressibleEulerEquations3D
 export IdealGas, ThermallyPerfectGas9PolyFit,
        VanDerWaals, PengRobinson, HelmholtzIdealGas
 

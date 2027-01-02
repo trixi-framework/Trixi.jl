@@ -13,7 +13,7 @@
 
 Thermally perfect gas with ideal gas relation
 ```math
-p = \rho R_specific T = \frac{R_specific T}{V}
+p = \rho R_\text{specific} T = \frac{R_\text{specific} T}{V}
 ```
 and calorically imperfect (i.e., non-constant), temperature-dependent heat capacities ``c_p(T), c_v(T)``
 represented by piecewise NASA 9-coefficient polynomials, see
@@ -23,7 +23,7 @@ represented by piecewise NASA 9-coefficient polynomials, see
 
 For each temperature interval, the dimensionless heat capacity at constant pressure is
 ```math
-\frac{c_p(T)}{R_specific} = a_1 T^{-2} + a_2 T^{-1} + a_3 + a_4 T + a_5 T^2 + a_6 T^3 + a_7 T^4.
+\frac{c_p(T)}{R_\text{specific}} = a_1 T^{-2} + a_2 T^{-1} + a_3 + a_4 T + a_5 T^2 + a_6 T^3 + a_7 T^4.
 ```
 The corresponding enthalpy and entropy are obtained by integrating `c_p(T)` and
 `c_v(T) = c_p(T) - R_specific`.

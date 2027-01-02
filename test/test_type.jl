@@ -400,6 +400,77 @@ end
     end
 end
 
+@testitem "Type stability: NonIdeal Compressible Euler 3D" setup=[Setup, TypeStability] tags=[:misc_part1] begin
+    for RealT in (Float32, Float64)
+        equations_ideal_gas = @inferred NonIdealCompressibleEulerEquations3D(IdealGas(RealT(2)))
+        a, b, gamma, R = RealT.((10, 0.01, 1.4, 287))
+        equations_vdw = @inferred NonIdealCompressibleEulerEquations3D(VanDerWaals(; a,
+                                                                                   b,
+                                                                                   gamma,
+                                                                                   R))
+
+        for equations in (equations_ideal_gas, equations_vdw)
+            x = SVector(zero(RealT), zero(RealT), zero(RealT))
+            t = zero(RealT)
+            u = u_ll = u_inner = cons = SVector(one(RealT), RealT(0.1), RealT(0.2),
+                                                RealT(-0.1), RealT(1000))
+            u_rr = SVector(RealT(1.1), RealT(0.2), RealT(-0.1), RealT(0.1), RealT(1100))
+            normal_direction = SVector(one(RealT), RealT(2), RealT(-0.5))
+
+            surface_flux_function = flux_lax_friedrichs
+
+            for orientation in 1:3
+                @test eltype(@inferred flux(u, orientation, equations)) == RealT
+                @test eltype(@inferred flux_terashima_etal(u_ll, u_rr, orientation,
+                                                           equations)) == RealT
+                @test typeof(@inferred max_abs_speed(u_ll, u_rr, orientation,
+                                                     equations)) == RealT
+                @test eltype(@inferred min_max_speed_davis(u_ll, u_rr, orientation,
+                                                           equations)) == RealT
+                @test typeof(@inferred velocity(u, orientation, equations)) == RealT
+                for direction in (2 * orientation - 1, 2 * orientation)
+                    @test eltype(@inferred boundary_condition_slip_wall(u_inner,
+                                                                        orientation,
+                                                                        direction, x, t,
+                                                                        surface_flux_function,
+                                                                        equations)) ==
+                          RealT
+                end
+            end
+
+            @test eltype(@inferred flux(u, normal_direction, equations)) == RealT
+            @test eltype(@inferred flux_terashima_etal(u_ll, u_rr, normal_direction,
+                                                       equations)) == RealT
+            @test typeof(@inferred max_abs_speed(u_ll, u_rr, normal_direction,
+                                                 equations)) == RealT
+            @test eltype(@inferred min_max_speed_davis(u_ll, u_rr, normal_direction,
+                                                       equations)) == RealT
+            @test eltype(@inferred boundary_condition_slip_wall(u_inner, normal_direction,
+                                                                x, t,
+                                                                surface_flux_function,
+                                                                equations)) == RealT
+
+            q = cons2thermo(u, equations)
+            @test eltype(@inferred Trixi.max_abs_speeds(u, equations)) == RealT
+            @test eltype(@inferred cons2prim(u, equations)) == RealT
+            @test eltype(@inferred cons2thermo(u, equations)) == RealT
+            @test eltype(@inferred thermo2cons(q, equations)) == RealT
+            @test eltype(@inferred cons2entropy(u, equations)) == RealT
+
+            @test typeof(@inferred Trixi.density(u, equations)) == RealT
+            @test eltype(@inferred velocity(u, equations)) == RealT
+            @test typeof(@inferred pressure(u, equations)) == RealT
+            @test typeof(@inferred density_pressure(u, equations)) == RealT
+            @test typeof(@inferred entropy(cons, equations)) == RealT
+            @test typeof(@inferred energy_internal(cons, equations)) == RealT
+        end
+
+        adapted_neq3d = @inferred Trixi.trixi_adapt(Array, Float32, equations_vdw)
+        @test adapted_neq3d isa NonIdealCompressibleEulerEquations3D
+        @test typeof(adapted_neq3d.equation_of_state.gamma) == Float32
+    end
+end
+
 @testitem "Type stability: Compressible Euler 2D" setup=[Setup, TypeStability] tags=[:misc_part1] begin
     for RealT in (Float32, Float64)
         # set gamma = 2 for the coupling convergence test

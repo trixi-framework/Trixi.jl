@@ -269,6 +269,31 @@ end
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
 end
 
+@testitem "TreeMesh3D Euler: elixir_euler_nonideal_density_wave.jl" setup=[
+    Setup,
+    TreeMesh3DEuler
+] tags=[:tree_part4] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_euler_nonideal_density_wave.jl"),
+                        tspan=(0.0, 1.0),
+                        l2=[
+                            0.0028544555391787443,
+                            0.0002848781927139738,
+                            0.000570614717803517,
+                            0.00028587805499367166,
+                            0.10812416971995173
+                        ],
+                        linf=[
+                            0.010646808506294958,
+                            0.0010574915610667424,
+                            0.0021191947705024305,
+                            0.0010713065842765518,
+                            0.4441980396394172
+                        ])
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+end
+
 @testitem "TreeMesh3D Euler: elixir_euler_ec.jl" setup=[Setup, TreeMesh3DEuler] tags=[:tree_part4] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_euler_ec.jl"),
                         l2=[
