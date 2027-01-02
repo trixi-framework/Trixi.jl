@@ -24,6 +24,65 @@ end
     end
 end
 
+@testitem "T8codeMesh2D: test t8code mesh from Gmsh file with CAD geometry" setup=[
+    Setup,
+    T8codeMesh2D
+] tags=[:t8code_part1] begin
+    using Trixi: Trixi, T8codeMesh
+    using LinearAlgebra: norm
+
+    # Quadrilateral mesh of the square [-1, 1]^2 with a circular hole of radius 0.5 around
+    # the origin, created with Gmsh. The `.brep` file contains the CAD geometry and must
+    # have the same prefix as the `.msh` file.
+    mesh_file = Trixi.download("https://media.githubusercontent.com/media/DLR-AMR/t8data/b2bbd7b2df6458a3bf18845bdc7dc088ea4b1f0b/meshes/trixi/tests/square_with_hole.msh",
+                               joinpath(EXAMPLES_DIR, "square_with_hole.msh"))
+    Trixi.download("https://media.githubusercontent.com/media/DLR-AMR/t8data/b2bbd7b2df6458a3bf18845bdc7dc088ea4b1f0b/meshes/trixi/tests/square_with_hole.brep",
+                   joinpath(EXAMPLES_DIR, "square_with_hole.brep"))
+
+    # Without a `.brep` file next to the `.msh` file, CAD geometry cannot be used.
+    mktempdir() do path
+        mesh_file_without_cad = cp(mesh_file, joinpath(path, basename(mesh_file)))
+        @test_throws AssertionError T8codeMesh(mesh_file_without_cad, 2;
+                                               use_cad_geometry = true)
+    end
+
+    # Using CAD geometry requires t8code with OpenCASCADE support, which is not available
+    # in all builds of t8code. In this case, the constructor throws an error.
+    cad_available = try
+        T8codeMesh(mesh_file, 2; use_cad_geometry = true)
+        true
+    catch err
+        @test occursin("OpenCASCADE", sprint(showerror, err))
+        false
+    end
+
+    # Iterate over all mesh nodes and check that no node is closer than the radius
+    # of the circle. Curved elements place their nodes on the circles boundary and can
+    # therefore not get closer to the center. Linear cells would linearly interpolate
+    # and place their nodes in between other nodes. Since the circle is convex, this would
+    # place nodes inside the circle.
+    if cad_available
+        # Smallest distance of all mesh nodes from the center of the hole
+        function min_radius(mesh)
+            coordinates = mesh.tree_node_coordinates
+            # One column per node
+            nodes = reshape(coordinates, size(coordinates, 1), :)
+            return minimum(norm, eachcol(nodes))
+        end
+
+        mesh_cad = T8codeMesh(mesh_file, 2; polydeg = 3, use_cad_geometry = true)
+        mesh_linear = T8codeMesh(mesh_file, 2; polydeg = 3, use_cad_geometry = false)
+
+        # With CAD geometry, the boundary of the hole is represented exactly, so no node
+        # lies inside the hole.
+        @test isapprox(min_radius(mesh_cad), 0.5, atol = 1.0e-10)
+        # The straight faces of the linear geometry cut into the hole.
+        @test min_radius(mesh_linear) < 0.5 - 1.0e-3
+    else
+        @test_skip false # t8code without OpenCASCADE support
+    end
+end
+
 @testitem "T8codeMesh2D: test t8code mesh from p4est connectivity" setup=[
     Setup,
     T8codeMesh2D
