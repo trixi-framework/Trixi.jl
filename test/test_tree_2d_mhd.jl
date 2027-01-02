@@ -67,6 +67,74 @@ end
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
 end
 
+@testitem "TreeMesh2D MHD: elixir_mhd_alfven_wave_error_based_dt.jl" setup=[
+    Setup,
+    TreeMesh2DMHD
+] tags=[:tree_part3] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR,
+                                 "elixir_mhd_alfven_wave_error_based_dt.jl"),
+                        l2=[
+                            1.6619883094401467e-6,
+                            1.1216912656921775e-6,
+                            1.121691265704769e-6,
+                            1.567880307381835e-6,
+                            1.1730654375875911e-6,
+                            1.215102292258374e-6,
+                            1.2151022922493401e-6,
+                            1.6404188715838009e-6,
+                            4.722586492472686e-7
+                        ],
+                        linf=[
+                            7.897244017840421e-6,
+                            8.068713310507847e-6,
+                            8.068713302153419e-6,
+                            1.1480816645259573e-5,
+                            6.889644793894867e-6,
+                            8.460403685406348e-6,
+                            8.460403703058894e-6,
+                            1.1077764181688377e-5,
+                            2.4975037295556846e-6
+                        ])
+
+    # The cleaning speed must not depend on the time step chosen by the time integration
+    # method or on `cfl`. It must be the same as for CFL-based time stepping.
+    integrator = init(ode, RDPK3SpFSAL49(); ode_default_options()...,
+                      callback = GlmSpeedCallback(glm_scale = 0.5))
+    c_h_adaptive = semi.equations.c_h
+    @test isfinite(c_h_adaptive)
+
+    integrator = init(ode, RDPK3SpFSAL49(); ode_default_options()...,
+                      callback = GlmSpeedCallback(glm_scale = 0.5, cfl = 0.3))
+    @test semi.equations.c_h ≈ c_h_adaptive
+
+    cfl = 1.5
+    integrator = init(ode, CarpenterKennedy2N54(williamson_condition = false);
+                      dt = 1, ode_default_options()...,
+                      callback = CallbackSet(StepsizeCallback(cfl = cfl),
+                                             GlmSpeedCallback(glm_scale = 0.5, cfl = cfl)))
+    @test semi.equations.c_h ≈ c_h_adaptive
+
+    # The real type of `cfl` may differ from the real type of the simulation
+    solver_f32 = DGSEM(polydeg = 3, surface_flux = surface_flux,
+                       volume_integral = VolumeIntegralFluxDifferencing(volume_flux),
+                       RealT = Float32)
+    mesh_f32 = TreeMesh((0.0f0, 0.0f0), (sqrt(2.0f0), sqrt(2.0f0)),
+                        initial_refinement_level = 4,
+                        periodicity = true, RealT = Float32)
+    semi_f32 = SemidiscretizationHyperbolic(mesh_f32, IdealGlmMhdEquations2D(5.0f0 / 3),
+                                            initial_condition, solver_f32;
+                                            boundary_conditions = boundary_condition_periodic)
+    ode_f32 = semidiscretize(semi_f32, (0.0f0, 2.0f0))
+    integrator = init(ode_f32, RDPK3SpFSAL49(); ode_default_options()...,
+                      callback = GlmSpeedCallback(glm_scale = 0.5, cfl = 0.3))
+    @test semi_f32.equations.c_h isa Float32
+    @test semi_f32.equations.c_h ≈ c_h_adaptive
+
+    # Ensure that we do not have excessive memory allocations
+    # (e.g., from type instabilities)
+    @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
+end
+
 @testitem "TreeMesh2D MHD: elixir_mhd_alfven_wave_dirichlet.jl" setup=[Setup, TreeMesh2DMHD] tags=[:tree_part3] begin
     @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_mhd_alfven_wave_dirichlet.jl"),
                         l2=[

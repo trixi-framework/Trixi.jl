@@ -149,7 +149,8 @@ more callbacks, you need to turn them into a `CallbackSet` first by calling
         * `StepsizeCallback` must be called after `AMRCallback` to accommodate potential changes to
           the mesh
         * `GlmSpeedCallback` must be called after `StepsizeCallback` because the step size affects
-          the value of `c_h`
+          the value of `c_h`. It can also be used without a `StepsizeCallback` for adaptive,
+          error-based time stepping
         * `LBMCollisionCallback` is already part of the calculations of the next time step and
           should therefore be called after `StepsizeCallback`
 
