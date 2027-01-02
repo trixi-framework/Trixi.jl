@@ -465,3 +465,26 @@ end
     # The shock capturing is active, i.e., the low-order method is used
     @test maximum(indicator_sc.cache.alpha) > 0
 end
+
+@testitem "DGMulti3D: load mesh file (Tet, SBP)" setup=[Setup, DGMulti3D] tags=[:unstructured_dgmulti] begin
+    using SummationByParts: SummationByParts
+
+    diagE_nodes = StartUpDG.SummationByPartsDiagE{StartUpDG.LobattoFaceNodes}
+    # The default quadrature degree is `2 * polydeg - 1 = 3`
+    for approximation_type in (SBP(), SBP(diagE_nodes(quadrature_degree = 4)))
+        dg = DGMulti(; polydeg = 2, element_type = Tet(), approximation_type)
+        mesh = DGMultiMesh(dg, (2, 2, 2))
+        mktempdir() do dir
+            mesh_file = Trixi.save_mesh_file(mesh, dg.basis, dir)
+            loaded_mesh = Trixi.load_mesh_serial(mesh_file, RealT = Float64)
+            @test all(loaded_mesh.md.xyz .≈ mesh.md.xyz)
+        end
+
+        str = Trixi.get_approximation_type_string(dg.basis.approximation_type)
+        @test Trixi.get_approximation_type_from_string(str) == dg.basis.approximation_type
+    end
+
+    # String representation in files written by Trixi.jl v0.18.14 and earlier
+    str = "SBP{StartUpDG.SummationByPartsDiagE{StartUpDG.LobattoFaceNodes}}"
+    @test Trixi.get_approximation_type_from_string(str) == SBP(diagE_nodes())
+end
