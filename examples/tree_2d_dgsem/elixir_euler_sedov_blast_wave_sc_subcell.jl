@@ -46,10 +46,11 @@ surface_flux = FluxLaxFriedrichs(max_abs_speed_naive)
 volume_flux = flux_chandrashekar
 basis = LobattoLegendreBasis(3)
 limiter_idp = SubcellLimiterIDP(equations, basis;
+                                positivity_variables_cons = ["rho"],
+                                positivity_variables_nonlinear = [pressure],
                                 local_twosided_variables_cons = ["rho"],
                                 local_onesided_variables_nonlinear = [(entropy_guermond_etal,
                                                                        min)],
-                                positivity_variables_nonlinear = [pressure],
                                 # Default parameter is not sufficient to fulfill bounds properly.
                                 max_iterations_newton = 30)
 volume_integral = VolumeIntegralSubcellLimiting(limiter_idp;
