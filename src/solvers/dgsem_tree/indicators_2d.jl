@@ -7,7 +7,8 @@
 
 # this method is directly used when the indicator is constructed as for shock-capturing volume integrals
 # and by the dimension-independent method called for AMR
-function create_cache_indicator(::Type{IndicatorHennemannGassner},
+function create_cache_indicator(::Union{Type{IndicatorHennemannGassner},
+                                        Type{IndicatorMavriplis}},
                                 equations::AbstractEquations{2},
                                 basis::LobattoLegendreBasis)
     uEltype = real(basis)
@@ -41,6 +42,32 @@ function check_axes_indicator_hennemann_gassner(indicator_hg,
     return nothing
 end
 
+# Evaluate `variable` at the nodes of `element` and return its modal Legendre coefficients.
+# They are stored in the thread-local storage of `indicator_cache`, see
+# `create_cache_indicator`.
+@inline function calc_modal_coefficients!(indicator_cache, variable, u, element,
+                                          mesh::AbstractTensorProductMesh{2},
+                                          equations, dg)
+    @unpack indicator_threaded, modal_threaded,
+    modal_tmp1_threaded = indicator_cache
+
+    indicator = indicator_threaded[Threads.threadid()]
+    modal = modal_threaded[Threads.threadid()]
+    modal_tmp1 = modal_tmp1_threaded[Threads.threadid()]
+
+    # Calculate indicator variables at Gauss-Lobatto nodes
+    for j in eachnode(dg), i in eachnode(dg)
+        u_local = @inbounds get_node_vars(u, equations, dg, i, j, element)
+        indicator[i, j] = variable(u_local, equations)
+    end
+
+    # Convert to modal representation
+    multiply_scalar_dimensionwise!(modal, dg.basis.inverse_vandermonde_legendre,
+                                   indicator, modal_tmp1)
+
+    return modal
+end
+
 # Use this function barrier and unpack inside to avoid passing closures to Polyester.jl
 # with @batch (@threaded).
 # Otherwise, @threaded does not work here with Julia ARM on macOS.
@@ -57,22 +84,11 @@ end
                                                    mesh::AbstractTensorProductMesh{2},
                                                    equations, dg, cache)
     @unpack alpha_max, alpha_min, alpha_smooth, variable = indicator_hg
-    @unpack alpha, alpha_tmp, indicator_threaded, modal_threaded,
-    modal_tmp1_threaded = indicator_hg.cache
-
-    indicator = indicator_threaded[Threads.threadid()]
-    modal = modal_threaded[Threads.threadid()]
-    modal_tmp1 = modal_tmp1_threaded[Threads.threadid()]
-
-    # Calculate indicator variables at Gauss-Lobatto nodes
-    for j in eachnode(dg), i in eachnode(dg)
-        u_local = @inbounds get_node_vars(u, equations, dg, i, j, element)
-        indicator[i, j] = indicator_hg.variable(u_local, equations)
-    end
+    @unpack alpha = indicator_hg.cache
 
     # Convert to modal representation
-    multiply_scalar_dimensionwise!(modal, dg.basis.inverse_vandermonde_legendre,
-                                   indicator, modal_tmp1)
+    modal = calc_modal_coefficients!(indicator_hg.cache, variable, u, element, mesh,
+                                     equations, dg)
 
     # Calculate total energies without two highest, without highest, and for all modes
     total_energy_clip2 = zero(eltype(modal))
