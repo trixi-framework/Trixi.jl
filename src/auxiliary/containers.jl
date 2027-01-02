@@ -215,6 +215,10 @@ function storage_type(::Type{<:Array})
     return Array
 end
 
+function storage_type(::Type{<:ThreadedBroadcastArray{T, N, A}}) where {T, N, A}
+    return storage_type(A)
+end
+
 function storage_type(C::Type{<:AbstractContainer})
     return storage_type(Adapt.unwrap_type(C))
 end
@@ -234,6 +238,8 @@ function trixi_backend(x)
     end
     return get_backend(x)
 end
+
+trixi_backend(x::ThreadedBroadcastArray) = trixi_backend(parent(x))
 
 # TODO: After https://github.com/SciML/RecursiveArrayTools.jl/pull/455 we need to investigate the right way to handle StaticArray as uEltype for MultiDG.
 function trixi_backend(x::VectorOfArray)
@@ -278,6 +284,13 @@ Reports the current active device and memory pool.
 function trixi_device_memory_use(backend::Union{Nothing, KernelAbstractions.Backend})
     return nothing
 end
+
+# Check whether `wrap_array` can use optimized `PtrArray`s for `u_ode`.
+# A `ThreadedBroadcastArray` is treated like the array it wraps.
+@inline function use_ptr_array(u_ode)
+    return _PREFERENCE_THREADING === :polyester && LoopVectorization.check_args(u_ode)
+end
+@inline use_ptr_array(u_ode::ThreadedBroadcastArray) = use_ptr_array(parent(u_ode))
 
 # Wrap `vector` as a multi-dimensional array of type `to` with size `size`. This is used
 # for the containers (initial creation, `resize!`, and `Adapt.adapt`) and for `wrap_array`.

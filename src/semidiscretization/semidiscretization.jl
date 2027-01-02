@@ -226,7 +226,7 @@ Optional keyword arguments:
 function semidiscretize(semi::AbstractSemidiscretization, tspan;
                         jac_prototype::Union{AbstractMatrix, Nothing} = nothing,
                         colorvec::Union{AbstractVector, Nothing} = nothing,
-                        reset_threads = true)
+                        reset_threads = true, threaded_broadcast_array = false)
     # Optionally reset Polyester.jl threads. See
     # https://github.com/trixi-framework/Trixi.jl/issues/1583
     # https://github.com/JuliaSIMD/Polyester.jl/issues/30
@@ -238,6 +238,12 @@ function semidiscretize(semi::AbstractSemidiscretization, tspan;
 
     u0_ode = compute_coefficients(first(tspan), semi) # Invoke initial condition
     rhs_semi! = default_rhs(semi)
+
+    # Broadcasting with GPU arrays is already parallel.
+    if threaded_broadcast_array && !(trixi_backend(u0_ode) isa KernelAbstractions.GPU)
+        u0_ode = ThreadedBroadcastArray(u0_ode;
+                                        parallelization_backend = _PARALLELIZATION_BACKEND)
+    end
 
     # TODO: MPI, do we want to synchronize loading and print debug statements, e.g. using
     #       mpi_isparallel() && MPI.Barrier(mpi_comm())

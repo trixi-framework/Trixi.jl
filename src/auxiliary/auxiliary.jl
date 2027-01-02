@@ -1,5 +1,5 @@
 # The following statements below outside the `@muladd begin ... end` block, as otherwise
-# Revise.jl might be broken
+# Revise.jl might be broken.
 
 include("containers.jl")
 include("math.jl")
@@ -284,6 +284,16 @@ macro threaded(expr)
     # Use `esc(quote ... end)` for nested macro calls as suggested in
     # https://github.com/JuliaLang/julia/issues/23221
     return esc(expr)
+end
+
+# Backend for loops in TrixiBase.jl, e.g., for broadcasting with `ThreadedBroadcastArray`s.
+# This is chosen to be consistent with `@threaded`, see above.
+const _PARALLELIZATION_BACKEND = @static if _PREFERENCE_THREADING === :polyester
+    TrixiBase.PolyesterBackend()
+elseif _PREFERENCE_THREADING === :serial
+    TrixiBase.SerialBackend()
+else
+    TrixiBase.ThreadsStaticBackend()
 end
 
 """
