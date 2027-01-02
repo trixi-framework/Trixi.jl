@@ -1100,3 +1100,74 @@ end
     # (e.g., from type instabilities)
     @test_allocations(Trixi.rhs_hyperbolic!, semi, sol, 1000)
 end
+
+@testitem "DGMulti2D: elixir_euler_weak_blast_wave_er.jl" setup=[Setup, DGMulti2D] tags=[:unstructured_dgmulti] begin
+    @test_trixi_include(joinpath(EXAMPLES_DIR, "elixir_euler_weak_blast_wave_er.jl"),
+                        l2=[
+                            0.06149753798568616,
+                            0.050043770509962754,
+                            0.05004377050996297,
+                            0.22481947717352743
+                        ],
+                        linf=[
+                            0.27061900594781296,
+                            0.25887360636921386,
+                            0.2588736063691923,
+                            0.965969239251661
+                        ])
+    # Only the final step, which is not relaxed, changes the entropy
+    entropy_change = (Trixi.integrate(entropy, Trixi.wrap_array(sol.u[end], semi),
+                                      semi.mesh, semi.equations, semi.solver,
+                                      semi.cache) -
+                      Trixi.integrate(entropy, Trixi.wrap_array(ode.u0, semi),
+                                      semi.mesh, semi.equations, semi.solver,
+                                      semi.cache))
+    @test abs(entropy_change) < 1.0e-9
+end
+
+@testitem "DGMulti2D: entropy relaxation methods" setup=[Setup, DGMulti2D] tags=[:unstructured_dgmulti] begin
+    using OrdinaryDiffEqLowStorageRK: OrdinaryDiffEqLowStorageRK
+    # With entropy-conservative fluxes, relaxation methods conserve the entropy up to
+    # round-off errors, also for `Polynomial` approximations with interpolation to
+    # quadrature points. The final step is not relaxed to hit the final time exactly.
+    for (approximation_type, element_type) in ((SBP(), Quad()), (Polynomial(), Tri()))
+        dg = DGMulti(polydeg = 3, element_type = element_type,
+                     approximation_type = approximation_type,
+                     surface_integral = SurfaceIntegralWeakForm(flux_ranocha),
+                     volume_integral = VolumeIntegralFluxDifferencing(flux_ranocha))
+        trixi_include(@__MODULE__,
+                      joinpath(EXAMPLES_DIR, "elixir_euler_weak_blast_wave_er.jl"),
+                      dg = dg, cells_per_dimension = (4, 4), sol = nothing)
+        function entropy_integral(u_ode)
+            Trixi.integrate(entropy, Trixi.wrap_array(u_ode, semi),
+                            semi.mesh, semi.equations, semi.solver,
+                            semi.cache)
+        end
+        entropy_initial = entropy_integral(ode.u0)
+        for algorithm in (Trixi.RelaxationRK44(), Trixi.RelaxationCKL43())
+            integrator = Trixi.init(ode, algorithm; dt = 1.0e-2)
+            entropy_deviation = 0.0
+            gamma_deviation = 0.0
+            while !integrator.finalstep
+                Trixi.step!(integrator)
+                if !integrator.finalstep
+                    entropy_deviation = max(entropy_deviation,
+                                            abs(entropy_integral(integrator.u) -
+                                                entropy_initial))
+                    gamma_deviation = max(gamma_deviation, abs(integrator.gamma - 1))
+                end
+            end
+            @test integrator.t ≈ last(tspan)
+            @test entropy_deviation < 1.0e-13
+            # The relaxation is active
+            @test gamma_deviation > 1.0e-8
+        end
+
+        # Compare with the non-relaxed method: no conservation up to round-off errors
+        williamson_condition = false
+        algorithm = OrdinaryDiffEqLowStorageRK.CarpenterKennedy2N54(; williamson_condition)
+        sol = OrdinaryDiffEqLowStorageRK.solve(ode, algorithm; dt = 1.0e-2,
+                                               adaptive = false, save_everystep = false)
+        @test abs(entropy_integral(sol.u[end]) - entropy_initial) > 1.0e-13
+    end
+end

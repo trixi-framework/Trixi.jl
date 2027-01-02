@@ -165,7 +165,7 @@ end
 # This implements the interface components described at
 # https://docs.sciml.ai/DiffEqDocs/stable/basics/integrator/#Handling-Integrators
 # which are used in Trixi.jl.
-mutable struct vanderHouwenRelaxationIntegrator{RealT <: Real, uType <: AbstractVector,
+mutable struct vanderHouwenRelaxationIntegrator{RealT <: Real, uType <: AbstractArray,
                                                 Params, Sol, F, Alg,
                                                 SimpleIntegratorOptions,
                                                 AbstractRelaxationSolver} <:
@@ -231,6 +231,13 @@ function init(ode::ODEProblem, alg::vanderHouwenRelaxationAlgorithm;
 end
 
 function step!(integrator::vanderHouwenRelaxationIntegrator)
+    # `DGMulti` solvers store the solution as a `VectorOfArray` of `SVector`s,
+    # which cannot be updated entry by entry, see `array_for_updates`
+    direction_array = array_for_updates(integrator.direction)
+    du_array = array_for_updates(integrator.du)
+    k_prev_array = array_for_updates(integrator.k_prev)
+    u_tmp_array = array_for_updates(integrator.u_tmp)
+    u_array = array_for_updates(integrator.u)
     @unpack prob = integrator.sol
     @unpack alg = integrator
     t_end = last(prob.tspan)
@@ -255,10 +262,10 @@ function step!(integrator::vanderHouwenRelaxationIntegrator)
         # Try to enable optimizations due to `muladd` by computing this factor only once, see
         # https://github.com/trixi-framework/Trixi.jl/pull/2480#discussion_r2224529532
         b1dt = alg.b[1] * integrator.dt
-        @threaded for i in eachindex(integrator.u)
-            integrator.direction[i] = b1dt * integrator.du[i]
+        @threaded for i in eachindex(direction_array)
+            direction_array[i] = b1dt * du_array[i]
 
-            integrator.k_prev[i] = integrator.du[i] # Faster than broadcasted version (with .=)
+            k_prev_array[i] = du_array[i] # Faster than broadcasted version (with .=)
         end
 
         du_wrap = wrap_array(integrator.du, prob.p)
@@ -267,8 +274,8 @@ function step!(integrator::vanderHouwenRelaxationIntegrator)
              integrate_w_dot_stage(du_wrap, u_wrap, mesh, equations, dg, cache)
 
         a2_dt = alg.a[2] * integrator.dt
-        @threaded for i in eachindex(integrator.u)
-            integrator.u_tmp[i] = integrator.u[i] + a2_dt * integrator.du[i]
+        @threaded for i in eachindex(direction_array)
+            u_tmp_array[i] = u_array[i] + a2_dt * du_array[i]
         end
 
         # Second to last stage
@@ -282,19 +289,19 @@ function step!(integrator::vanderHouwenRelaxationIntegrator)
                   integrate_w_dot_stage(du_wrap, u_tmp_wrap, mesh, equations, dg, cache)
 
             bsminus1_minus_as = alg.b[stage - 1] - alg.a[stage]
-            @threaded for i in eachindex(integrator.u)
+            @threaded for i in eachindex(direction_array)
                 # Try to enable optimizations due to `muladd` by avoiding `+=`
                 # https://github.com/trixi-framework/Trixi.jl/pull/2480#discussion_r2224531702
-                integrator.direction[i] = integrator.direction[i] +
-                                          bs_dt * integrator.du[i]
+                direction_array[i] = direction_array[i] +
+                                     bs_dt * du_array[i]
 
                 # Subtract previous stage contribution from `u_tmp` and add most recent one
-                integrator.u_tmp[i] = integrator.u_tmp[i] +
-                                      integrator.dt *
-                                      (bsminus1_minus_as * integrator.k_prev[i] +
-                                       alg.a[stage + 1] * integrator.du[i])
+                u_tmp_array[i] = u_tmp_array[i] +
+                                 integrator.dt *
+                                 (bsminus1_minus_as * k_prev_array[i] +
+                                  alg.a[stage + 1] * du_array[i])
 
-                integrator.k_prev[i] = integrator.du[i] # Faster than broadcasted version (with .=)
+                k_prev_array[i] = du_array[i] # Faster than broadcasted version (with .=)
             end
         end
 
@@ -306,8 +313,8 @@ function step!(integrator::vanderHouwenRelaxationIntegrator)
         dS += bs_dt *
               integrate_w_dot_stage(du_wrap, u_tmp_wrap, mesh, equations, dg, cache)
 
-        @threaded for i in eachindex(integrator.u)
-            integrator.direction[i] = integrator.direction[i] + bs_dt * integrator.du[i]
+        @threaded for i in eachindex(direction_array)
+            direction_array[i] = direction_array[i] + bs_dt * du_array[i]
         end
 
         direction_wrap = wrap_array(integrator.direction, prob.p)
@@ -323,9 +330,9 @@ function step!(integrator::vanderHouwenRelaxationIntegrator)
         update_t_relaxation!(integrator)
 
         # Do relaxed update
-        @threaded for i in eachindex(integrator.u)
-            integrator.u[i] = integrator.u[i] +
-                              integrator.gamma * integrator.direction[i]
+        @threaded for i in eachindex(direction_array)
+            u_array[i] = u_array[i] +
+                         integrator.gamma * direction_array[i]
         end
     end
 

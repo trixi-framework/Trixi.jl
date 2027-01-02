@@ -131,7 +131,7 @@ end
 # This implements the interface components described at
 # https://docs.sciml.ai/DiffEqDocs/stable/basics/integrator/#Handling-Integrators
 # which are used in Trixi.jl.
-mutable struct SubDiagonalRelaxationIntegrator{RealT <: Real, uType <: AbstractVector,
+mutable struct SubDiagonalRelaxationIntegrator{RealT <: Real, uType <: AbstractArray,
                                                Params, Sol, F, Alg,
                                                SimpleIntegratorOptions,
                                                AbstractRelaxationSolver} <:
@@ -194,6 +194,12 @@ function init(ode::ODEProblem, alg::SubDiagonalRelaxationAlgorithm;
 end
 
 function step!(integrator::SubDiagonalRelaxationIntegrator)
+    # `DGMulti` solvers store the solution as a `VectorOfArray` of `SVector`s,
+    # which cannot be updated entry by entry, see `array_for_updates`
+    direction_array = array_for_updates(integrator.direction)
+    du_array = array_for_updates(integrator.du)
+    u_tmp_array = array_for_updates(integrator.u_tmp)
+    u_array = array_for_updates(integrator.u)
     @unpack prob = integrator.sol
     @unpack alg = integrator
     t_end = last(prob.tspan)
@@ -217,8 +223,8 @@ function step!(integrator::SubDiagonalRelaxationIntegrator)
         # Try to enable optimizations due to `muladd` by computing this factor only once, see
         # https://github.com/trixi-framework/Trixi.jl/pull/2480#discussion_r2224529532
         b1_dt = alg.b[1] * integrator.dt
-        @threaded for i in eachindex(integrator.u)
-            integrator.direction[i] = b1_dt * integrator.du[i]
+        @threaded for i in eachindex(direction_array)
+            direction_array[i] = b1_dt * du_array[i]
         end
 
         du_wrap = wrap_array(integrator.du, prob.p)
@@ -228,15 +234,15 @@ function step!(integrator::SubDiagonalRelaxationIntegrator)
         # Second to last stage
         for stage in 2:length(alg.c)
             c_dt = alg.c[stage] * integrator.dt
-            @threaded for i in eachindex(integrator.u)
-                integrator.u_tmp[i] = integrator.u[i] + c_dt * integrator.du[i]
+            @threaded for i in eachindex(direction_array)
+                u_tmp_array[i] = u_array[i] + c_dt * du_array[i]
             end
             integrator.f(integrator.du, integrator.u_tmp, prob.p,
                          integrator.t + alg.c[stage] * integrator.dt)
             b_dt = alg.b[stage] * integrator.dt
-            @threaded for i in eachindex(integrator.u)
-                integrator.direction[i] = integrator.direction[i] +
-                                          b_dt * integrator.du[i]
+            @threaded for i in eachindex(direction_array)
+                direction_array[i] = direction_array[i] +
+                                     b_dt * du_array[i]
             end
 
             # Entropy change due to current stage
@@ -257,9 +263,9 @@ function step!(integrator::SubDiagonalRelaxationIntegrator)
         update_t_relaxation!(integrator)
 
         # Do relaxed update
-        @threaded for i in eachindex(integrator.u)
-            integrator.u[i] = integrator.u[i] +
-                              integrator.gamma * integrator.direction[i]
+        @threaded for i in eachindex(direction_array)
+            u_array[i] = u_array[i] +
+                         integrator.gamma * direction_array[i]
         end
     end
 
