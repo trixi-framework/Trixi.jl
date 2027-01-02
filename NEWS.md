@@ -8,6 +8,8 @@ for human readability.
 ## Changes in the v0.18 lifecycle
 
 #### Added
+- Non-periodic boundary conditions are now supported for `DGSEM` with `GaussLegendreBasis` on
+  conforming Cartesian `P4estMesh{2}`es for conservation laws ([#2928]).
 - `DGMulti` solvers accept now also a single boundary condition instead of a `NamedTuple` (for
   hyperbolic and parabolic boundary conditions), which is then applied to all tagged
   boundaries of the `DGMultiMesh`. Moreover,

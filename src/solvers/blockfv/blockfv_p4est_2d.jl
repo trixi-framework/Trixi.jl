@@ -21,8 +21,6 @@
 # container: face normals are looked up directly from `cache.normal_x`/`normal_y`
 # (computed once in `create_cache_volume_integral`)
 
-@inline trivial_interface_normals(::UniformFiniteVolumeBasis) = true
-
 # Face normals are computed once in `create_cache_volume_integral` (`normal_x`, `normal_y`)
 
 function init_normal_directions!(interfaces::P4estInterfaceContainer{2},
