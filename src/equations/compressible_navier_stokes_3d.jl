@@ -671,12 +671,9 @@ end
                                                                                       t,
                                                                                       operator_type::Divergence,
                                                                                       equations::CompressibleNavierStokesDiffusion3D)
-    # `flux_inner` is the parabolic flux dotted with `normal`, which need not be a
-    # unit vector (it includes the surface scaling on curvilinear meshes).
-    # Thus, the prescribed normal heat flux must be scaled by `norm(normal)` as well.
-    (; boundary_value_normal_flux_function) = boundary_condition.boundary_condition_heat_flux
-    normal_heat_flux = boundary_value_normal_flux_function(x, t, equations) *
-                       norm(normal)
+    normal_heat_flux = normal_heat_flux_wall(u_inner, normal, x, t,
+                                             boundary_condition.boundary_condition_heat_flux,
+                                             equations)
 
     # The tangential viscous stresses vanish and the normal viscous stress is taken from the
     # interior, so the normal energy flux is the normal heat flux. This is the numerical

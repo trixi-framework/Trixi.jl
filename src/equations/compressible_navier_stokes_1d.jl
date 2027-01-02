@@ -406,6 +406,8 @@ end
     return v1
 end
 
+# `Adiabatic` walls prescribe the normal heat flux in the `Divergence` stage.
+# Thus, the temperature at the wall is taken from the interior.
 @inline function (boundary_condition::BoundaryConditionNavierStokesWall{<:NoSlip,
                                                                         <:Adiabatic})(flux_inner,
                                                                                       u_inner,
@@ -420,6 +422,7 @@ end
     return SVector(u_inner[1], v1, u_inner[3])
 end
 
+# The BC imposition is the same for both `GradientVariablesPrimitive` and `GradientVariablesEntropy`.
 @inline function (boundary_condition::BoundaryConditionNavierStokesWall{<:NoSlip,
                                                                         <:Adiabatic})(flux_inner,
                                                                                       u_inner,
@@ -428,10 +431,11 @@ end
                                                                                       x,
                                                                                       t,
                                                                                       operator_type::Divergence,
-                                                                                      equations::CompressibleNavierStokesDiffusion1D{GradientVariablesPrimitive})
-    normal_heat_flux = boundary_condition.boundary_condition_heat_flux.boundary_value_normal_flux_function(x,
-                                                                                                           t,
-                                                                                                           equations)
+                                                                                      equations::CompressibleNavierStokesDiffusion1D)
+    # In 1D, the outward normal is a unit vector.
+    # Thus, the prescribed normal heat flux need not be scaled as in 2D and 3D.
+    (; boundary_value_normal_flux_function) = boundary_condition.boundary_condition_heat_flux
+    normal_heat_flux = boundary_value_normal_flux_function(x, t, equations)
     v1 = boundary_condition.boundary_condition_velocity.boundary_value_function(x, t,
                                                                                 equations)
     _, tau_1n, _ = flux_inner # extract fluxes for 2nd equation
@@ -455,6 +459,7 @@ end
     return SVector(u_inner[1], v1, T)
 end
 
+# The BC imposition is the same for both `GradientVariablesPrimitive` and `GradientVariablesEntropy`.
 @inline function (boundary_condition::BoundaryConditionNavierStokesWall{<:NoSlip,
                                                                         <:Isothermal})(flux_inner,
                                                                                        u_inner,
@@ -463,11 +468,11 @@ end
                                                                                        x,
                                                                                        t,
                                                                                        operator_type::Divergence,
-                                                                                       equations::CompressibleNavierStokesDiffusion1D{GradientVariablesPrimitive})
+                                                                                       equations::CompressibleNavierStokesDiffusion1D)
     return flux_inner
 end
 
-# specialized BC impositions for GradientVariablesEntropy.
+# specialized BC impositions for GradientVariablesEntropy (Gradient operator only).
 
 # This should return a SVector containing the boundary values of entropy variables.
 # Here, `w_inner` are the transformed variables (e.g., entropy variables).
@@ -490,26 +495,6 @@ end
     return SVector(w_inner[1], -v1 * negative_rho_inv_p, negative_rho_inv_p)
 end
 
-# this is actually identical to the specialization for GradientVariablesPrimitive, but included for completeness.
-@inline function (boundary_condition::BoundaryConditionNavierStokesWall{<:NoSlip,
-                                                                        <:Adiabatic})(flux_inner,
-                                                                                      w_inner,
-                                                                                      orientation::Integer,
-                                                                                      direction,
-                                                                                      x,
-                                                                                      t,
-                                                                                      operator_type::Divergence,
-                                                                                      equations::CompressibleNavierStokesDiffusion1D{GradientVariablesEntropy})
-    normal_heat_flux = boundary_condition.boundary_condition_heat_flux.boundary_value_normal_flux_function(x,
-                                                                                                           t,
-                                                                                                           equations)
-    v1 = boundary_condition.boundary_condition_velocity.boundary_value_function(x, t,
-                                                                                equations)
-    _, tau_1n, _ = flux_inner # extract fluxes for 2nd equation
-    normal_energy_flux = v1 * tau_1n + normal_heat_flux
-    return SVector(flux_inner[1], flux_inner[2], normal_energy_flux)
-end
-
 @inline function (boundary_condition::BoundaryConditionNavierStokesWall{<:NoSlip,
                                                                         <:Isothermal})(flux_inner,
                                                                                        w_inner,
@@ -527,17 +512,5 @@ end
     # w3 = -rho/p = -1/(R * T)
     w3 = -1 / (equations.R * T)
     return SVector(w_inner[1], -v1 * w3, w3)
-end
-
-@inline function (boundary_condition::BoundaryConditionNavierStokesWall{<:NoSlip,
-                                                                        <:Isothermal})(flux_inner,
-                                                                                       w_inner,
-                                                                                       orientation::Integer,
-                                                                                       direction,
-                                                                                       x,
-                                                                                       t,
-                                                                                       operator_type::Divergence,
-                                                                                       equations::CompressibleNavierStokesDiffusion1D{GradientVariablesEntropy})
-    return SVector(flux_inner[1], flux_inner[2], flux_inner[3])
 end
 end # @muladd
