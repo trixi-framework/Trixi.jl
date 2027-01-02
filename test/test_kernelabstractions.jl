@@ -598,6 +598,77 @@ end
     @test isapprox(dt, 0.6026785714285666, rtol = 1.0e-12)
 end
 
+@testitem "KernelAbstractions CPU 2D: radiative-adiabatic walls (linear solution, Float32)" setup=[
+    Setup,
+    KernelAbstractionsExamples
+] tags=[:kernelabstractions] begin
+    # Fluid at rest with a linear temperature in x-direction and radiative-adiabatic walls
+    # at x = -1 and x = 0, see the corresponding test in `test_parabolic_2d.jl`. The
+    # parabolic terms vanish only if the transformed solution is passed as `u_inner` to the
+    # boundary conditions in the `Divergence` stage of the GPU code. Moreover, the
+    # parameters of the boundary conditions must be adapted to `Float32`.
+    function mapping(xi, eta)
+        x = xi + 0.1 * sin(pi * xi) * sin(pi * eta)
+        y = eta + 0.1 * sin(pi * xi) * sin(pi * eta)
+        return SVector(0.5 * (1 + x) - 1, 0.5 * y)
+    end
+    mesh = P4estMesh((2, 3), polydeg = 3, mapping = mapping,
+                     initial_refinement_level = 1, periodicity = false)
+    solver = DGSEM(polydeg = 3, surface_flux = flux_lax_friedrichs)
+
+    # The specific gas constant is `R = 1` by default, i.e., `p = rho * T`. The initial
+    # condition must not use non-constant global variables to be compiled as a kernel.
+    equations = CompressibleEulerEquations2D(1.4)
+    equations_parabolic = CompressibleNavierStokesDiffusion2D(equations, mu = 0.01,
+                                                              Prandtl = 0.72)
+    kappa = 1.4 * 0.01 / ((1.4 - 1) * 0.72)
+    temperature_x(x) = 2 + 3 * x[1] / 10
+    function initial_condition_rest_x(x, t, equations)
+        RealT = eltype(x)
+        return prim2cons(SVector(one(RealT), zero(RealT), zero(RealT), temperature_x(x)),
+                         equations)
+    end
+    emissivity = 0.5
+    stefan_boltzmann = 1.0
+    velocity_bc = NoSlip((x, t, equations) -> (0.0, 0.0))
+    function radiative_wall(T_wall, normal_heat_flux)
+        T_far_field = (T_wall^4 + normal_heat_flux / (emissivity * stefan_boltzmann))^(1 /
+                                                                                       4)
+        heat_bc = RadiativeAdiabatic(; emissivity, T_far_field, stefan_boltzmann)
+        return BoundaryConditionNavierStokesWall(velocity_bc, heat_bc)
+    end
+    wall_noslip = BoundaryConditionNavierStokesWall(velocity_bc,
+                                                    Adiabatic((x, t, equations) -> 0.0))
+    boundary_conditions_parabolic = (; x_neg = radiative_wall(1.7, -0.3 * kappa),
+                                     x_pos = radiative_wall(2.0, 0.3 * kappa),
+                                     y_neg = wall_noslip, y_pos = wall_noslip)
+    boundary_conditions = map(_ -> boundary_condition_slip_wall,
+                              boundary_conditions_parabolic)
+    semi = SemidiscretizationHyperbolicParabolic(mesh, (equations, equations_parabolic),
+                                                 initial_condition_rest_x, solver;
+                                                 boundary_conditions = (boundary_conditions,
+                                                                        boundary_conditions_parabolic))
+    semi = trixi_adapt(semi; real_type = Float32)
+    @test real(semi.solver) == Float32
+    (; boundary_condition_types) = semi.boundary_conditions_parabolic
+    @test all(bc -> !(bc.boundary_condition_heat_flux isa RadiativeAdiabatic) ||
+                  bc.boundary_condition_heat_flux isa RadiativeAdiabatic{Float32},
+              boundary_condition_types)
+    @test count(bc -> bc.boundary_condition_heat_flux isa RadiativeAdiabatic{Float32},
+                boundary_condition_types) == 2
+
+    ode = semidiscretize(semi, (0.0, 0.0))
+    @test Trixi.trixi_backend(ode.u0) isa Trixi.KernelAbstractions.CPU
+    u_ode = copy(ode.u0)
+    du_ode = similar(u_ode)
+    fill!(du_ode, NaN32)
+    Trixi.rhs_parabolic!(du_ode, u_ode, semi, 0.0f0)
+    @test eltype(du_ode) == Float32
+    # In `Float32`, the residual is about 1.0e-4. A 10% error of the radiated heat fluxes
+    # results in a residual of about 0.1.
+    @test maximum(abs, du_ode) < 1.0f-3
+end
+
 @testitem "KernelAbstractions CPU 2D: elixir_advection_diffusion_nonperiodic_curved.jl" setup=[
     Setup,
     KernelAbstractionsExamples

@@ -978,7 +978,7 @@ end
     @test max_abs_rhs_parabolic(semi, ode) < 1.0e-9
 end
 
-@testitem "Parabolic3D: TreeMesh3D/P4estMesh3D: Neumann and adiabatic wall BCs (linear solution)" setup=[
+@testitem "Parabolic3D: TreeMesh3D/P4estMesh3D: Neumann, adiabatic, and radiative wall BCs (linear solution)" setup=[
     Setup,
     Parabolic3D
 ] tags=[:parabolic_part3] begin
@@ -1125,6 +1125,68 @@ end
                            boundary_condition_slip_wall)
     du = reshape(du_ode, nvariables(equations), :)
     @test maximum(abs, du .- SVector(0, 0, 0, 0, mu * (0.4^2 + 0.2^2 + 0.1^2))) < 1.0e-9
+
+    # Fluid at rest with a linear temperature in x-direction and radiative-adiabatic
+    # walls at x = -1 and x = 0. The far-field temperatures are chosen such that the
+    # radiated heat fluxes balance the conductive heat fluxes `kappa * dT/dn` of the
+    # linear solution, i.e., `kappa * dT/dn = -eps_times_sigma * (T_w^4 - T_far^4)`.
+    # This requires the temperature at the wall in the `Divergence` stage, i.e., it
+    # checks that the solver passes the transformed solution as `u_inner` there.
+    # Only with the primitive gradient variables (default), the gradients of a linear
+    # temperature are computed exactly, see also the corresponding 2D test.
+    temperature_x(x) = 2 + 0.3 * x[1]
+    function initial_condition_rest_x(x, t, equations)
+        return prim2cons(SVector(1, 0, 0, 0, R * temperature_x(x)), equations)
+    end
+    emissivity = 0.5
+    stefan_boltzmann = 1.0
+    eps_times_sigma = emissivity * stefan_boltzmann
+    velocity_bc_noslip = NoSlip((x, t, equations) -> (0.0, 0.0, 0.0))
+    function radiative_wall(T_wall, normal_heat_flux)
+        T_far_field = (T_wall^4 + normal_heat_flux / eps_times_sigma)^(1 / 4)
+        heat_bc = RadiativeAdiabatic(; emissivity, T_far_field, stefan_boltzmann)
+        return BoundaryConditionNavierStokesWall(velocity_bc_noslip, heat_bc)
+    end
+    wall_noslip = wall(velocity_bc_noslip, 0.0)
+    boundary_conditions_parabolic = (;
+                                     x_neg = radiative_wall(temperature_x((-1, 0, 0)),
+                                                            -0.3 * kappa),
+                                     x_pos = radiative_wall(temperature_x((0, 0, 0)),
+                                                            0.3 * kappa),
+                                     y_neg = wall_noslip, y_pos = wall_noslip,
+                                     z_neg = wall_noslip, z_pos = wall_noslip)
+    @test max_abs_rhs_parabolic(mesh, solver, equations, equations_parabolic,
+                                initial_condition_rest_x, boundary_conditions_parabolic,
+                                boundary_condition_slip_wall) < 1.0e-9
+
+    # On the `TreeMesh`, the radiative-adiabatic walls are tested for all orientations.
+    # This checks that the solution at the correct boundary node is passed as `u_inner`
+    # in the `Divergence` stage.
+    for orientation in 1:3
+        temperature_linear(x) = 2 + 0.3 * x[orientation]
+        function initial_condition_rest_linear(x, t, equations)
+            return prim2cons(SVector(1, 0, 0, 0, R * temperature_linear(x)), equations)
+        end
+        # Boundaries of the domain [-1, 0] x [-0.5, 0.5] x [0, 1] in the direction
+        # `orientation`
+        x_min = SVector(-1.0, -0.5, 0.0)
+        x_max = SVector(0.0, 0.5, 1.0)
+        walls = ntuple(6) do direction
+            if direction == 2 * orientation - 1
+                return radiative_wall(temperature_linear(x_min), -0.3 * kappa)
+            elseif direction == 2 * orientation
+                return radiative_wall(temperature_linear(x_max), 0.3 * kappa)
+            else
+                return wall_noslip
+            end
+        end
+        boundary_conditions_parabolic = NamedTuple{(:x_neg, :x_pos, :y_neg, :y_pos,
+                                                    :z_neg, :z_pos)}(walls)
+        @test max_abs_rhs_parabolic(mesh_tree, solver, equations, equations_parabolic,
+                                    initial_condition_rest_linear,
+                                    boundary_conditions_parabolic,
+                                    boundary_condition_slip_wall) < 1.0e-9
+    end
 end
 
 @testitem "Parabolic3D: P4estMesh3D: elixir_advection_diffusion_nonperiodic.jl (LDG)" setup=[
