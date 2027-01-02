@@ -62,6 +62,10 @@ function entropy2cons!(entropy_projected_u_values::StructArray,
     rho_values, rho_v1_values, rho_v2_values, rho_e_total_values = StructArrays.components(entropy_projected_u_values)
     w1_values, w2_values, w3_values, w4_values = StructArrays.components(projected_entropy_var_values)
 
+    # TODO: DGMulti. `GaussSBP` solvers pass views of the face values, for which `eachindex`
+    # returns Cartesian indices. In this case, `@turbo` does not use multiple threads.
+    # Looping over the elements and the nodes of each element instead could thus speed up
+    # multithreaded simulations.
     @turbo thread=true for i in eachindex(rho_values, rho_v1_values, rho_v2_values,
                                           rho_e_total_values,
                                           w1_values, w2_values, w3_values, w4_values)
@@ -147,6 +151,10 @@ function entropy2cons!(entropy_projected_u_values::StructArray,
     rho_values, rho_v1_values, rho_v2_values, rho_v3_values, rho_e_total_values = StructArrays.components(entropy_projected_u_values)
     w1_values, w2_values, w3_values, w4_values, w5_values = StructArrays.components(projected_entropy_var_values)
 
+    # TODO: DGMulti. `GaussSBP` solvers pass views of the face values, for which `eachindex`
+    # returns Cartesian indices. In this case, `@turbo` does not use multiple threads.
+    # Looping over the elements and the nodes of each element instead could thus speed up
+    # multithreaded simulations.
     @turbo thread=true for i in eachindex(rho_values, rho_v1_values, rho_v2_values,
                                           rho_v3_values, rho_e_total_values,
                                           w1_values, w2_values, w3_values, w4_values,
