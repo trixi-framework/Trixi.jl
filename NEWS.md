@@ -142,6 +142,8 @@ for human readability.
   ([#3540]).
 
 #### Deprecated
+- The keyword argument `f_wave` of `IndicatorLöhner` is deprecated. Use `eps` instead, which
+  is closer to the notation in the paper by Löhner (1987) ([#3570]).
 
 
 ## Changes when updating to v0.18 from v0.17.x
