@@ -20,4 +20,9 @@ include("linear_diffusion_equation.jl")
 
 include("compressible_navier_stokes.jl")
 
+# Subgrid-scale models for large eddy simulations, which extend the
+# `CompressibleNavierStokesDiffusion3D`
+include("subgrid_models/subgrid_models.jl")
+include("compressible_les_3d.jl")
+
 include("visco_resistive_mhd_2d.jl")
